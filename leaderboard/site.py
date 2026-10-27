@@ -10,18 +10,16 @@ The phase is website configuration, never measurement provenance: it decides whi
 records the generated site carries, and nothing a browser sends can change it.
 
 prod  carries the micro results and the Full campaigns that publish.json names, the
-      raw JSON of those records, index.html, architecture.html, styles.css, README.md,
-      the hardware requirements, the page scripts and the six workflow diagram PNGs. No
-      mock, quick, unvalidated or unselected record, no wizard.
+      raw JSON of those records, index.html, architecture.html, styles.css, the page
+      scripts and the six workflow diagram PNGs. No mock, quick, unvalidated or
+      unselected record, no wizard. Markdown documentation stays in the repository.
 alpha carries what build() and build_macro.build() find (every validated micro result
-      and macro campaign on disk, including mini smoke campaigns), architecture.html,
-      the README, the hardware requirements and all raw records, without mock rows or
-      the local macOS wizard.
+      and macro campaign on disk, including mini smoke campaigns), architecture.html
+      and all raw records, without mock rows or the local macOS wizard.
 local carries what build() and build_macro.build() find: the newest micro result per
       system and machine (an invalid or failed newest file is listed as excluded), every
-      campaign that passes validation, the wizard, the README and the hardware
-      requirements, plus the rows of leaderboard.mock, the one module that knows about
-      mock data.
+      campaign that passes validation and the wizard, plus the rows of leaderboard.mock,
+      the one module that knows about mock data.
 
 All phases use the same page and the same ingestion; this module only selects and
 copies. Output goes only to <board>/.site/<phase>: it is prepared in a staging
@@ -50,9 +48,9 @@ SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
 SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "app"))
 PAGES = {
-    "prod": ("index.html", "architecture.html", "styles.css", "README.md", "requirements/README.md", *SCRIPTS),
-    "alpha": ("index.html", "architecture.html", "styles.css", "README.md", "requirements/README.md", *SCRIPTS),
-    "local": ("index.html", "run.html", "architecture.html", "styles.css", "README.md", "requirements/README.md", *SCRIPTS),
+    "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
+    "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
+    "local": ("index.html", "run.html", "architecture.html", "styles.css", *SCRIPTS),
 }
 # The six agent-workflow process maps, rendered from workflow-diagrams/source.html, which itself is a build input and is never published.
 WORKFLOW_DIAGRAMS = tuple(f"workflow-diagrams/{key}.png" for key in ("rl_env", "context_mgmt", "multi_agent", "dev_agent", "ops_agent", "data_agent"))
