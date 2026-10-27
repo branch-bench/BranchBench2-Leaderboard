@@ -307,9 +307,16 @@ class RunLifecycle(unittest.TestCase):
         board = self.board.resolve()
         rel = written[0].relative_to(self.board).as_posix()
         self.assertEqual(record["engine"]["commit"], runner.engine_provenance()["commit"])
-        stale = board / rel.replace(written[0].name, "bb_00000002.json")
+        stale_rel = rel.replace(written[0].name, "bb_00000002.json")
+        stale = board / stale_rel
         stale.write_text(json.dumps({**{k: v for k, v in record.items() if k != "engine"}, "run_id": "bb_00000002"}))
         self.assertIn("engine must hold name, version, url, commit as non-empty strings", verbs.validate_verbs(stale, board))
+        for bad_python in ({}, {"python": ""}, {"python": 3.13}, {"python": ["3.13"]}):
+            stale.write_text(json.dumps({**{k: v for k, v in record.items() if k != "python"}, "run_id": "bb_00000002", **bad_python}))
+            self.assertIn("python must be a non-empty string", verbs.validate_verbs(stale, board), bad_python)
+        self.assertEqual([x["source"] for x in verbs.build_verbs(board)[1]], [stale_rel], "a malformed record is an exclusion, never an exception")
+        with self.assertRaisesRegex(site.SiteError, "python must be a non-empty string"):
+            site.published_verbs(board, {"verbs": [stale_rel]})
         other_rel = rel.replace(written[0].name, "bb_00000003.json")
         (board / other_rel).write_text(json.dumps({**record, "run_id": "bb_00000003", "machine": "box2", "source": {**record["source"], "commit": "f" * 40}}))
         with self.assertRaisesRegex(site.SiteError, "verbs records mix different commit values"):
