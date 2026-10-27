@@ -192,6 +192,8 @@ uv run python -m pytest
 node leaderboard/test_page.cjs
 ```
 
+The live tests under `tests/` skip when no server answers. The Neon test creates a billable project, so it runs only with `DBFORK_LIVE_TESTS=1` and `NEON_API_KEY_ORG` in the environment.
+
 ---
 
 ## Hosted connectors
