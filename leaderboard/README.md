@@ -9,7 +9,7 @@ This document explains how to integrate a database system into the BranchBench l
 - **This repository (`db-branch-leaderboard`)** owns the leaderboard application: the runners, validators, publication, the site, the AWS alpha deployment, and every database system integration under `leaderboard/systems/<system>/` (its `connector.py`, its `DBToolSuite` adapter in `adapter.py`, lifecycle scripts, `system.json` and setup notes in `README.md`). Shared adapter helpers live in `leaderboard/systems/_shared/`.
 - **The benchmark engine (`db-fork`)** holds the git-like database API (`dblib.db_api.DBToolSuite`), the microbenchmark runners and the S1-S6 agent-workflow scenarios, and knows no concrete database system. `pyproject.toml` pins it to one immutable Git revision and `uv.lock` records that pin. Every published record carries the engine's revision as `engine`, and the runners refuse an engine installed as an editable or path dependency.
 
-Database makers work only in this repository. Nothing a submission needs lives in the engine.
+Database makers work only in this repository. A submission imports the engine's base classes and edits nothing in the engine.
 
 ---
 
@@ -70,11 +70,11 @@ See `leaderboard/systems/dolt/` (`Doltgres`), `leaderboard/systems/dolt_mysql/` 
 
 ### Step 3: Implement `leaderboard/systems/<system>/adapter.py`
 
-The adapter is the system's subclass of `DBToolSuite` (`leaderboard.sdk` re-exports it from the engine's `dblib.db_api`), the engine's one extension point. It overrides the protected hooks the system supports (`_branch_impl`, `_commit_impl`, `_merge_impl`, ..., `_storage_bytes`, `_connect_impl`, and `_flush_impl` when the engine needs its own checkpoint before storage is measured) and declares in `IMPLEMENTATION` which verbs are simulated rather than native. The public verbs, timing, storage measurement and result recording come from the base class. By convention the adapter has an `init_for_bench(result_collector, db_name, initial_ref, measure_storage)` classmethod that opens one instance for one worker; `leaderboard/systems/_shared/` holds the MySQL-protocol and Postgres three-way-merge helpers the existing adapters share, and each `leaderboard/systems/<system>/README.md` documents that system's behaviour.
+The adapter is the system's subclass of `DBToolSuite` (from the engine's `dblib.db_api`), the engine's one extension point. It overrides the protected hooks the system supports (`_branch_impl`, `_commit_impl`, `_merge_impl`, ..., `_storage_bytes`, `_connect_impl`, and `_flush_impl` when the engine needs its own checkpoint before storage is measured) and declares in `IMPLEMENTATION` which verbs are simulated rather than native. The public verbs, timing, storage measurement and result recording come from the base class. By convention the adapter has an `init_for_bench(result_collector, db_name, initial_ref, measure_storage)` classmethod that opens one instance for one worker; `leaderboard/systems/_shared/` holds the MySQL-protocol and Postgres three-way-merge helpers the existing adapters share, and each `leaderboard/systems/<system>/README.md` documents that system's behaviour.
 
 ### Step 4: Implement `leaderboard/systems/<system>/connector.py`
 
-Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `Connector`. `leaderboard.sdk` re-exports everything an integration imports: the connector contract (`Connector`, `DatabaseHandle`), the engine's target types (`PreparedTarget`, `SuiteRequest`), the adapter base (`DBToolSuite`, `Ref`, `UnsupportedOperation`) and the dump loader (`load_sql_file`). The connector owns the database lifecycle and builds the engine's `PreparedTarget` from the adapter:
+Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `Connector`. An integration imports the connector contract from `leaderboard.connector` (`Connector`, `DatabaseHandle`), the engine's target types from `dblib.target` (`PreparedTarget`, `SuiteRequest`), the adapter base from `dblib.db_api` (`DBToolSuite`, `Ref`, `UnsupportedOperation`) and the Postgres dump loader from `util.import_db` (`load_sql_file`), exactly as the connectors in this repository do. The connector owns the database lifecycle and builds the engine's `PreparedTarget` from the adapter:
 
 ```python
 from __future__ import annotations
@@ -85,8 +85,10 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from leaderboard.sdk import Connector, DatabaseHandle, PreparedTarget, SuiteRequest, load_sql_file
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
 from leaderboard.systems.acmedb.adapter import AcmeToolSuite
+from util.import_db import load_sql_file
 
 
 class AcmeConnector(Connector):

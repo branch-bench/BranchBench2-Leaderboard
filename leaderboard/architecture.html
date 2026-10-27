@@ -433,7 +433,7 @@
                 <dl class="rule-list">
                     <div>
                         <dt>Leaderboard repository</dt>
-                        <dd><code>db-branch-leaderboard</code> owns every system integration under <code>leaderboard/systems/&lt;system&gt;/</code> (<code>connector.py</code>, the <code>DBToolSuite</code> subclass in <code>adapter.py</code>, lifecycle hooks, <code>system.json</code>), the composition roots (<code>run.py</code>, <code>child.py</code>), the validators, publication and this site. <code>leaderboard.sdk</code> re-exports what an integration imports.</dd>
+                        <dd><code>db-branch-leaderboard</code> owns every system integration under <code>leaderboard/systems/&lt;system&gt;/</code> (<code>connector.py</code>, the <code>DBToolSuite</code> subclass in <code>adapter.py</code>, lifecycle hooks, <code>system.json</code>), the composition roots (<code>run.py</code>, <code>child.py</code>), the validators, publication and this site. An integration imports <code>leaderboard.connector</code>, the engine's <code>dblib.target</code> and <code>dblib.db_api</code>, and <code>util.import_db</code> directly.</dd>
                     </div>
                     <div>
                         <dt>Engine repository</dt>
