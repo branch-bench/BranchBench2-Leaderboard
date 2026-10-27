@@ -7,18 +7,17 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib import dolt as dolt_pg
-from dblib.dolt import DOLT_DATA_DIR, DoltToolSuite, commit_dolt_schema
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.dolt import adapter as dolt_pg
+from leaderboard.systems.dolt.adapter import DOLT_DATA_DIR, DoltToolSuite, commit_dolt_schema
 from util.import_db import load_sql_file
 
 
 class Doltgres(Connector):
     """Doltgres over the Postgres protocol: backend dolt."""
 
-    backend = tp.Backend.DOLT
+    environment = ("DOLT_",)
     needs_psql = True
     version_sql = "SELECT dolt_version()"
     data_dir = Path(DOLT_DATA_DIR).expanduser()
@@ -32,15 +31,26 @@ class Doltgres(Connector):
         conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
         return conn
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         with closing(self._admin()) as conn, conn.cursor() as cur:
             cur.execute(f"CREATE DATABASE {db}")
-        return BackendInfo(default_branch_name="main")
+        return DatabaseHandle(db, "main")
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
-        uri = DoltToolSuite.get_initial_connection_uri(db)
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
+        uri = DoltToolSuite.get_initial_connection_uri(database.name)
         load_sql_file(uri, dump)
         commit_dolt_schema(uri)
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        def open_suite(request: SuiteRequest):
+            return DoltToolSuite.init_for_bench(
+                request.result_collector,
+                database.name,
+                request.initial_ref,
+                request.measure_storage,
+            )
+
+        return PreparedTarget(database.root_ref, DoltToolSuite, open_suite)
 
     def delete(self, db: str) -> None:
         with closing(self._admin()) as conn, conn.cursor() as cur:

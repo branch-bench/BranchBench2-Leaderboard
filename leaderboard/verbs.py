@@ -22,7 +22,8 @@ from pathlib import Path
 from leaderboard import aws_worker
 from leaderboard import run as micro
 from leaderboard import run_macro
-from leaderboard.connector import connector_names, load_connector, load_system, system_dir
+from leaderboard.child import run_engine
+from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_dir
 from leaderboard.run import RunError, scrub
 from leaderboard.validate import BOARD, MACHINE_RE, parse_day
 from leaderboard.validate_macro import ATTEMPT_RE as RUN_ID_RE, ExecutionProfile, EXECUTION_PROFILES, HEX, SECRET_KEY, SECRET_VALUE
@@ -37,18 +38,6 @@ ROOT = BOARD.parent
 VERB_RUNS = micro.RUNS / "verbs"
 VERBS_SUITE = "verbs-1"
 VERBS_RE = re.compile(r"[a-z0-9_]+/verbs/\d{8}/bb_[0-9a-f]{8}\.json")
-BACKEND_ARG = {
-    "dolt": "dolt",
-    "dolt_mysql": "dolt_mysql",
-    "seekdb": "seekdb",
-    "matrixone": "matrixone",
-    "file_copy": "file_copy",
-    "chronos": "chronos",
-    "neon": "neon",
-    "xata": "xata",
-}
-
-
 def _scrub_deep(value):
     if isinstance(value, str):
         return scrub(value)
@@ -112,6 +101,19 @@ def launch_verbs_child(
     except BaseException:
         _terminate_verbs_child(proc)
         raise
+
+
+def run_child(argv: list[str]) -> int:
+    """The child: provision the run's database, run the engine's verb grid on it
+    (its files are named after the system key), delete it."""
+    from microbench.verbs import driver
+
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--system", required=True)
+    parser.add_argument("--database", required=True)
+    args, engine_argv = parser.parse_known_args(argv)
+    run_engine(args.system, args.database, lambda target, _: driver.main(engine_argv, target=target, system_name=args.system))
+    return 0
 
 
 def _is_finite_nonneg(val) -> bool:
@@ -280,6 +282,7 @@ def run(
     outdir.mkdir(parents=True, exist_ok=True)
     started = dt.datetime.now(dt.UTC)
     env = run_macro.environment()
+    child_env = child_environment(meta, server, PYTHON=sys.executable, **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}))
     started_here = False
     stop_status = "not_started"
     cleanup = {"status": "not_run", "detail": "run did not reach cleanup"}
@@ -293,7 +296,7 @@ def run(
                     server.preflight()
                 else:
                     try:
-                        micro.start_server(sysdir)
+                        micro.start_server(sysdir, child_env)
                     finally:
                         started_here = run_macro.pid_file(system).exists()
                 version = server.version()
@@ -302,12 +305,11 @@ def run(
                 if hasattr(server, "capture_prev_method"):
                     server.capture_prev_method()
                 run_macro.write_journal(system, {"run_id": run_id, "name": run_id, "scope": server.scope()})
-                backend_name = BACKEND_ARG.get(system, system)
                 cmd = [
-                    sys.executable, "-m", "microbench.verbs",
-                    "--backend", backend_name,
+                    sys.executable, "-m", "leaderboard.verbs", "--child-runner",
+                    "--system", system,
+                    "--database", run_id,
                     "--scale", str(scale),
-                    "--db-name", run_id,
                     "--outdir", str(outdir),
                     "--reps", str(reps),
                     "--warmup", str(warmup),
@@ -316,16 +318,8 @@ def run(
                     cmd.extend(["--verbs", ",".join(verbs)])
                 if axes:
                     cmd.extend(["--axes", ",".join(axes)])
-                child_env = dict(os.environ)
-                if native_only:
-                    child_env["DBFORK_NATIVE_ONLY"] = "1"
-                else:
-                    child_env.pop("DBFORK_NATIVE_ONLY", None)
                 try:
-                    try:
-                        proc = launch_verbs_child(cmd, cwd=ROOT, env=child_env, timeout=deadline_min * 60.0)
-                    except TypeError:
-                        proc = launch_verbs_child(cmd, cwd=ROOT, env=child_env)
+                    proc = launch_verbs_child(cmd, cwd=ROOT, env=child_env, timeout=deadline_min * 60.0)
                     proc_rc = proc.returncode
                     proc_out = proc.stdout or ""
                 except subprocess.TimeoutExpired as exc:
@@ -338,7 +332,7 @@ def run(
                 if started_here:
                     try:
                         with micro.bounded(micro.STOP_TIMEOUT, "server stop"):
-                            stopped_ok = micro.lifecycle(sysdir, "stop")
+                            stopped_ok = micro.lifecycle(sysdir, "stop", child_env)
                         stop_status = (
                             "stopped"
                             if (stopped_ok and not run_macro.pid_alive(system) and not run_macro.port_answers(server.scope()))
@@ -349,7 +343,7 @@ def run(
         except KeyboardInterrupt:
             raise
         (outdir / "verbs.log").write_text(scrub(proc_out))
-        stats_file = outdir / f"micro_verbs_{backend_name}_w{scale}_stats.json"
+        stats_file = outdir / f"micro_verbs_{system}_w{scale}_stats.json"
         raw_stats = None
         if stats_file.is_file():
             try:
@@ -607,6 +601,10 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--child-runner" in argv:
+        argv.remove("--child-runner")
+        return run_child(argv)
     parser = argparse.ArgumentParser(description="Run the 8-verb scaling microbenchmark on one system.")
     parser.add_argument("system", choices=connector_names())
     parser.add_argument("--scale", type=int, default=1, help="CH-benCHmark warehouse scale W (default: 1)")

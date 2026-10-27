@@ -18,7 +18,7 @@ from pathlib import Path
 
 from leaderboard.connector import BOARD, IDENTITY_FIELDS, load_system
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MACHINE_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 IDENTITY = IDENTITY_FIELDS
 # Every key of a result file and its type. float also admits int; no type admits bool.
@@ -26,9 +26,11 @@ FIELDS = {
     "schema_version": int, "run_id": str, "system": str, "date": str, "machine": str,
     "proprietary": str, "hosted": str, "tuned": str, "tags": list, "version": str,
     "suite": str, "suite_sha256": str, "seed": int, "commit": str, "dirty": bool,
-    "dataset_sha256": str, "python": str, "lock_sha256": str,
+    "dataset_sha256": str, "python": str, "lock_sha256": str, "engine": dict,
     "provision_time": float, "load_time": float, "result": list,
 }
+# The engine the run imported: an immutable Git revision of one named distribution.
+ENGINE_KEYS = ("name", "version", "url", "commit")
 # Hosted results add these. service holds only requested, non-secret settings.
 HOSTED_FIELDS = {"region": str, "rtt_ms": float, "client_location": str, "service": dict}
 OPTIONAL_FIELDS = {"execution_profile": str}
@@ -53,6 +55,16 @@ def parse_day(name: str) -> dt.date | None:
         return dt.datetime.strptime(name, "%Y%m%d").date() if re.fullmatch(r"\d{8}", name) else None
     except ValueError:
         return None
+
+
+def engine_problems(engine) -> list[str]:
+    """Why an engine provenance block is not one immutable Git revision."""
+    if (not isinstance(engine, dict) or set(engine) != set(ENGINE_KEYS)
+            or any(not isinstance(engine[k], str) or not engine[k].strip() for k in ENGINE_KEYS)):
+        return [f"engine must hold {', '.join(ENGINE_KEYS)} as non-empty strings"]
+    if not re.fullmatch(r"[0-9a-f]{40}", engine["commit"]):
+        return ["engine.commit is not a full git SHA"]
+    return []
 
 
 def credentials(value, where: str = "$") -> list[str]:
@@ -124,6 +136,7 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
         problems.append("commit is not a full git SHA")
     if data["dirty"]:
         problems.append("the run had uncommitted changes")
+    problems += engine_problems(data["engine"])
     positive = ("provision_time", "load_time", "rtt_ms") if fields is not FIELDS else ("provision_time", "load_time")
     problems += [f"{k} must be finite and positive" for k in positive if not (math.isfinite(data[k]) and data[k] > 0)]
     if fields is not FIELDS:

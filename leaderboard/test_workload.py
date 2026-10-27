@@ -11,11 +11,11 @@ from unittest import mock
 from dblib import result_pb2 as rslt
 from dblib.db_api import DBToolSuite, Ref, UnsupportedOperation
 from dblib.result_collector import ResultCollector
+from dblib.target import ExecutionState, PreparedTarget
 from leaderboard.run import BOARD, batch_total, build_chain, run_row, task_config
 from leaderboard.test_leaderboard import ITEM_DDL
-from microbench import task2_pb2 as tp
 from microbench.datagen import DynamicDataGenerator
-from microbench.runner2 import BackendInfo, SharedBranchManager, WorkerContext, register_all_operations
+from microbench.runner2 import SharedBranchManager, WorkerContext, register_all_operations
 
 
 class MemoryDatabase(DBToolSuite):
@@ -119,10 +119,11 @@ class Workload(unittest.TestCase):
     def replay(self, fail=None, max_batch=None):
         with tempfile.TemporaryDirectory() as output:
             collector = ResultCollector(output_dir=output)
-            ctx = WorkerContext(task_config(tp.Backend.DOLT, "test", self.suite),
-                                BackendInfo(default_branch_name="main"), 0, self.suite["seed"],
-                                collector, SharedBranchManager(), None, [])
-            db = ctx.db_tools = MemoryDatabase(collector, fail)
+            db = MemoryDatabase(collector, fail)
+            target = PreparedTarget("main", MemoryDatabase, lambda request: db)
+            ctx = WorkerContext(task_config("test", self.suite), target, ExecutionState("main"), 0,
+                                self.suite["seed"], collector, SharedBranchManager(), None, [])
+            ctx.db_tools = db
             chain = build_chain(ctx, self.suite["chain_length"], "main")
             result = [run_row(ctx, row, chain, self.suite, max_batch) for row in self.suite["rows"]]
             self.assertEqual(db.branches[chain[-1]], set(range(1, 1001)))

@@ -24,10 +24,11 @@ import json
 import math
 import re
 import sys
+from importlib.resources import files
 from pathlib import Path
 
 from leaderboard.connector import load_system, system_dir
-from leaderboard.validate import BOARD, IDENTITY, MACHINE_RE, has_type, parse_day, sha256
+from leaderboard.validate import BOARD, IDENTITY, MACHINE_RE, engine_problems, has_type, parse_day, sha256
 
 
 def setup_outcome(stats: dict) -> str | None:
@@ -41,9 +42,9 @@ def setup_outcome(stats: dict) -> str | None:
         return f"seed commit {stats['seed_commit']}"
     return None
 
-MACRO_SCHEMA_VERSION = 2
+MACRO_SCHEMA_VERSION = 3
 MACRO_SUITE = "macro-1"
-CONFIGS = BOARD.parent / "macrobench" / "configs"
+CONFIGS = Path(str(files("macrobench") / "configs"))  # the engine's frozen presets
 SCENARIOS = {"rl_env": "S1 RL environment", "context_mgmt": "S2 Context management",
              "multi_agent": "S3 Multi-agent", "dev_agent": "S4 Dev agent",
              "ops_agent": "S5 Ops agent", "data_agent": "S6 Data agent"}
@@ -63,14 +64,14 @@ FIELDS = {
     "schema_version": int, "suite": str, "attempt_id": str, "campaign": dict, "system": str,
     "proprietary": str, "hosted": str, "tuned": str, "tags": list, "scenario": str, "date": str,
     "machine": str, "version": str, "outcome": dict, "cleanup": dict, "child": dict,
-    "evidence": (dict, type(None)), "source": dict, "config": dict, "lock_sha256": str,
+    "evidence": (dict, type(None)), "source": dict, "config": dict, "lock_sha256": str, "engine": dict,
     "python": str, "platform": str, "environment": dict,
 }
 CAMPAIGN_FIELDS = {
     "schema_version": int, "suite": str, "record": str, "id": str, "system": str, "preset": str,
     "scenarios": list, "machine": str, "started": str, "finished": (str, type(None)),
     "aborted": (str, type(None)), "server": dict, "attempts": dict, "version": (str, type(None)),
-    "source": dict, "lock_sha256": str, "python": str, "platform": str, "environment": dict,
+    "source": dict, "lock_sha256": str, "engine": dict, "python": str, "platform": str, "environment": dict,
 }
 ENVIRONMENT = ("cpu", "cpus", "memory_bytes")
 # What the page may see of the child's e2e stats. Paths, logs and Parquet stay private.
@@ -426,6 +427,7 @@ def provenance_problems(data: dict) -> list[str]:
             or type(s.get("changed_during_run")) is not bool or not isinstance(s.get("source_sha256"), str)
             or not HEX[64].fullmatch(s["source_sha256"])):
         problems.append("source must hold commit, dirty, changed_during_run and source_sha256")
+    problems += engine_problems(data["engine"])
     env = data["environment"]
     if (set(env) != set(ENVIRONMENT) or not (env["cpu"] is None or isinstance(env["cpu"], str))
             or not all(env[k] is None or counter(env[k]) for k in ("cpus", "memory_bytes"))):
@@ -477,10 +479,8 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
         effective = cfg["effective"]
         if cfg["config_sha256"] != workload_digest(effective):
             problems.append("config_sha256 is not the digest of the effective config")
-        setup = effective.get("database_setup")
-        if ("run_id" in effective or "backend" in effective or not isinstance(setup, dict) or setup.get("db_name")
-                or setup.get("cleanup") or "generated" not in setup):
-            problems.append("the effective config must clear run id, backend and database name, keep cleanup off and generate its data")
+        if any(key in effective for key in ("run_id", "backend", "database_setup")):
+            problems.append("the effective config must clear the run id and the deprecated backend and database_setup fields")
         if not (isinstance(effective.get("workload"), dict) and data["scenario"] in effective["workload"]):
             problems.append("the effective config does not describe the attempt's scenario")
         base = config_path(data["scenario"], cfg["preset"])
