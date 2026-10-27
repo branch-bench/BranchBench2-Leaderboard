@@ -994,6 +994,27 @@ class AwsAlphaLifecycle(Board):
                 "ResourceType=spot-instances-request",
             },
         )
+        create_bucket_call = next(
+            call for call in self.calls if "create-bucket" in call
+        )
+        create_bucket_config = json.loads(
+            create_bucket_call[
+                create_bucket_call.index("--create-bucket-configuration") + 1
+            ]
+        )
+        self.assertNotIn("LocationConstraint", create_bucket_config)
+        self.assertIn(
+            {"Key": "project", "Value": "ai-forking"},
+            create_bucket_config["Tags"],
+        )
+        self.assertIn(
+            {"Key": "billing-tag1", "Value": "ik2619"},
+            create_bucket_config["Tags"],
+        )
+        self.assertIn(
+            {"Key": "Name", "Value": state["bucket"]},
+            create_bucket_config["Tags"],
+        )
         for call in self.calls:
             for spec in (part for part in call if part.startswith("ResourceType=")):
                 self.assertIn("{Key=project,Value=ai-forking}", spec)
