@@ -535,6 +535,7 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
     assert.deepEqual(offences, [], `Color literals outside :root:\n${offences.join('\n')}`);
     assert.doesNotMatch(arch, /--preset=full|<sys>\s+<machine>|\bProject=BranchBench(?!Leaderboard)\b|\.phase-pill|run_verbs|validate_verbs\.py|role="tablist"/,
         'architecture.html must match real CLI syntax, AWS tags, ARIA roles, and CSS selectors');
+    assert.doesNotMatch(arch, /db-fork-engine/, 'architecture.html must show logical repositories, not temporary checkout names');
     assert.match(arch, /Chronos/, 'architecture.html must list Chronos among self-hosted engines');
     assert.match(arch, /python -m leaderboard\.verbs/, 'architecture.html must reference python -m leaderboard.verbs');
     assert.ok(
@@ -556,7 +557,7 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
     assert.match(requirements, /one On-Demand `m7a\.2xlarge` worker for each database system\./, 'requirements must lock the production instance type');
     assert.match(requirements, /dedicated 200 GiB `gp3` data volume/, 'requirements must lock the production data volume');
     const svgBodies = [...arch.matchAll(/<svg\s+class="arch-svg"[\s\S]*?<\/svg>/g)].map(([s]) => s);
-    assert.equal(svgBodies.length, 2, 'architecture.html must render both architecture and lifecycle SVG diagrams');
+    assert.equal(svgBodies.length, 4, 'architecture.html must render pipeline, lifecycle, repository, and submission SVG diagrams');
     const decodeEntities = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
     const overflows = [];
     for (const svgBody of svgBodies) {
@@ -830,8 +831,8 @@ assert.equal(alpha.elements.get('phase-badge').getAttribute('data-phase'), 'alph
 assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag === 'a').href, 'dolt/macro/20261010/campaign_deadbeef.json', 'Alpha links bundled excluded records');
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
-assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 2, 'Architecture page carries end-to-end and single-run lifecycle SVG diagrams');
-for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py']) {
+assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
+for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'DB maker', 'Pull request', 'Maintainer review', 'current manual step', 'Ephemeral worker', 'merge-trigger automation is not implemented']) {
     assert.ok(archHtml.includes(token), `architecture.html diagram includes ${token}`);
 }
 const prodEmpty = mount([], [{system: 'Old', machine: 'box', source: 'dolt/results/20261001/box.json', reason: 'server did not start'}], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'prod');

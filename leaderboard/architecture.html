@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#eceff1">
-<meta name="description" content="End-to-end technical architecture of BranchBench from CLI, HTTP, and AWS entrypoints to validated static leaderboard result generation.">
+<meta name="description" content="BranchBench repository boundaries, database submission flow, and benchmark execution from entrypoint to validated static leaderboard results.">
 <title>Technical architecture · BranchBench</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
@@ -20,7 +20,8 @@
         <a class="nav-link" href="index.html#agent-workflows">Leaderboard</a>
         <a class="nav-link" href="#system-diagram">Pipeline</a>
         <a class="nav-link" href="#lifecycle-diagram">Lifecycle</a>
-        <a class="nav-link" href="#engine-seam">Engine seam</a>
+        <a class="nav-link" href="#engine-seam">Repositories</a>
+        <a class="nav-link" href="#submission-diagram">Submissions</a>
         <a class="nav-link" href="#what-we-test">Suites</a>
         <a class="nav-link" href="#prod-vs-local">Phases</a>
     </nav>
@@ -30,7 +31,7 @@
 <main class="shell" id="main-content">
     <section aria-labelledby="arch-title">
         <h1 class="page-title" id="arch-title" tabindex="-1">System Architecture</h1>
-        <p class="section-description">A five-stage pipeline from local and collapsible AWS Alpha entrypoints to validated static bundles, the seam between the leaderboard and engine repositories, plus the fixed-hardware production target.</p>
+        <p class="section-description">The two-repository boundary, database submission path, benchmark runtime, and validated publication flow from local development through the fixed-hardware production target.</p>
 
         <div class="arch-grid">
             <section class="panel" id="system-diagram">
@@ -425,10 +426,79 @@
 
             <section class="panel" id="engine-seam">
                 <div class="panel-head">
-                    <h2>3. Two Repositories &amp; the Engine Seam</h2>
+                    <h2>3. Two-Repository Runtime</h2>
                     <span class="count-badge">Connector.prepare_target()</span>
                 </div>
-                <p class="panel-note">The leaderboard and the benchmark engine live in separate repositories and meet in one call: the system's connector hands the engine a prepared target, and the engine opens one adapter per worker through it.</p>
+                <p class="panel-note">There are two logical repositories. <code>BranchBench2</code> is the benchmark engine; “engine” describes its role and does not name a third repository.</p>
+
+                <div class="arch-diagram-frame" role="region" aria-label="Runtime communication between the leaderboard and engine repositories">
+                    <svg class="arch-svg" viewBox="0 0 1120 400" role="img" aria-labelledby="repos-svg-title repos-svg-desc">
+                        <title id="repos-svg-title">BranchBench2 and BranchBench2-Leaderboard runtime boundary</title>
+                        <desc id="repos-svg-desc">The leaderboard repository owns system integrations, lifecycle, orchestration, validation, and publication. It passes a PreparedTarget to the BranchBench2 engine. The engine requests adapter suites, runs its workloads, and returns results and status for cleanup and validation.</desc>
+                        <defs>
+                            <marker id="mk-repo-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                            </marker>
+                            <marker id="mk-repo-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                            </marker>
+                        </defs>
+
+                        <rect class="lane-bg" x="16" y="16" width="488" height="340" rx="12"/>
+                        <text class="lane-kicker" x="32" y="42">REPOSITORY 1</text>
+                        <text class="node-title" x="32" y="66">BranchBench2-Leaderboard</text>
+                        <text class="node-sub" x="32" y="86">Database integrations, orchestration, validation, and UI</text>
+
+                        <rect class="node-card" x="40" y="105" width="440" height="76" rx="8"/>
+                        <text class="node-title" x="54" y="130">System integration</text>
+                        <text class="node-mono" x="54" y="152">system.json · connector.py · adapter.py</text>
+                        <text class="node-sub" x="54" y="170">install · start · check · stop</text>
+
+                        <rect class="node-card" x="40" y="215" width="440" height="76" rx="8"/>
+                        <text class="node-title" x="54" y="240">Composition roots</text>
+                        <text class="node-mono" x="54" y="262">run.py · run_macro.py · verbs.py</text>
+                        <text class="node-sub" x="54" y="280">load connector · provision · load</text>
+
+                        <rect class="node-accent" x="40" y="310" width="440" height="30" rx="8"/>
+                        <text class="node-title" x="54" y="330">cleanup · validate · publish.json · site.py</text>
+
+                        <path class="edge" d="M 260 215 V 185" marker-end="url(#mk-repo-ink)"/>
+                        <path class="edge-accent" d="M 260 291 V 306" marker-end="url(#mk-repo-accent)"/>
+
+                        <rect class="lane-bg-tint" x="616" y="16" width="488" height="340" rx="12"/>
+                        <text class="lane-kicker" x="632" y="42">REPOSITORY 2 · BENCHMARK ENGINE</text>
+                        <text class="node-title" x="632" y="66">BranchBench2</text>
+                        <text class="node-sub" x="632" y="86">Provider-neutral workload and measurement code</text>
+
+                        <rect class="node-card" x="640" y="105" width="440" height="76" rx="8"/>
+                        <text class="node-title" x="654" y="130">Target contract</text>
+                        <text class="node-mono" x="654" y="152">PreparedTarget · SuiteRequest</text>
+                        <text class="node-sub" x="654" y="170">root_ref · suite_type · open_suite</text>
+
+                        <rect class="node-card" x="640" y="215" width="440" height="76" rx="8"/>
+                        <text class="node-title" x="654" y="240">Benchmark workloads</text>
+                        <text class="node-mono" x="654" y="262">Micro · S1–S6 · Verb scaling</text>
+                        <text class="node-sub" x="654" y="280">Each worker opens one independent suite</text>
+
+                        <rect class="node-code" x="640" y="310" width="440" height="30" rx="8"/>
+                        <text class="node-title-inv" x="654" y="330">DBToolSuite times SQL and branch verbs</text>
+
+                        <path class="edge-accent" d="M 480 127 H 640" marker-end="url(#mk-repo-accent)"/>
+                        <text class="node-mono" x="560" y="116" text-anchor="middle">PreparedTarget</text>
+
+                        <path class="edge" d="M 640 164 H 480" marker-end="url(#mk-repo-ink)"/>
+                        <text class="node-mono" x="560" y="180" text-anchor="middle">SuiteRequest → adapter</text>
+
+                        <path class="edge-accent" d="M 640 253 H 480" marker-end="url(#mk-repo-accent)"/>
+                        <text class="node-mono" x="560" y="242" text-anchor="middle">result + status</text>
+
+                        <path class="edge" d="M 860 181 V 211" marker-end="url(#mk-repo-ink)"/>
+                        <path class="edge" d="M 860 291 V 306" marker-end="url(#mk-repo-ink)"/>
+
+                        <text class="node-sub" x="20" y="382">pyproject.toml and uv.lock pin one BranchBench2 commit. A database submission changes only BranchBench2-Leaderboard.</text>
+                    </svg>
+                </div>
+
                 <dl class="rule-list">
                     <div>
                         <dt>Leaderboard repository</dt>
@@ -445,8 +515,93 @@
                 </dl>
             </section>
 
+            <section class="panel" id="submission-diagram">
+                <div class="panel-head">
+                    <h2>4. Database Maker Submission</h2>
+                    <span class="count-badge">PR → official result</span>
+                </div>
+                <p class="panel-note">A database maker submits integration code, not benchmark timings. Maintainers control the benchmark environment, validate the evidence, and select records for publication.</p>
+
+                <div class="arch-diagram-frame" role="region" aria-label="Database maker submission and publication flow">
+                    <svg class="arch-svg" viewBox="0 0 1120 330" role="img" aria-labelledby="submit-svg-title submit-svg-desc">
+                        <title id="submit-svg-title">Database maker submission to leaderboard publication</title>
+                        <desc id="submit-svg-desc">A database maker adds one system integration and opens a pull request. Maintainers review and merge it, manually start the current official benchmark, run it on an ephemeral worker, validate and allowlist the evidence, then publish the static leaderboard. Review feedback returns to the maker. Merge-trigger automation is planned but not implemented.</desc>
+                        <defs>
+                            <marker id="mk-submit-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                            </marker>
+                            <marker id="mk-submit-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                            </marker>
+                            <marker id="mk-submit-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path class="arrow-bad" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                            </marker>
+                        </defs>
+
+                        <rect class="node-card" x="18" y="44" width="164" height="96" rx="8"/>
+                        <text class="node-title" x="30" y="70">DB maker</text>
+                        <text class="node-mono" x="30" y="92">systems/&lt;db&gt;/</text>
+                        <text class="node-sub" x="30" y="112">metadata + connector</text>
+                        <text class="node-sub" x="30" y="128">adapter + lifecycle</text>
+
+                        <path class="edge" d="M 182 92 H 202" marker-end="url(#mk-submit-ink)"/>
+
+                        <rect class="node-card" x="202" y="44" width="164" height="96" rx="8"/>
+                        <text class="node-title" x="214" y="70">Pull request</text>
+                        <text class="node-mono" x="214" y="92">integration code</text>
+                        <text class="node-sub" x="214" y="112">acceptance checks</text>
+                        <text class="node-sub" x="214" y="128">no timing JSON</text>
+
+                        <path class="edge" d="M 366 92 H 386" marker-end="url(#mk-submit-ink)"/>
+
+                        <rect class="node-card" x="386" y="44" width="164" height="96" rx="8"/>
+                        <text class="node-title" x="398" y="70">Maintainer review</text>
+                        <text class="node-mono" x="398" y="92">contract + cleanup</text>
+                        <text class="node-sub" x="398" y="112">approve and merge</text>
+                        <text class="node-sub" x="398" y="128">or request changes</text>
+
+                        <path class="edge" d="M 550 92 H 570" marker-end="url(#mk-submit-ink)"/>
+
+                        <rect class="node-warn" x="570" y="44" width="164" height="96" rx="8"/>
+                        <text class="node-title" x="582" y="70">Maintainer launch</text>
+                        <text class="node-warn-ink" x="582" y="92">current manual step</text>
+                        <text class="node-sub" x="582" y="112">select fixed cohort</text>
+                        <text class="node-sub" x="582" y="128">start official run</text>
+
+                        <path class="edge-accent" d="M 734 92 H 754" marker-end="url(#mk-submit-accent)"/>
+
+                        <rect class="node-code" x="754" y="44" width="164" height="96" rx="8"/>
+                        <text class="node-title-inv" x="766" y="70">Ephemeral worker</text>
+                        <text class="node-mono-inv" x="766" y="92">pinned engine SHA</text>
+                        <text class="node-sub-inv" x="766" y="112">Micro + S1–S6</text>
+                        <text class="node-sub-inv" x="766" y="128">Verbs + cleanup</text>
+
+                        <path class="edge-accent" d="M 918 92 H 938" marker-end="url(#mk-submit-accent)"/>
+
+                        <rect class="node-accent" x="938" y="44" width="164" height="96" rx="8"/>
+                        <text class="node-title" x="950" y="70">Publish</text>
+                        <text class="node-mono" x="950" y="92">validate + allowlist</text>
+                        <text class="node-sub" x="950" y="112">publish.json + site.py</text>
+                        <text class="node-sub" x="950" y="128">static leaderboard</text>
+
+                        <path class="edge-bad" d="M 468 140 V 202 H 100 V 144" marker-end="url(#mk-submit-bad)"/>
+                        <text class="node-sub" x="282" y="194" text-anchor="middle">changes requested → update the same pull request</text>
+
+                        <path class="edge-dashed" d="M 468 140 V 268 H 836 V 144" marker-end="url(#mk-submit-accent)"/>
+                        <text class="node-mono" x="652" y="258" text-anchor="middle">planned: merge-trigger automation is not implemented</text>
+                    </svg>
+                </div>
+
+                <ul class="arch-legend" aria-label="Submission diagram key">
+                    <li><span class="arch-swatch"></span> Database maker or maintainer action</li>
+                    <li><span class="arch-swatch arch-swatch-accent"></span> Official execution and publication</li>
+                    <li><span class="arch-swatch arch-swatch-bad"></span> Review feedback</li>
+                    <li>BranchBench2 remains unchanged by a database submission.</li>
+                </ul>
+            </section>
+
             <section class="panel" id="what-we-test">
-                <h2>4. Benchmark Suites &amp; Cohort Separation</h2>
+                <h2>5. Benchmark Suites &amp; Cohort Separation</h2>
                 <p class="panel-note">BranchBench evaluates database branching across three complementary suites while strictly isolating hardware and campaign cohorts.</p>
                 <dl class="rule-list">
                     <div>
@@ -469,7 +624,7 @@
             </section>
 
             <section class="panel" id="local-architecture">
-                <h2>5. Phase Guide: <code>local</code> · <code>alpha</code> · <code>prod</code></h2>
+                <h2>6. Phase Guide: <code>local</code> · <code>alpha</code> · <code>prod</code></h2>
                 <p class="panel-note">All three phases run the exact same runners and validators; the phase controls only hardware target, record selection, and UI affordances.</p>
                 <dl class="rule-list" id="alpha-architecture">
                     <div>
@@ -488,7 +643,7 @@
             </section>
 
             <section class="panel" id="prod-vs-local">
-                <h2>6. Phase Comparison Matrix</h2>
+                <h2>7. Phase Comparison Matrix</h2>
                 <div class="scroll">
                     <table class="detail-table" aria-label="Comparison between Official Cloud prod, DAPLab AWS alpha, and Local Dev local phases">
                         <thead>
