@@ -1,7 +1,6 @@
 """Collapsible DAPLab AWS 'alpha' provisioner, runner, site deployer, and teardown CLI.
 
 From the repository root:
-    ./leaderboard/aws_alpha.sh up --daplab-project <project> --owner <uni> --daplab-account-id <account>
     ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account> --preset mini
     ./leaderboard/aws_alpha.sh status --daplab-project <project> --owner <uni> --daplab-account-id <account>
     ./leaderboard/aws_alpha.sh collapse --daplab-project <project> --owner <uni> --daplab-account-id <account>
@@ -26,6 +25,7 @@ import datetime as dt
 from dataclasses import dataclass
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 import re
@@ -33,11 +33,13 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
 from leaderboard import site
+from leaderboard.connector import system_catalog
 from leaderboard.validate import BOARD, MACHINE_RE
 
 ROOT = BOARD.parent
@@ -53,17 +55,11 @@ BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 SSM_UBUNTU_2404_AMD64 = (
     "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 )
-HOSTED_ENV_KEYS = (
-    "NEON_API_KEY_ORG",
-    "TIGER_ACCESS_KEY",
-    "TIGER_SECRET_KEY",
-    "TIGER_PROJECT_ID",
-    "XATA_API_KEY",
-    "XATA_ORGANIZATION_ID",
-    "MO_ARCHIVE_URL",
-    "SEEKDB_ARCHIVE_URL",
-    "CHRONOS_PIP_SPEC",
-)
+INSTALL_ENV_KEYS = {
+    "matrixone": "MO_ARCHIVE_URL",
+    "seekdb": "SEEKDB_ARCHIVE_URL",
+    "chronos": "CHRONOS_PIP_SPEC",
+}
 
 
 class AlphaError(RuntimeError):
@@ -1469,6 +1465,50 @@ def sync_site_bucket(
     )
 
 
+def restore_alpha_records(
+    aws: AwsCli,
+    identity: DaplabIdentity,
+    stack: str,
+    board: Path,
+    runs_dir: Path,
+) -> None:
+    bucket = str(load_state(runs_dir, stack).get("bucket") or "")
+    if not bucket:
+        return
+    verify_bucket_ownership(aws, stack, bucket, identity)
+    objects = aws.call_json([
+        "s3api", "list-objects-v2", "--bucket", bucket,
+        "--expected-bucket-owner", identity.account_id,
+    ])
+    systems = system_catalog(board)
+    for item in objects.get("Contents") or []:
+        key = str(item.get("Key") or "")
+        parts = Path(key).parts
+        if (
+            len(parts) < 4
+            or parts[0] not in systems
+            or parts[1] not in ("results", "macro", "verbs")
+            or not key.endswith(".json")
+            or not re.fullmatch(r"[A-Za-z0-9_./-]+", key)
+            or ".." in parts
+        ):
+            continue
+        target = board / key
+        if target.is_symlink() or not target.resolve().is_relative_to(board.resolve()):
+            raise AlphaError(f"refusing to restore a record through a symlink: {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(prefix=".alpha-record-", dir=target.parent)
+        os.close(fd)
+        try:
+            aws.call_text([
+                "s3api", "get-object", "--bucket", bucket, "--key", key,
+                "--expected-bucket-owner", identity.account_id, temp_name,
+            ])
+            os.replace(temp_name, target)
+        finally:
+            Path(temp_name).unlink(missing_ok=True)
+
+
 def deploy_alpha_site(
     *,
     aws: AwsCli,
@@ -1637,76 +1677,15 @@ def reconstruct_synced_git_index(repo_dir: Path) -> None:
         raise AlphaError(f"synced repository {repo_dir} is not clean after index reconstruction: {st.stdout.strip()}")
 
 
-_PORTABLE_LOCK_FD = (
-    'lock_fd() { if command -v flock >/dev/null 2>&1; then flock -n "$1"; '
-    'else python3 -c "import fcntl, sys; fcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX | fcntl.LOCK_NB)" "$1" 2>/dev/null; fi; }; '
-)
-
-
-def _atomic_write_owner_pair(sync_token: str, lease_ttl_sec: int) -> str:
-    tok = shlex.quote(sync_token)
-    return (
-        'now_ts="$(date +%s)" && '
-        f'printf "%s:%s:%s\\n" {tok} "$now_ts" "{lease_ttl_sec}" >~/BranchBench2-Leaderboard.alpha.owner.tmp && '
-        "[ -s ~/BranchBench2-Leaderboard.alpha.owner.tmp ] && "
-        f'printf "%s:%s:%s\\n" {tok} "$now_ts" "{lease_ttl_sec}" >~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp && '
-        "[ -s ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp ] && "
-        "mv -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard.alpha.owner && "
-        "mv -f ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner"
-    )
-
-
 def build_activate_sync_script(sync_dir: str = "~/BranchBench2-Leaderboard.sync") -> str:
-    """Return the shell script that validates a staged sync directory and updates ~/BranchBench2-Leaderboard in-place without replacing lockfile inodes."""
+    """Validate a staged sync directory and update the fresh worker checkout."""
     pathspecs = " ".join(shlex.quote(p) for p in _GIT_CLEAN_PATHSPECS)
     return (
-        "{ "
-        + _PORTABLE_LOCK_FD
-        + f"git -C {sync_dir} read-tree HEAD && "
+        f"git -C {sync_dir} read-tree HEAD && "
         f"git -C {sync_dir} update-index -q --refresh && "
         f'test -z "$(git -C {sync_dir} status --porcelain -- {pathspecs})" && '
-        "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
-        "exec 7>>~/BranchBench2-Leaderboard/leaderboard/.runs/batch.lock || exit 1; "
-        "lock_fd 7 || exit 42; "
-        "exec 8>>~/BranchBench2-Leaderboard/leaderboard/.runs/run.lock || exit 1; "
-        "lock_fd 8 || exit 42; "
-        "for f in ~/BranchBench2-Leaderboard/leaderboard/.runs/*.journal.json ~/BranchBench2-Leaderboard/leaderboard/.runs/*.active.json; do "
-        '[ -e "$f" ] && exit 43; '
-        "done; "
-        "rm -rf ~/BranchBench2-Leaderboard.prev || exit 1; "
-        "mkdir -p ~/BranchBench2-Leaderboard.prev/leaderboard || exit 1; "
-        "for sub in results macro verbs; do "
-        "for d in ~/BranchBench2-Leaderboard/leaderboard/*/$sub; do "
-        '[ -d "$d" ] || continue; '
-        'sys_dir="$(basename "$(dirname "$d")")"; '
-        'mkdir -p ~/BranchBench2-Leaderboard.prev/leaderboard/"$sys_dir" || { rm -rf ~/BranchBench2-Leaderboard.prev; exit 1; }; '
-        'cp -a "$d" ~/BranchBench2-Leaderboard.prev/leaderboard/"$sys_dir"/ || { rm -rf ~/BranchBench2-Leaderboard.prev; exit 1; }; '
-        "done; "
-        "done; "
-        "if ! ( "
-        "rsync -a --delete "
-        "--exclude=/leaderboard/.runs "
-        "--exclude=/leaderboard/.runs/** "
-        "--exclude=/leaderboard/*/results "
-        "--exclude=/leaderboard/*/results/** "
-        "--exclude=/leaderboard/*/macro "
-        "--exclude=/leaderboard/*/macro/** "
-        "--exclude=/leaderboard/*/verbs "
-        "--exclude=/leaderboard/*/verbs/** "
-        "--exclude=/.venv "
-        "--exclude=/.venv/** "
-        f"{sync_dir}/ ~/BranchBench2-Leaderboard/ && "
-        "git -C ~/BranchBench2-Leaderboard read-tree HEAD && "
-        "git -C ~/BranchBench2-Leaderboard update-index -q --refresh && "
-        f'test -z "$(git -C ~/BranchBench2-Leaderboard status --porcelain -- {pathspecs})" '
-        "); then "
-        "cp -a ~/BranchBench2-Leaderboard.prev/leaderboard/. ~/BranchBench2-Leaderboard/leaderboard/ 2>/dev/null || true; "
-        "rm -rf ~/BranchBench2-Leaderboard.prev; "
-        "exit 1; "
-        "fi; "
-        f"rm -rf ~/BranchBench2-Leaderboard.prev {sync_dir}; "
-        "exec 8>&- 7>&-; "
-        "}"
+        "test ! -e ~/BranchBench2-Leaderboard && "
+        f"mv {sync_dir} ~/BranchBench2-Leaderboard"
     )
 
 
@@ -1739,7 +1718,7 @@ def run_alpha_benchmarks(
     systems: str = "",
     client_location: str = "",
     machine: str = "",
-    batch_deadline_min: float = 720.0,
+    batch_deadline_min: float = 300.0,
     profile_mode: str = "economic",
     deploy_site_after: bool = True,
     collapse_after: bool = False,
@@ -1753,6 +1732,8 @@ def run_alpha_benchmarks(
         raise AlphaError(f"--preset must be mini or full, got {preset!r}")
     if lane not in ("all", "micro", "macro"):
         raise AlphaError(f"--lane must be all, micro, or macro, got {lane!r}")
+    if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
+        raise AlphaError("--batch-deadline-min must be a finite positive number")
     if profile_mode == "paper":
         raise AlphaError(
             "--profile-mode paper requires separated client and database VMs (paper_separated_vms); "
@@ -1807,9 +1788,13 @@ def run_alpha_benchmarks(
     require_caller_owner(aws, identity)
     verify_state_target(state, region=aws.region)
     owned_instance = running_owned_instance(aws, stack, state, identity)
+    if state.get("run_started_at"):
+        raise AlphaError("this alpha worker already ran; collapse it before starting a fresh worker")
     public_ip = owned_instance["public_ip"]
     if not Path(key_path).is_file():
-        raise AlphaError(f"SSH key {key_path} not found; run 'up' or 'collapse' first")
+        raise AlphaError(f"SSH key {key_path} not found; run 'collapse' before starting a new worker")
+    state["run_started_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    save_state(state, runs_dir, stack)
 
     ssh_opts = [
         "-i",
@@ -1822,55 +1807,20 @@ def run_alpha_benchmarks(
     ssh_target = f"ubuntu@{public_ip}"
     ssh_rsh = f"ssh {' '.join(shlex.quote(o) for o in ssh_opts)}"
     collapse_failed = False
-    collapse_armed = False
-    lease_acquired = False
-    lease_ttl_sec = max(86400, int(batch_deadline_min * 60) + 7200)
+    collapse_armed = True
     sync_token = f"{os.getpid()}_{int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)}"
     sync_dir = f"~/BranchBench2-Leaderboard.sync.{sync_token}"
 
     try:
-        # 1. Wait for cloud-init bootstrap marker on the worker, ensure no lock or recovery journal is active, claim sync lease, and prepare staging dir
+        restore_alpha_records(aws, identity, stack, board, runs_dir)
+        # 1. Wait for the fresh worker to finish bootstrapping and prepare staging dir
         wait_script = (
-            "{ "
-            + _PORTABLE_LOCK_FD
-            + "for i in $(seq 1 90); do "
+            "for i in $(seq 1 90); do "
             "if [ -f /var/lib/branchbench-alpha-ready ]; then "
-            "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
-            "exec 9>>~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
-            "lock_fd 9 || exit 42; "
-            "exec 7>>~/BranchBench2-Leaderboard/leaderboard/.runs/batch.lock || exit 1; "
-            "lock_fd 7 || exit 42; "
-            "exec 8>>~/BranchBench2-Leaderboard/leaderboard/.runs/run.lock || exit 1; "
-            "lock_fd 8 || exit 42; "
-            "for owner_file in ~/BranchBench2-Leaderboard.alpha.owner ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner; do "
-            'if [ -f "$owner_file" ]; then '
-            'owner_raw="$(cat "$owner_file" 2>/dev/null)" || exit 42; '
-            "case \"$owner_raw\" in ''|*[[:space:]]*) exit 42 ;; esac; "
-            'colon_cnt="$(printf "%s" "$owner_raw" | tr -cd ":" | wc -c | tr -d " ")"; '
-            'owner_tok="$(printf "%s" "$owner_raw" | cut -d: -f1)"; '
-            'owner_ts="$(printf "%s" "$owner_raw" | cut -d: -f2)"; '
-            '[ -n "$owner_tok" ] || exit 42; '
-            "case \"$owner_ts\" in ''|*[!0-9]*) exit 42 ;; esac; "
-            '[ "$owner_ts" -gt 0 ] || exit 42; '
-            'if [ "$colon_cnt" -eq 1 ]; then owner_ttl=86400; '
-            'elif [ "$colon_cnt" -eq 2 ]; then '
-            'owner_ttl="$(printf "%s" "$owner_raw" | cut -d: -f3)"; '
-            "case \"$owner_ttl\" in ''|*[!0-9]*) exit 42 ;; esac; "
-            '[ "$owner_ttl" -gt 0 ] || exit 42; '
-            "else exit 42; fi; "
-            'now_ts="$(date +%s)"; '
-            'if [ "$((now_ts - owner_ts))" -lt "$owner_ttl" ]; then exit 42; fi; '
-            "fi; "
-            "done; "
-            "for f in ~/BranchBench2-Leaderboard/leaderboard/.runs/*.journal.json ~/BranchBench2-Leaderboard/leaderboard/.runs/*.active.json; do "
-            '[ -e "$f" ] && exit 43; '
-            "done; "
-            f"{{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)} || {{ rm -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; }}; }} && "
             f"rm -rf {sync_dir} && mkdir -p {sync_dir} && exit 0; "
             "fi; "
             "sleep 5; "
-            "done; exit 1; "
-            "}"
+            "done; exit 1"
         )
         wait_cmd = [
             "ssh",
@@ -1881,17 +1831,10 @@ def run_alpha_benchmarks(
             wait_script,
         ]
         wait_res = cmd_runner(wait_cmd)
-        if wait_res.returncode == 42:
-            raise AlphaError(f"remote worker {ssh_target} has an active benchmark lock in ~/BranchBench2-Leaderboard/leaderboard/.runs")
-        if wait_res.returncode == 43:
-            raise AlphaError(
-                f"remote worker {ssh_target} has an unrecovered journal or active run in ~/BranchBench2-Leaderboard/leaderboard/.runs"
-            )
         if wait_res.returncode != 0:
             raise AlphaError(
                 f"timed out waiting for cloud-init bootstrap (/var/lib/branchbench-alpha-ready) on {ssh_target}"
             )
-        lease_acquired = True
 
         # 2. Sync only git-tracked regular files and safe .git metadata into per-invocation staging dir (portable across GNU rsync and macOS openrsync)
         filelist_path = write_sync_filelist(runs_dir, stack, ROOT)
@@ -1911,7 +1854,15 @@ def run_alpha_benchmarks(
             filelist_path.unlink(missing_ok=True)
 
         # 2b. If local ~/mo/matrixone or ~/seekdb has a Linux x86_64 ELF binary on the operator machine, sync binaries only (never data/log dirs)
-        selected_tokens = set(systems.replace(",", " ").split()) if systems.strip() else {"matrixone", "seekdb"}
+        catalog = system_catalog(board)
+        selected_tokens = (
+            set(systems.replace(",", " ").split())
+            if systems.strip()
+            else {name for name, meta in catalog.items() if meta.get("hosted") != "yes" or client_location.strip()}
+        )
+        unknown = selected_tokens - catalog.keys()
+        if unknown:
+            raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
         mo_local = Path.home() / "mo" / "matrixone"
         if "matrixone" in selected_tokens and _is_linux_x86_64_elf(mo_local / "mo-service"):
             mo_sync = [
@@ -1951,10 +1902,13 @@ def run_alpha_benchmarks(
             if cmd_runner(seekdb_sync).returncode != 0:
                 raise AlphaError(f"failed to rsync SeekDB binary from {seekdb_local} to {ssh_target}")
 
-        # 3. Reconstruct .git/index in staging dir, preserve .runs and existing results/macro/verbs, swap into ~/BranchBench2-Leaderboard, and execute worker under lock
+        # 3. Reconstruct .git/index in staging dir, activate the checkout, and execute the worker
         env_stdin = "".join(
             f"export {k}={shlex.quote(os.environ[k])}\n"
-            for k in HOSTED_ENV_KEYS
+            for k in sorted(
+                {key for name in selected_tokens for key in catalog[name].get("credentials", [])}
+                | {INSTALL_ENV_KEYS[name] for name in selected_tokens if name in INSTALL_ENV_KEYS}
+            )
             for val in (os.environ.get(k),)
             if val
         )
@@ -1962,22 +1916,7 @@ def run_alpha_benchmarks(
         activate_sync = build_activate_sync_script(sync_dir)
         remote_steps = [
             'export PATH="$HOME/.local/bin:$PATH"',
-            f"export DBFORK_ALPHA_TOKEN={shlex.quote(sync_token)}",
-            "{ "
-            + _PORTABLE_LOCK_FD
-            + "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
-            + "exec 9>>~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
-            + "lock_fd 9 || exit 42; "
-            + f"grep -q '^{sync_token}:' ~/BranchBench2-Leaderboard.alpha.owner 2>/dev/null || exit 42; "
-            + "}",
-            (
-                f"trap 'ec=$?; rm -rf {sync_dir}; "
-                f'if grep -q "^{sync_token}:" ~/BranchBench2-Leaderboard.alpha.owner 2>/dev/null; then '
-                f"if ! {{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)}; }}; then "
-                "rm -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; "
-                "fi; "
-                'fi; exit "$ec"\' EXIT'
-            ),
+            f"trap 'rm -rf {sync_dir}' EXIT",
             f"sudo -n /sbin/shutdown -P +{deadman_min} >/dev/null 2>&1",
             *(["eval \"$(cat)\""] if env_stdin else []),
             activate_sync,
@@ -1987,16 +1926,11 @@ def run_alpha_benchmarks(
         ]
         remote_script = " && ".join(remote_steps)
         ssh_run_cmd = ["ssh", *ssh_opts, ssh_target, f"bash -lc {shlex.quote(remote_script)}"]
+        collapse_armed = False
         if env_stdin:
             run_res = cmd_runner(ssh_run_cmd, input=env_stdin, text=True)
         else:
             run_res = cmd_runner(ssh_run_cmd)
-        if run_res.returncode in (42, 43):
-            collapse_armed = False
-            raise AlphaError(
-                f"remote worker {ssh_target} rejected activation due to an active benchmark lock or recovery journal (exit {run_res.returncode})"
-            )
-
         # 4. Pull results, macro, and verbs records back to local leaderboard/ even if a benchmark step failed
         pull_cmd = [
             "rsync",
@@ -2031,49 +1965,18 @@ def run_alpha_benchmarks(
 
         rc = run_res.returncode
     finally:
-        release_rc = 0
-        if lease_acquired:
-            will_collapse = bool(collapse_after and collapse_armed)
-            owner_post_action = (
-                f"if {{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)}; }}; then exit 0; "
-                "else rm -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; fi; "
-                if will_collapse
-                else "rm -f ~/BranchBench2-Leaderboard.alpha.owner ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner && exit 0 || exit 1; "
-            )
-            release_script = (
-                "{ "
-                + _PORTABLE_LOCK_FD
-                + "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
-                "exec 9>>~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
-                "lock_fd 9 || exit 42; "
-                f"rm -rf {sync_dir}; "
-                f"if grep -q '^{sync_token}:' ~/BranchBench2-Leaderboard.alpha.owner 2>/dev/null && "
-                f"{{ [ ! -f ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner ] || grep -q '^{sync_token}:' ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner 2>/dev/null; }}; then "
-                + owner_post_action
-                + "fi; exit 42; "
-                "}"
-            )
-            rel_res = cmd_runner(["ssh", *ssh_opts, ssh_target, release_script])
-            if rel_res.returncode != 0:
-                release_rc = rel_res.returncode or 1
-                collapse_failed = True
-                print(
-                    f"error: failed to verify/release alpha lease on {ssh_target} (exit {rel_res.returncode})",
-                    file=sys.stderr,
-                )
-        if collapse_after and collapse_armed and release_rc == 0:
+        if collapse_after and collapse_armed:
             col_res = collapse_alpha(
                 aws=aws,
                 identity=identity,
                 stack=stack,
                 board=board,
                 runs_dir=runs_dir,
+                keep_bucket=True,
                 keep_local_site=True,
             )
             if not col_res.get("collapsed", True):
                 collapse_failed = True
-    if release_rc != 0 and rc == 0:
-        return release_rc
     return 1 if collapse_failed and rc == 0 else rc
 
 
@@ -2353,10 +2256,12 @@ def collapse_alpha(
         or remaining_sgs
         or remaining_keys
         or unverified_resources
-        or remaining_buckets
+        or (remaining_buckets and not keep_bucket)
+        or unverified_buckets
+        or wrong_region_buckets
         or bucket_discovery_error
     )
-    if has_remaining:
+    if has_remaining or remaining_buckets:
         updated = {
             **state,
             "phase": "alpha",
@@ -2383,6 +2288,9 @@ def collapse_alpha(
             if "key_pair" in unverified_types
             else (remaining_keys[0] if remaining_keys else "")
         )
+        if not updated["key_name"]:
+            kpath.unlink(missing_ok=True)
+            updated["key_path"] = ""
         updated["bucket"] = remaining_bucket
         save_state(updated, runs_dir, stack)
     else:
@@ -2418,7 +2326,7 @@ def collapse_alpha(
         "bucket_discovery_error": bucket_discovery_error or None,
         "local_alpha_site_removed": not keep_local_site and not alpha_site.exists(),
         "state_file_removed": not spath.exists(),
-        "ongoing_aws_cost": "$0.00/hr" if not has_remaining else "partial (see remaining resources)",
+        "ongoing_aws_cost": ("partial (see remaining resources)" if has_remaining else ("S3 storage only" if remaining_buckets else "$0.00/hr")),
     }
     print(
         f"alpha stack {stack!r} collapsed in {aws.region}: "
@@ -2432,7 +2340,7 @@ def collapse_alpha(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aws_alpha",
-        description="Provision, run, deploy, inspect, and collapse the DAPLab AWS 'alpha' leaderboard phase.",
+        description="Run on a fresh worker, deploy, inspect, and collapse the DAPLab AWS 'alpha' leaderboard phase.",
     )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -2461,32 +2369,28 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    up = sub.add_parser("up", parents=[common], help="Provision the collapsible alpha EC2 worker and S3 bucket")
-    up.add_argument("--ami-id", default="", help="Explicit Ubuntu 24.04 x86_64 AMI ID (default: auto-resolve via SSM)")
-    up.add_argument("--ssh-cidr", default="", help="Allowed inbound SSH IPv4 CIDR (default: auto-detect caller /32)")
-    up.add_argument("--vpc-id", default="", help="Optional VPC ID for the security group")
-    up.add_argument("--subnet-id", default="", help="Optional subnet ID for the EC2 instance")
-    up.add_argument(
+    run_p = sub.add_parser("run", parents=[common], help="Create a fresh alpha worker, run benchmarks, pull results, and remove the worker")
+    run_p.add_argument("--ami-id", default="", help="Explicit Ubuntu 24.04 x86_64 AMI ID (default: auto-resolve via SSM)")
+    run_p.add_argument("--ssh-cidr", default="", help="Allowed inbound SSH IPv4 CIDR (default: auto-detect caller /32)")
+    run_p.add_argument("--vpc-id", default="", help="Optional VPC ID for the security group")
+    run_p.add_argument("--subnet-id", default="", help="Optional subnet ID for the EC2 instance")
+    run_p.add_argument(
         "--spot",
         action="store_true",
         help="Launch as a one-time Spot instance when interruption and rerun are acceptable",
     )
-    up.add_argument("--root-gb", type=int, default=DEFAULT_ROOT_GB, help=f"Root gp3 EBS size in GiB (default: {DEFAULT_ROOT_GB})")
-    up.add_argument("--bucket", default="", help="Explicit S3 bucket name for hosting .site/alpha")
-    up.add_argument("--no-bucket", action="store_true", help="Do not create an S3 bucket (compute worker only)")
-    up.add_argument("--public-site", action="store_true", help="Configure the alpha S3 bucket for public static website hosting")
-    up.add_argument("--machine", default="", help="Machine label recorded in benchmark results")
-
-    run_p = sub.add_parser("run", parents=[common], help="Sync repo to alpha EC2 worker, run benchmarks, pull results, and build .site/alpha")
+    run_p.add_argument("--root-gb", type=int, default=DEFAULT_ROOT_GB, help=f"Root gp3 EBS size in GiB (default: {DEFAULT_ROOT_GB})")
+    run_p.add_argument("--bucket", default="", help="Explicit S3 bucket name for hosting .site/alpha")
+    run_p.add_argument("--no-bucket", action="store_true", help="Do not create an S3 bucket (compute worker only)")
+    run_p.add_argument("--public-site", action="store_true", help="Configure the alpha S3 bucket for public static website hosting")
+    run_p.add_argument("--machine", default="", help="Machine label recorded in benchmark results")
     run_p.add_argument("--preset", choices=("mini", "full"), default="mini", help="Macrobench preset (default: mini for alpha testing)")
     run_p.add_argument("--lane", choices=("all", "micro", "macro"), default="all", help="Benchmark lanes to run (default: all)")
     run_p.add_argument("--systems", default="", help="Space- or comma-separated systems to benchmark")
     run_p.add_argument("--client-location", default="", help="Client location label when benchmarking hosted systems")
-    run_p.add_argument("--machine", default="", help="Override machine label")
-    run_p.add_argument("--batch-deadline-min", type=float, default=720.0, help="Batch wall-clock timeout in minutes")
+    run_p.add_argument("--batch-deadline-min", type=float, default=300.0, help="Batch wall-clock timeout in minutes")
     run_p.add_argument("--profile-mode", choices=("economic", "paper"), default="economic", help="Execution profile: 'economic' (default 1-VM sequential) or 'paper'")
     run_p.add_argument("--no-deploy-site", action="store_true", help="Build .site/alpha locally without syncing to S3")
-    run_p.add_argument("--collapse-after", action="store_true", help="Automatically collapse all AWS resources after pulling results")
 
     dep = sub.add_parser("deploy-site", parents=[common], help="Assemble leaderboard/.site/alpha and sync to the alpha S3 bucket")
     dep.add_argument("--bucket", default="", help="Override target S3 bucket name")
@@ -2515,7 +2419,7 @@ def main(argv: list[str] | None = None) -> int:
             args.owner,
             args.daplab_account_id,
         )
-        if args.command == "up":
+        if args.command == "run":
             up_alpha(
                 aws=aws,
                 identity=identity,
@@ -2531,8 +2435,6 @@ def main(argv: list[str] | None = None) -> int:
                 public_site=args.public_site,
                 machine=args.machine,
             )
-            return 0
-        if args.command == "run":
             return run_alpha_benchmarks(
                 aws=aws,
                 identity=identity,
@@ -2545,7 +2447,7 @@ def main(argv: list[str] | None = None) -> int:
                 batch_deadline_min=args.batch_deadline_min,
                 profile_mode=args.profile_mode,
                 deploy_site_after=not args.no_deploy_site,
-                collapse_after=args.collapse_after,
+                collapse_after=True,
             )
         if args.command == "deploy-site":
             deploy_alpha_site(

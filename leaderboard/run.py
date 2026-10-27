@@ -174,90 +174,15 @@ def catch_sigterm():
         signal.signal(signal.SIGTERM, previous)
 
 
-DEFAULT_ALPHA_LEASE_TTL_SEC = 86400
-
-
-def check_alpha_lease(runs_dir: Path = RUNS) -> None:
-    """Reject direct or batch runs when an active remote alpha sync/run session owns the worker under another token."""
-    owner_candidates = [runs_dir / "alpha.owner"]
-    if runs_dir.parent.parent.name == "BranchBench2-Leaderboard":
-        owner_candidates.append(runs_dir.parent.parent.parent / "BranchBench2-Leaderboard.alpha.owner")
-    caller_token = os.environ.get("DBFORK_ALPHA_TOKEN", "")
-    now_ts = time.time()
-    for owner_path in owner_candidates:
-        try:
-            if not owner_path.is_file():
-                continue
-            raw = owner_path.read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
-        if not raw or ":" not in raw or any(ch.isspace() for ch in raw):
-            raise RunError("another alpha sync/benchmark session owns this worker")
-        parts = raw.split(":")
-        if len(parts) not in (2, 3) or not parts[0]:
-            raise RunError("another alpha sync/benchmark session owns this worker")
-        owner_token = parts[0]
-        try:
-            owner_ts = float(parts[1].strip())
-        except ValueError:
-            raise RunError("another alpha sync/benchmark session owns this worker") from None
-        if not math.isfinite(owner_ts) or owner_ts <= 0:
-            raise RunError("another alpha sync/benchmark session owns this worker")
-        if len(parts) == 2:
-            lease_ttl = float(DEFAULT_ALPHA_LEASE_TTL_SEC)
-        else:
-            if not parts[2].strip():
-                raise RunError("another alpha sync/benchmark session owns this worker")
-            try:
-                lease_ttl = float(parts[2].strip())
-            except ValueError:
-                raise RunError("another alpha sync/benchmark session owns this worker") from None
-            if not math.isfinite(lease_ttl) or lease_ttl <= 0:
-                raise RunError("another alpha sync/benchmark session owns this worker")
-        if now_ts - owner_ts < lease_ttl:
-            if not caller_token or not secrets.compare_digest(owner_token, caller_token):
-                raise RunError("another alpha sync/benchmark session owns this worker")
-
-
 @contextmanager
 def exclusive(system: str):
-    """Hold a machine-wide and per-system lock, so two runs never share a worker, a journal, or a server."""
+    """Prevent concurrent runs of one system from sharing a journal or server."""
     RUNS.mkdir(parents=True, exist_ok=True)
-    check_alpha_lease(RUNS)
-    with (
-        (RUNS / "alpha.lock").open("a+", encoding="utf-8") as alpha_fh,
-        (RUNS / "batch.lock").open("a+", encoding="utf-8") as batch_fh,
-        (RUNS / "run.lock").open("a+", encoding="utf-8") as global_lock,
-        (RUNS / f"{system}.lock").open("a+", encoding="utf-8") as lock,
-    ):
-        try:
-            fcntl.flock(alpha_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            check_alpha_lease(RUNS)
-            if not os.environ.get("DBFORK_ALPHA_TOKEN"):
-                raise RunError("another alpha sync/benchmark session is in progress on this machine") from None
-        else:
-            fcntl.flock(alpha_fh, fcntl.LOCK_UN)
-        check_alpha_lease(RUNS)
+    with (RUNS / f"{system}.lock").open("a+", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RunError(f"another run of {system} is in progress") from None
-        try:
-            fcntl.flock(global_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RunError("another benchmark run is in progress on this machine") from None
-        try:
-            fcntl.flock(batch_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            batch_fh.seek(0)
-            parts = batch_fh.read().strip().split()
-            owner_token = parts[1] if len(parts) >= 2 else ""
-            caller_token = os.environ.get("DBFORK_BATCH_TOKEN", "")
-            if not owner_token or not caller_token or not secrets.compare_digest(owner_token, caller_token):
-                raise RunError("another benchmark batch worker is in progress on this machine") from None
-        else:
-            fcntl.flock(batch_fh, fcntl.LOCK_UN)
         yield
 
 
