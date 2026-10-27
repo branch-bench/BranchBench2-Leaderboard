@@ -70,11 +70,11 @@ See `leaderboard/systems/dolt/` (`Doltgres`), `leaderboard/systems/dolt_mysql/` 
 
 ### Step 3: Implement `leaderboard/systems/<system>/adapter.py`
 
-The adapter is the system's subclass of `dblib.db_api.DBToolSuite`, the engine's one extension point. It overrides the protected hooks the system supports (`_branch_impl`, `_commit_impl`, `_merge_impl`, ..., `_storage_bytes`, `_connect_impl`, and `_flush_impl` when the engine needs its own checkpoint before storage is measured) and declares in `IMPLEMENTATION` which verbs are simulated rather than native. The public verbs, timing, storage measurement and result recording come from the base class. By convention the adapter has an `init_for_bench(result_collector, db_name, initial_ref, measure_storage)` classmethod that opens one instance for one worker; `leaderboard/systems/_shared/` holds the MySQL-protocol and Postgres three-way-merge helpers the existing adapters share, and each `leaderboard/systems/<system>/README.md` documents that system's behaviour.
+The adapter is the system's subclass of `DBToolSuite` (`leaderboard.sdk` re-exports it from the engine's `dblib.db_api`), the engine's one extension point. It overrides the protected hooks the system supports (`_branch_impl`, `_commit_impl`, `_merge_impl`, ..., `_storage_bytes`, `_connect_impl`, and `_flush_impl` when the engine needs its own checkpoint before storage is measured) and declares in `IMPLEMENTATION` which verbs are simulated rather than native. The public verbs, timing, storage measurement and result recording come from the base class. By convention the adapter has an `init_for_bench(result_collector, db_name, initial_ref, measure_storage)` classmethod that opens one instance for one worker; `leaderboard/systems/_shared/` holds the MySQL-protocol and Postgres three-way-merge helpers the existing adapters share, and each `leaderboard/systems/<system>/README.md` documents that system's behaviour.
 
 ### Step 4: Implement `leaderboard/systems/<system>/connector.py`
 
-Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `leaderboard.connector.Connector`. The connector owns the database lifecycle and builds the engine's `PreparedTarget` from the adapter:
+Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `Connector`. `leaderboard.sdk` re-exports everything an integration imports: the connector contract (`Connector`, `DatabaseHandle`), the engine's target types (`PreparedTarget`, `SuiteRequest`), the adapter base (`DBToolSuite`, `Ref`, `UnsupportedOperation`) and the dump loader (`load_sql_file`). The connector owns the database lifecycle and builds the engine's `PreparedTarget` from the adapter:
 
 ```python
 from __future__ import annotations
@@ -85,10 +85,8 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib.target import PreparedTarget, SuiteRequest
-from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.sdk import Connector, DatabaseHandle, PreparedTarget, SuiteRequest, load_sql_file
 from leaderboard.systems.acmedb.adapter import AcmeToolSuite
-from util.import_db import load_sql_file
 
 
 class AcmeConnector(Connector):
