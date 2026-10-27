@@ -983,10 +983,14 @@ def ensure_bucket(
     created = bstate == "missing"
     if bstate == "missing":
         create_args = ["s3api", "create-bucket", "--bucket", bucket]
+        create_config: dict[str, object] = {
+            "Tags": resource_tags(stack, identity, bucket)
+        }
         if aws.region != "us-east-1":
-            create_args.extend(
-                ["--create-bucket-configuration", f"LocationConstraint={aws.region}"]
-            )
+            create_config["LocationConstraint"] = aws.region
+        create_args.extend(
+            ["--create-bucket-configuration", json.dumps(create_config)]
+        )
         aws.call_json(create_args)
     else:
         verify_bucket_ownership(aws, stack, bucket, identity)
