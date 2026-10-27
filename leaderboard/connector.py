@@ -28,10 +28,12 @@ SYSTEM_KEY_RE = re.compile(r"[a-z][a-z0-9_]*")
 ENV_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]*")
 IDENTITY_FIELDS = ("system", "proprietary", "hosted", "tuned", "tags")
 SYSTEM_FIELDS = (*IDENTITY_FIELDS, "requirements", "credentials")
-# A child process or lifecycle script receives these variables, the libpq (PG*)
-# and leaderboard (DBFORK_*) settings, the system's declared credentials and the
-# prefixes its connector declares. Nothing else of the parent's environment.
-CHILD_ENV_NAMES = ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "TMPDIR", "TZ", "USER")
+# A child process or lifecycle script receives these variables (MACRO_SPILL_ROWS
+# is the engine's own row-spill setting for the macro child), the locale (LC_*),
+# libpq (PG*) and leaderboard (DBFORK_*) settings, the system's declared
+# credentials and the prefixes its connector declares. Nothing else of the
+# parent's environment.
+CHILD_ENV_NAMES = ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "TMPDIR", "TZ", "USER", "MACRO_SPILL_ROWS")
 CHILD_ENV_PREFIXES = ("DBFORK_", "LC_", "PG")
 
 
