@@ -1,0 +1,35 @@
+name: Deploy alpha frontend
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpha-frontend
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, branchbench-alpha-frontend]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Build alpha frontend
+        run: |
+          uv sync --frozen --no-dev
+          node leaderboard/test_page.cjs
+          uv run --frozen --no-dev python -m leaderboard.site --phase alpha
+
+      - name: Deploy to nginx
+        run: |
+          find /var/www/html -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+          cp -a leaderboard/.site/alpha/. /var/www/html/
+          curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1/

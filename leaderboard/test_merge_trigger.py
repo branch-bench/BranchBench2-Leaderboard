@@ -102,6 +102,17 @@ class WorkflowTrigger(unittest.TestCase):
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
         self.assertNotIn("AWS_SHARED_CREDENTIALS_FILE", workflow)
 
+    def test_alpha_frontend_workflow_only_deploys_the_site(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-frontend.yml").read_text()
+        self.assertIn("push:\n    branches: [main]", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("runs-on: [self-hosted, branchbench-alpha-frontend]", workflow)
+        self.assertIn("ref: main", workflow)
+        self.assertIn("python -m leaderboard.site --phase alpha", workflow)
+        self.assertIn("/var/www/html", workflow)
+        for command in ("pull_request:", "leaderboard.run", "aws ", "aws_alpha", "ssh ", "scp ", "rsync ", "s3"):
+            self.assertNotIn(command, workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

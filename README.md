@@ -14,3 +14,9 @@ uv sync --frozen                                           # installs the pinned
 uv run python -m leaderboard.run dolt --machine dev-box    # one microbenchmark run
 uv run python -m pytest && node leaderboard/test_page.cjs  # the verification suite
 ```
+
+## Alpha frontend deployment
+
+Every push to `main`, or a manual dispatch, builds the alpha static site on the dedicated `branchbench-alpha-frontend` runner and replaces `/var/www/html`. The EC2 instance must already run a repository-scoped Actions runner, nginx, uv, and Node, and the runner user must own `/var/www/html`.
+
+The workflow does not run benchmarks or create AWS resources. It deploys only results present in its checkout. The separate alpha benchmark workflow still publishes its generated site to private S3.
