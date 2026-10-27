@@ -13,11 +13,13 @@ from unittest import mock
 
 import psycopg2
 
+from leaderboard.systems.bauplan import adapter as bauplan
 from leaderboard.systems.chronos import adapter as chronos
 from leaderboard.systems.dolt import adapter as dolt_pg
 from leaderboard.systems.dolt_mysql import adapter as dolt_mysql
 from leaderboard.systems.file_copy import adapter as file_copy
 from leaderboard.systems.matrixone import adapter as matrixone
+from leaderboard.systems.neon import adapter as neon
 from leaderboard.systems.seekdb import adapter as seekdb
 from leaderboard import run as runner
 from leaderboard.connector import load_connector, system_dir
@@ -84,6 +86,14 @@ class Recovery(unittest.TestCase):
             x_scope_b = xata_srv.scope()
         self.assertNotEqual(x_scope_a, x_scope_b)
         self.assertNotIn("key-a", json.dumps(x_scope_a))
+
+
+class Dotenv(unittest.TestCase):
+    def test_adapters_resolve_the_repository_root_dotenv(self):
+        """The adapters under leaderboard/systems/<system>/ read the .env of the repository root, as the README says."""
+        root = Path(__file__).resolve().parents[1]
+        for adapter in (bauplan, neon, file_copy):
+            self.assertEqual(adapter.DOTENV, root / ".env")
 
 
 class RunLifecycle(unittest.TestCase):

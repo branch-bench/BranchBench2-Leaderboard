@@ -55,6 +55,7 @@ import hashlib
 import os
 import threading
 import time
+from pathlib import Path
 
 import psycopg2
 import psycopg2.errors
@@ -67,7 +68,9 @@ from leaderboard.systems._shared.pg_merge import META_PREFIX, PgMergeMixin, _q, 
 import dblib.result_collector as rc
 from leaderboard.systems._shared import dbutil
 
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
+# The .env file in the repository root, three directories up.
+DOTENV = Path(__file__).resolve().parents[3] / ".env"
+load_dotenv(dotenv_path=DOTENV)
 
 PGSQL_USER = os.environ.get("PGSQL_USER", "elaineang")
 PGSQL_PASSWORD = os.environ.get("PGSQL_PASSWORD", "")

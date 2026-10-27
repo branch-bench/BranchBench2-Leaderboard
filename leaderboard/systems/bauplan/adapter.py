@@ -55,6 +55,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from pathlib import Path
 
 import bauplan
 import bauplan.exceptions as bpx
@@ -70,7 +71,9 @@ from dblib.db_api import DBToolSuite, Ref
 import dblib.result_collector as rc
 from util.sql_parse import get_sql_operation_keyword
 
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
+# The .env file in the repository root, three directories up.
+DOTENV = Path(__file__).resolve().parents[3] / ".env"
+load_dotenv(dotenv_path=DOTENV)
 
 # Credentials: an API key, or a profile in ~/.bauplan/config.yaml (the
 # default profile when neither is set).

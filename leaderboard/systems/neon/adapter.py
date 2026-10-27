@@ -60,6 +60,7 @@ import re
 import threading
 import time
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 from urllib.parse import urlparse
 
 import psycopg2
@@ -72,7 +73,9 @@ from leaderboard.systems._shared.pg_merge import META_PREFIX, PgMergeMixin, _q, 
 from dblib import result_pb2 as rslt
 import dblib.result_collector as rc
 
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "..", ".env"))
+# The .env file in the repository root, three directories up.
+DOTENV = Path(__file__).resolve().parents[3] / ".env"
+load_dotenv(dotenv_path=DOTENV)
 API_KEY = os.environ.get("NEON_API_KEY_ORG", "")
 NEON_API_BASE_URL = "https://console.neon.tech/api/v2/"
 NEON_REGION = os.environ.get("NEON_REGION", "aws-us-east-1")
