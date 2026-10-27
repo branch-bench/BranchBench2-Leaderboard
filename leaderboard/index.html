@@ -17,7 +17,7 @@
         <span class="brand-name">BranchBench<span class="brand-period">.</span></span>
         <span class="phase-badge" id="phase-badge" hidden></span>
     </a>
-    <nav class="header-nav" aria-label="Main navigation"><a class="nav-link" id="nav-board" href="#agent-workflows">Leaderboard</a><a class="nav-link" id="nav-workflows" href="#workflows">Workflows</a><a class="nav-link" id="nav-operations" href="#dataset">Operations</a><a class="nav-link" id="doc-nav" href="README.md">Methodology <span aria-hidden="true">↗</span></a></nav>
+    <nav class="header-nav" aria-label="Main navigation"><a class="nav-link" id="nav-board" href="#agent-workflows">Leaderboard</a><a class="nav-link" id="nav-workflows" href="#workflows">Workflows</a><a class="nav-link" id="nav-operations" href="#dataset">Operations</a><a class="nav-link" id="doc-nav" href="architecture.html">Architecture</a></nav>
     <div class="header-actions"><a class="button" href="https://github.com/branch-bench/BranchBench2">Engine source <span aria-hidden="true">↗</span></a><a class="button button-primary" id="nav-run" href="run.html">Run a benchmark</a></div>
 </header>
 <main class="shell" id="main-content">
@@ -82,7 +82,7 @@
                     <div><dt>Shading</dt><dd>A darker cell is closer to the fastest time in its column; the check marks the fastest.</dd></div>
                 </dl>
                 <dl class="status-rules" id="status-rules"></dl>
-                <p class="fine"><a class="text-link" id="doc-macro" href="README.md#agent-workflows">Full methodology <span aria-hidden="true">↗</span></a></p>
+                <p class="fine"><a class="text-link" id="doc-macro" href="architecture.html#what-we-test">Suites and cohorts</a></p>
             </div>
         </details>
         <div id="macro-excluded"></div>
@@ -131,15 +131,15 @@
                         <div><dt>Rank</dt><dd>By the chosen score only. Tied scores share a rank. There is no overall score.</dd></div>
                     </dl>
                     <code class="method-equation">ratio = (time + 10 ms) / (fastest + 10 ms)</code>
-                    <p class="fine">Load uses no shift. Self-hosted and managed-service rankings stay separate. Ranks use unrounded scores. Suite <span id="suite-badge"></span> · <span id="method"></span>. <a class="text-link" id="doc-scoring" href="README.md">Full methodology ↗</a></p>
+                    <p class="fine">Load uses no shift. Self-hosted and managed-service rankings stay separate. Ranks use unrounded scores. Suite <span id="suite-badge"></span> · <span id="method"></span>. <a class="text-link" id="doc-scoring" href="architecture.html#what-we-test">Suites and cohorts</a></p>
                 </div>
             </details>
         </section>
     </div>
-    <noscript><p>Enable JavaScript to view results. <a href="README.md">Methodology <span aria-hidden="true">↗</span></a></p></noscript>
+    <noscript><p>Enable JavaScript to view results. <a href="architecture.html">Architecture</a></p></noscript>
 </section>
 </main>
-<footer class="site-footer shell"><span>BranchBench <span aria-hidden="true">·</span> Open benchmarks, every attempt published.</span><a id="doc-footer" href="README.md#what-is-measured">How we measure <span aria-hidden="true">↗</span></a></footer>
+<footer class="site-footer shell"><span>BranchBench <span aria-hidden="true">·</span> Open benchmarks, every attempt published.</span><a id="doc-footer" href="architecture.html#what-we-test">What we measure</a></footer>
 <dialog id="run-dialog" class="dialog" aria-labelledby="run-title" aria-describedby="run-subtitle">
     <header class="dialog-head">
         <div class="dialog-title"><h2 id="run-title"></h2><p id="run-subtitle"></p></div>

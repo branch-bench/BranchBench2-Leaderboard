@@ -138,14 +138,14 @@ class Local(Board):
         self.assertEqual([(e["system"], "source" in e) for e in data["data"]], [("Doltgres", True), ("Neon", False), ("Tiger Cloud", False), ("Xata", False)], "mock rows follow the real ones and link to no record")
         self.assertFalse([k for e in data["data"] for k in ("mock", "basis", "note") if k in e], "a mock row looks like any other row")
         self.assertEqual([c["preset"] for c in data["macroCampaigns"]], ["mini"], "a quick campaign is a result on the machine that ran it")
-        self.assertIn("run.html", self.files(local)); self.assertIn("README.md", self.files(local)); self.assertIn("requirements/README.md", self.files(local)); self.assertNotIn("mock/neon.json", self.files(local))
+        self.assertIn("run.html", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page"); self.assertNotIn("mock/neon.json", self.files(local))
         self.assertIn("dolt/results/20260930/box.json", self.files(local))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(local))
         prod = self.assemble("prod")
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
         self.assertEqual((data["data"], data["excluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
-        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "README.md", "requirements/README.md", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock or raw record")
+        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock, Markdown or raw record")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["local", "prod"], "the two phases are isolated directories")
         self.assertTrue((local / "run.html").exists(), "building prod did not touch local")
         alpha = self.assemble("alpha")
@@ -155,11 +155,28 @@ class Local(Board):
         self.assertEqual([c["preset"] for c in alpha_data["macroCampaigns"]], ["mini"], "alpha carries validated mini and full campaigns without requiring publish.json")
         self.assertNotIn("run.html", self.files(alpha), "alpha omits the macOS-only Terminal launcher")
         self.assertIn("architecture.html", self.files(alpha))
-        self.assertIn("README.md", self.files(alpha))
-        self.assertIn("requirements/README.md", self.files(alpha))
         self.assertIn("dolt/results/20260930/box.json", self.files(alpha))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["alpha", "local", "prod"], "all three phases are isolated directories")
+
+    def test_every_shipped_page_links_only_to_shipped_files_and_never_to_markdown(self):
+        """A relative href or src on a shipped page resolves to a file of the same phase,
+        and no page links a .md file, which a browser would show as text. The launcher
+        link is the one exception: app.js removes it at load in the phases without run.html."""
+        self.write(self.payload())
+        self.write_campaign(dict(CAMPAIGN))
+        for phase in site.PHASES:
+            target = self.assemble(phase)
+            for page in sorted(target.rglob("*.html")):
+                for ref in re.findall(r'\b(?:href|src)="([^"]+)"', page.read_text()):
+                    if ref.startswith(("#", "http://", "https://", "data:", "mailto:")):
+                        continue
+                    path = ref.split("#", 1)[0].split("?", 1)[0]
+                    if path == "run.html" and phase != "local":
+                        continue
+                    with self.subTest(phase=phase, page=page.name, ref=ref):
+                        self.assertFalse(path.endswith(".md"), "a Markdown link is not a page")
+                        self.assertTrue((page.parent / path).is_file(), f"{ref} is not in the {phase} output")
 
     def test_generated_directory_is_ignored_by_git(self):
         self.assertIn(".site/", (BOARD / ".gitignore").read_text().split())
@@ -364,7 +381,7 @@ class Manifest(Board):
         data = self.read(self.assemble("prod"))
         self.assertEqual([e["source"] for e in data["data"]], [official])
         self.assertTrue(all("source" in e for e in data["data"]), "no mock row stands in for an unpublished system")
-        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "README.md", "requirements/README.md", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]))
+        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]))
         for newer in ({"error": "newer unpublished failure"}, self.payload(date="2026-10-01")):
             self.write(newer, day_dir="20261001")
             data = self.read(self.assemble("prod"))
