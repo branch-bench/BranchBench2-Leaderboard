@@ -41,73 +41,86 @@
                     <h2>1. Two Repositories, One Benchmark Runtime</h2>
                     <span class="count-badge">Engine is a pinned dependency</span>
                 </div>
-                <p class="panel-note">BranchBench2 owns database integrations, benchmark execution, and standalone commands. The leaderboard imports the engine and owns server orchestration and publication. The engine needs no leaderboard checkout.</p>
+                <p class="panel-note">BranchBench2 owns the abstract database contracts, concrete database implementations, workload schemas, benchmark execution, and standalone commands. The leaderboard imports the engine and owns system registration, orchestration, validation, and publication. The engine needs no leaderboard checkout.</p>
 
                 <div class="arch-diagram-frame" role="region" aria-label="Runtime boundary between the leaderboard and engine repositories">
-                    <svg class="arch-svg" viewBox="0 0 1120 470" role="img" aria-labelledby="repos-svg-title repos-svg-desc">
+                    <svg class="arch-svg" viewBox="0 0 1120 520" role="img" aria-labelledby="repos-svg-title repos-svg-desc">
                         <title id="repos-svg-title">BranchBench2-Leaderboard uses the BranchBench2 engine</title>
-                        <desc id="repos-svg-desc">The engine contains concrete adapters, database connectors, standalone commands, and provider-neutral runners. The leaderboard calls the engine connector to prepare and delete a database. It supplies PreparedTarget to the runner, then validates results and publishes the site. Standalone engine commands use the same connectors and runners without the leaderboard.</desc>
+                        <desc id="repos-svg-desc">The engine defines abstract database and lifecycle contracts, workload protobufs, concrete adapters and connectors, standalone commands, and provider-neutral runners. The leaderboard registers a published engine implementation, calls its connector, passes PreparedTarget to its runner, then validates and publishes the result.</desc>
                         <defs>
                             <marker id="mk-repo-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                             <marker id="mk-repo-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                         </defs>
-                        <rect class="lane-bg" x="16" y="16" width="436" height="420" rx="12"/>
+                        <rect class="lane-bg" x="16" y="16" width="436" height="454" rx="12"/>
                         <text class="node-title" x="32" y="46">BranchBench2-Leaderboard</text>
-                        <text class="node-sub" x="32" y="68">Server orchestration, AWS control, and website</text>
+                        <text class="node-sub" x="32" y="68">Registration, orchestration, validation, AWS, and website</text>
                         <rect class="node-card" x="40" y="100" width="388" height="90" rx="8"/>
-                        <text class="node-title" x="54" y="125">Metadata and server scripts</text>
+                        <text class="node-title" x="54" y="125">Database registration</text>
                         <text class="node-mono" x="54" y="148">system.json · install · start · check · stop</text>
-                        <text class="node-sub" x="54" y="170">Select the published engine and manage the server</text>
-                        <rect class="node-card" x="40" y="226" width="388" height="90" rx="8"/>
-                        <text class="node-title" x="54" y="251">Run orchestration</text>
-                        <text class="node-mono" x="54" y="274">run.py · run_macro.py · child.py · verbs.py</text>
-                        <text class="node-sub" x="54" y="296">Prepare target, enforce deadlines, verify cleanup</text>
-                        <path class="edge" d="M 234 226 V 194" marker-end="url(#mk-repo-ink)"/>
-                        <rect class="node-accent" x="40" y="354" width="388" height="64" rx="8"/>
-                        <text class="node-title" x="54" y="380">Validate and publish</text>
-                        <text class="node-mono" x="54" y="402">validate*.py · build*.py · site.py</text>
-                        <path class="edge-accent" d="M 234 316 V 350" marker-end="url(#mk-repo-accent)"/>
+                        <text class="node-sub" x="54" y="170">Pin one published engine SHA; never copy adapter code</text>
+                        <rect class="node-card" x="40" y="225" width="388" height="105" rx="8"/>
+                        <text class="node-title" x="54" y="250">Thin leaderboard service layer</text>
+                        <text class="node-mono" x="54" y="273">run.py · run_macro.py · child.py · verbs.py</text>
+                        <text class="node-sub" x="54" y="296">Provision through Connector, then call engine run(target)</text>
+                        <text class="node-sub" x="54" y="316">Enforce deadlines, recovery, cleanup, and provenance</text>
+                        <path class="edge" d="M 234 225 V 194" marker-end="url(#mk-repo-ink)"/>
+                        <rect class="node-card" x="40" y="375" width="388" height="64" rx="8"/>
+                        <text class="node-title" x="54" y="401">Validate and publish</text>
+                        <text class="node-mono" x="54" y="423">validate*.py · build*.py · site.py</text>
+                        <path class="edge-accent" d="M 234 330 V 371" marker-end="url(#mk-repo-accent)"/>
 
-                        <rect class="lane-bg-tint" x="668" y="16" width="436" height="420" rx="12"/>
+                        <rect class="lane-bg-tint" x="668" y="16" width="436" height="454" rx="12"/>
                         <text class="node-title" x="684" y="46">BranchBench2</text>
-                        <text class="node-sub" x="684" y="68">Benchmark engine, installed as the db-fork package</text>
-                        <rect class="node-card" x="692" y="100" width="388" height="90" rx="8"/>
-                        <text class="node-title" x="706" y="125">Adapters, connectors, and CLI</text>
-                        <text class="node-mono" x="706" y="148">dblib/&lt;id&gt;.py · connectors/&lt;id&gt;.py</text>
-                        <text class="node-sub" x="706" y="170">Create, load, prepare target, and delete</text>
-                        <rect class="node-card" x="692" y="226" width="388" height="90" rx="8"/>
-                        <text class="node-title" x="706" y="251">Provider-neutral runners</text>
-                        <text class="node-mono" x="706" y="274">Microbench · S1–S6 · Verb scaling</text>
-                        <text class="node-sub" x="706" y="296">PreparedTarget · SuiteRequest · worker cleanup</text>
-                        <path class="edge" d="M 886 190 V 222" marker-end="url(#mk-repo-ink)"/>
-                        <rect class="node-code" x="692" y="354" width="388" height="64" rx="8"/>
-                        <text class="node-title-inv" x="706" y="380">Measurement and evidence</text>
-                        <text class="node-mono-inv" x="706" y="402">DBToolSuite · ResultCollector · JSON / Parquet</text>
-                        <path class="edge" d="M 886 316 V 350" marker-end="url(#mk-repo-ink)"/>
+                        <text class="node-sub" x="684" y="68">Benchmark engine and database implementations · db-fork package</text>
+                        <rect class="node-accent" x="692" y="100" width="388" height="125" rx="8"/>
+                        <text class="node-title" x="706" y="125">ABSTRACT CLASSES</text>
+                        <text class="node-mono" x="706" y="148">DBToolSuite ABC · Connector ABC</text>
+                        <text class="node-title" x="706" y="176">SHARED DATA CONTRACTS</text>
+                        <text class="node-sub" x="706" y="198">PreparedTarget · SuiteRequest</text>
+                        <text class="node-sub" x="706" y="218">task2.proto · task.proto · result.proto</text>
+                        <rect class="node-code" x="692" y="260" width="388" height="100" rx="8"/>
+                        <text class="node-title-inv" x="706" y="285">CONCRETE DATABASE IMPLEMENTATION</text>
+                        <text class="node-mono-inv" x="706" y="308">Adapter + lifecycle connector</text>
+                        <text class="node-sub-inv" x="706" y="330">dblib/&lt;system&gt;.py · connectors/&lt;system&gt;.py</text>
+                        <text class="node-sub-inv" x="706" y="350">DBToolSuite + Connector subclasses</text>
+                        <path class="edge" d="M 886 225 V 256" marker-end="url(#mk-repo-ink)"/>
+                        <rect class="node-card" x="692" y="395" width="388" height="64" rx="8"/>
+                        <text class="node-title" x="706" y="421">Provider-neutral runners</text>
+                        <text class="node-mono" x="706" y="443">Microbench · S1–S6 · Verb scaling</text>
+                        <path class="edge" d="M 886 360 V 391" marker-end="url(#mk-repo-ink)"/>
 
-                        <path class="edge" d="M 428 164 H 688" marker-end="url(#mk-repo-ink)"/>
-                        <text class="node-mono" x="560" y="154" text-anchor="middle">load_connector(system)</text>
-                        <path class="edge-accent" d="M 428 264 H 688" marker-end="url(#mk-repo-accent)"/>
-                        <text class="node-mono" x="560" y="254" text-anchor="middle">run(PreparedTarget)</text>
-                        <path class="edge-accent" d="M 692 390 H 432" marker-end="url(#mk-repo-accent)"/>
-                        <text class="node-mono" x="560" y="380" text-anchor="middle">timings + work + errors</text>
-                        <text class="node-sub" x="20" y="458">The engine CLI and leaderboard share the same connectors and runners. Only the leaderboard imports the engine.</text>
+                        <path class="edge" d="M 428 274 H 688" marker-end="url(#mk-repo-ink)"/>
+                        <text class="node-mono" x="560" y="249" text-anchor="middle">load_connector</text>
+                        <text class="node-mono" x="560" y="265" text-anchor="middle">provision + prepare_target</text>
+                        <path class="edge-accent" d="M 428 310 H 600 V 375 H 886 V 391" marker-end="url(#mk-repo-accent)"/>
+                        <text class="node-mono" x="743" y="370" text-anchor="middle">run(PreparedTarget)</text>
+                        <path class="edge-accent" d="M 692 427 H 620 V 407 H 432" marker-end="url(#mk-repo-accent)"/>
+                        <text class="node-mono" x="550" y="447" text-anchor="middle">timings + work + errors</text>
+                        <text class="node-sub" x="20" y="498">Only the leaderboard imports the engine. Standalone engine main() uses the same connectors and runners.</text>
                     </svg>
                 </div>
 
-                <h3>What changed in the engine</h3>
-                <p class="panel-note">The runners keep their target-based API. Concrete integrations and standalone commands share the engine package. The S1–S6 scenarios remain the existing workloads.</p>
+                <ul class="arch-legend" aria-label="Repository diagram legend">
+                    <li><span class="arch-swatch arch-swatch-accent"></span> Abstract engine contract or shared data contract</li>
+                    <li><span class="arch-swatch arch-swatch-code"></span> Concrete database implementation added by a database maker</li>
+                    <li><span class="arch-swatch"></span> Generic engine runtime or leaderboard-owned orchestration</li>
+                </ul>
+                <p class="panel-note">Adapters, connectors, and CLI entrypoints stay in the engine. The leaderboard holds registration metadata and lifecycle scripts, not engine implementations.</p>
+
+                <h3>Database-maker change map</h3>
+                <p class="panel-note">Implement a database in the engine first. Publish that engine commit before registering the system in the leaderboard. A new database does not require a new workload protobuf unless the benchmark contract itself changes.</p>
                 <div class="scroll">
-                    <table class="detail-table" aria-label="Engine changes and their purpose">
-                        <thead><tr><th scope="col">Change</th><th scope="col">Behavior</th><th scope="col">Engine source</th></tr></thead>
+                    <table class="detail-table" aria-label="Abstract contracts, concrete implementations, and database-maker changes">
+                        <thead><tr><th scope="col">Kind</th><th scope="col">Owned behavior</th><th scope="col">Source</th><th scope="col">Database-maker action</th></tr></thead>
                         <tbody>
-                            <tr><th scope="row">Prepared database input</th><td>The caller supplies a ready database and an adapter factory. Provider selection stays in the CLI or application, outside the abstract runner.</td><td><code>dblib/target.py</code></td></tr>
-                            <tr><th scope="row">Callable runners</th><td>Each suite exposes run() for embedding and a standalone module command. The caller applies database cleanup through the engine connector.</td><td><code>microbench/runner2.py</code><br><code>macrobench/runner.py</code><br><code>microbench/verbs/driver.py</code></td></tr>
-                            <tr><th scope="row">Reusable database integrations</th><td>Adapters and connectors live in the engine. The standalone CLI selects them without importing leaderboard code.</td><td><code>dblib/&lt;id&gt;.py</code><br><code>dblib/connectors/&lt;id&gt;.py</code><br><code>dblib/connector.py</code></td></tr>
-                            <tr><th scope="row">Explicit work accounting</th><td>Results contain expected, succeeded, failed, and skipped logical units. Retries and replayed work do not count as extra completed units.</td><td><code>macrobench/scenarios/base.py</code><br><code>macrobench/scenarios/s1_*.py</code><br><code>macrobench/scenarios/s6_*.py</code></td></tr>
-                            <tr><th scope="row">Worker cleanup and errors</th><td>Each macro worker closes its adapter on its own thread in a finally block. Worker errors remain visible in the result.</td><td><code>macrobench/scenarios/base.py</code><br><code>tests/test_runners.py</code></td></tr>
-                            <tr><th scope="row">Storage flush hook</th><td>Adapters can flush their database before storage measurement through the shared API.</td><td><code>dblib/db_api.py</code></td></tr>
-                            <tr><th scope="row">Installable engine package</th><td>The build includes workload presets, schemas, seed data, and generated protobuf modules. Protobuf compilation failure stops the build.</td><td><code>pyproject.toml</code><br><code>MANIFEST.in</code><br><code>build_protos.py</code></td></tr>
+                            <tr><th scope="row">Abstract database API</th><td><code>DBToolSuite</code> defines branch, commit, merge, SQL execution, storage measurement, and cleanup hooks.</td><td><code>dblib/db_api.py</code></td><td>Implement a concrete subclass. Do not change the abstract API for one provider.</td></tr>
+                            <tr><th scope="row">Abstract lifecycle API</th><td><code>Connector</code> defines provision, attach, load, target preparation, existence, version, and deletion.</td><td><code>dblib/connector.py</code></td><td>Implement a concrete subclass that returns <code>PreparedTarget</code>.</td></tr>
+                            <tr><th scope="row">Shared target contract</th><td><code>PreparedTarget</code> and <code>SuiteRequest</code> let standalone commands and the leaderboard open one adapter per worker.</td><td><code>dblib/target.py</code></td><td>Use these types. Do not add a leaderboard-specific target.</td></tr>
+                            <tr><th scope="row">Protobuf contracts</th><td>Micro and macro workload schemas plus the result evidence schema stay independent of a database implementation.</td><td><code>microbench/task2.proto</code><br><code>macrobench/task.proto</code><br><code>dblib/result.proto</code></td><td>Usually no change. Edit only when the shared benchmark contract changes.</td></tr>
+                            <tr><th scope="row">Concrete implementation</th><td>The adapter implements database operations. The connector owns its lifecycle and constructs the target.</td><td><code>dblib/&lt;system&gt;.py</code><br><code>dblib/connectors/&lt;system&gt;.py</code><br><code>tests/test_&lt;system&gt;*.py</code></td><td>Add these files in the engine PR. Add a dependency only when the implementation needs it.</td></tr>
+                            <tr><th scope="row">Generic engine runtime</th><td>Callable runners preserve standalone <code>main()</code> behavior, worker cleanup, and errors.</td><td><code>microbench/runner2.py</code><br><code>macrobench/runner.py</code><br><code>microbench/verbs/driver.py</code></td><td>No database-specific fork. Verify the new implementation through the existing CLI.</td></tr>
+                            <tr><th scope="row">Explicit work accounting</th><td>Results separate expected, succeeded, failed, and skipped logical units. Retries do not count as extra completed work.</td><td><code>macrobench/scenarios/base.py</code><br><code>macrobench/scenarios/s1_*.py</code><br><code>macrobench/scenarios/s6_*.py</code></td><td>No provider-specific change. The concrete adapter reports operation outcomes through the shared collector.</td></tr>
+                            <tr><th scope="row">Leaderboard registration</th><td>The application pins the published engine SHA and declares display metadata, credentials, and self-hosted server scripts.</td><td><code>pyproject.toml</code><br><code>uv.lock</code><br><code>leaderboard/systems/&lt;system&gt;/</code></td><td>Open the leaderboard PR after engine publication. Add no adapter or connector here.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -119,83 +132,103 @@
                     <h2>2. Maintainer Merge to Private Alpha Site</h2>
                     <span class="count-badge">Implemented workflow, setup required</span>
                 </div>
-                <p class="panel-note">Database makers first submit adapters, connectors, and tests to the engine. After publication, a leaderboard PR pins that engine revision and adds metadata and server scripts. One eligible leaderboard merge selects one self-hosted system. The workflow checks out current main when its job starts.</p>
+                <p class="panel-note">The flow crosses repositories once. A database maker first lands and publishes the engine implementation. A second PR pins that SHA and registers the system in the leaderboard. Opening either PR does not benchmark. One eligible leaderboard merge starts alpha.</p>
 
                 <div class="arch-diagram-frame" role="region" aria-label="Maintainer merge, controller, fresh EC2 worker, and persistent S3 results">
-                    <svg class="arch-svg" viewBox="0 0 1120 560" role="img" aria-labelledby="submit-svg-title submit-svg-desc">
+                    <svg class="arch-svg" viewBox="0 0 1120 580" role="img" aria-labelledby="submit-svg-title submit-svg-desc">
                         <title id="submit-svg-title">Alpha merge-trigger execution and storage lifecycle</title>
-                        <desc id="submit-svg-desc">Opening a PR does not run a benchmark. A maintainer merge starts the alpha workflow. A trusted self-hosted controller creates a fresh EC2 worker, which runs Microbench and then the mini S1–S6 campaign. The controller retrieves records, validates and builds the site, and writes private S3. S3 retains earlier records across runs. Final cleanup removes compute after success, failure, or cancellation.</desc>
+                        <desc id="submit-svg-desc">A database maker first submits the concrete implementation to BranchBench2. After that commit is published, a leaderboard pull request pins it and registers the system. Only a maintainer merge of the leaderboard pull request starts alpha. A trusted controller creates a fresh EC2 worker, retrieves its records, validates the alpha site, mirrors it to private S3, and removes compute.</desc>
                         <defs>
                             <marker id="mk-submit-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                             <marker id="mk-submit-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                             <marker id="mk-submit-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-bad" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                         </defs>
 
-                        <rect class="node-card" x="20" y="40" width="240" height="120" rx="8"/>
-                        <text class="node-title" x="34" y="66">Leaderboard PR</text>
-                        <text class="node-mono" x="34" y="90">systems/&lt;system&gt;/</text>
-                        <text class="node-sub" x="34" y="114">Published engine pin + metadata</text>
-                        <text class="node-sub" x="34" y="138">No benchmark on PR open</text>
-                        <path class="edge" d="M 260 100 H 296" marker-end="url(#mk-submit-ink)"/>
-                        <rect class="node-card" x="300" y="40" width="240" height="120" rx="8"/>
-                        <text class="node-title" x="314" y="66">Maintainer review</text>
-                        <text class="node-mono" x="314" y="90">Merge into main</text>
-                        <text class="node-sub" x="314" y="114">Review pin, metadata, and scripts</text>
-                        <text class="node-sub" x="314" y="138">Merge one submission at a time</text>
-                        <path class="edge" d="M 540 100 H 576" marker-end="url(#mk-submit-ink)"/>
-                        <rect class="node-card" x="580" y="40" width="240" height="120" rx="8"/>
-                        <text class="node-title" x="594" y="66">Alpha workflow</text>
-                        <text class="node-mono" x="594" y="90">alpha-benchmark.yml</text>
-                        <text class="node-sub" x="594" y="114">Select one registered system</text>
-                        <text class="node-sub" x="594" y="138">Launch one fresh worker</text>
-                        <path class="edge" d="M 820 100 H 856" marker-end="url(#mk-submit-ink)"/>
-                        <rect class="node-warn" x="860" y="40" width="240" height="120" rx="8"/>
-                        <text class="node-title" x="874" y="66">Trusted controller</text>
-                        <text class="node-mono" x="874" y="90">branchbench-controller</text>
-                        <text class="node-sub" x="874" y="114">Bitwarden + owner IAM user</text>
-                        <text class="node-sub" x="874" y="138">Creates EC2, does not benchmark</text>
+                        <text class="node-mono" x="20" y="28">ENGINE REPOSITORY</text>
+                        <text class="node-mono" x="460" y="28">LEADERBOARD REPOSITORY</text>
+                        <path class="edge-dashed" d="M 450 18 V 190"/>
 
-                        <path class="edge-accent" d="M 980 160 V 276" marker-end="url(#mk-submit-accent)"/>
-                        <text class="node-mono" x="996" y="246">SSH</text>
-                        <rect class="node-code" x="860" y="280" width="240" height="110" rx="8"/>
-                        <text class="node-title-inv" x="874" y="306">Fresh EC2 worker</text>
-                        <text class="node-mono-inv" x="874" y="330">aws_worker.sh · mini</text>
-                        <text class="node-sub-inv" x="874" y="352">Micro, then S1–S6</text>
-                        <text class="node-sub-inv" x="874" y="374">No AWS credentials on worker</text>
-                        <path class="edge-accent" d="M 860 335 H 824" marker-end="url(#mk-submit-accent)"/>
-                        <rect class="node-card" x="580" y="280" width="240" height="110" rx="8"/>
-                        <text class="node-title" x="594" y="306">Retrieve records</text>
-                        <text class="node-mono" x="594" y="330">aws_alpha.py</text>
-                        <text class="node-sub" x="594" y="352">Controller pulls worker artifacts</text>
-                        <text class="node-sub" x="594" y="374">Keep timings, failures, provenance</text>
-                        <path class="edge-accent" d="M 580 335 H 544" marker-end="url(#mk-submit-accent)"/>
-                        <rect class="node-card" x="300" y="280" width="240" height="110" rx="8"/>
-                        <text class="node-title" x="314" y="306">Validate and build</text>
-                        <text class="node-mono" x="314" y="330">site.py --phase alpha</text>
-                        <text class="node-sub" x="314" y="352">Includes validated real records</text>
-                        <text class="node-sub" x="314" y="374">No publish.json allowlist in alpha</text>
-                        <path class="edge-accent" d="M 300 335 H 264" marker-end="url(#mk-submit-accent)"/>
-                        <rect class="node-accent" x="20" y="280" width="240" height="110" rx="8"/>
-                        <text class="node-title" x="34" y="306">Private S3 bucket</text>
-                        <text class="node-mono" x="34" y="330">Records + static site</text>
-                        <text class="node-sub" x="34" y="352">Encrypted, retained after the run</text>
-                        <text class="node-sub" x="34" y="374">Persistent record storage</text>
-                        <path class="edge-dashed" d="M 140 280 V 208 H 880 V 164" marker-end="url(#mk-submit-ink)"/>
-                        <text class="node-mono" x="480" y="198" text-anchor="middle">Controller restores earlier records before benchmarking</text>
+                        <rect class="node-code" x="20" y="50" width="200" height="130" rx="8"/>
+                        <text class="node-title-inv" x="34" y="76">Engine PR</text>
+                        <text class="node-mono-inv" x="34" y="100">BranchBench2</text>
+                        <text class="node-sub-inv" x="34" y="124">Adapter + connector + tests</text>
+                        <text class="node-sub-inv" x="34" y="148">Implement abstract contracts</text>
+                        <text class="node-sub-inv" x="34" y="168">CLI remains standalone</text>
+                        <path class="edge" d="M 220 115 H 236" marker-end="url(#mk-submit-ink)"/>
+                        <rect class="node-accent" x="240" y="50" width="200" height="130" rx="8"/>
+                        <text class="node-title" x="254" y="76">Engine merge + publish</text>
+                        <text class="node-mono" x="254" y="100">immutable commit SHA</text>
+                        <text class="node-sub" x="254" y="124">Merge to BranchBench2 main</text>
+                        <text class="node-sub" x="254" y="148">Publish before leaderboard pin</text>
+                        <text class="node-sub" x="254" y="168">No alpha run from engine merge</text>
+                        <path class="edge" d="M 440 115 H 456" marker-end="url(#mk-submit-ink)"/>
+                        <rect class="node-card" x="460" y="50" width="200" height="130" rx="8"/>
+                        <text class="node-title" x="474" y="76">Leaderboard PR</text>
+                        <text class="node-mono" x="474" y="100">systems/&lt;system&gt;/ + pin</text>
+                        <text class="node-sub" x="474" y="124">Metadata + server scripts</text>
+                        <text class="node-sub" x="474" y="148">No adapter or connector code</text>
+                        <text class="node-sub" x="474" y="168">No benchmark on PR open</text>
+                        <path class="edge" d="M 660 115 H 676" marker-end="url(#mk-submit-ink)"/>
+                        <rect class="node-card" x="680" y="50" width="200" height="130" rx="8"/>
+                        <text class="node-title" x="694" y="76">Maintainer review</text>
+                        <text class="node-mono" x="694" y="100">merge into main</text>
+                        <text class="node-sub" x="694" y="124">One registered self-hosted DB</text>
+                        <text class="node-sub" x="694" y="148">Review pin, metadata, scripts</text>
+                        <text class="node-sub" x="694" y="168">Merge one submission at a time</text>
+                        <path class="edge" d="M 880 115 H 896" marker-end="url(#mk-submit-ink)"/>
+                        <rect class="node-card" x="900" y="50" width="200" height="130" rx="8"/>
+                        <text class="node-title" x="914" y="76">Alpha workflow</text>
+                        <text class="node-mono" x="914" y="100">alpha-benchmark.yml</text>
+                        <text class="node-sub" x="914" y="124">closed + merged PR</text>
+                        <text class="node-sub" x="914" y="148">Select exactly one system</text>
+                        <text class="node-sub" x="914" y="168">Invoke trusted controller</text>
 
-                        <path class="edge-bad" d="M 420 390 V 432 H 980 V 390 M 700 390 V 432"/>
-                        <path class="edge-bad" d="M 700 432 V 476" marker-end="url(#mk-submit-bad)"/>
-                        <text class="node-sub" x="420" y="456">Success, failure, or cancellation</text>
-                        <rect class="node-card" x="300" y="480" width="520" height="64" rx="8"/>
-                        <text class="node-title" x="314" y="506">Remove compute. Keep S3.</text>
-                        <text class="node-mono" x="314" y="528">EC2 + volume + key + security group. Shutdown timer fallback.</text>
+                        <path class="edge" d="M 1000 180 V 296" marker-end="url(#mk-submit-ink)"/>
+                        <rect class="node-warn" x="900" y="300" width="200" height="110" rx="8"/>
+                        <text class="node-title" x="914" y="326">Trusted controller</text>
+                        <text class="node-mono" x="914" y="350">branchbench-controller</text>
+                        <text class="node-sub" x="914" y="374">Bitwarden + owner IAM user</text>
+                        <text class="node-sub" x="914" y="396">Creates EC2, never benchmarks</text>
+                        <path class="edge-accent" d="M 900 355 H 884" marker-end="url(#mk-submit-accent)"/>
+                        <rect class="node-code" x="680" y="300" width="200" height="110" rx="8"/>
+                        <text class="node-title-inv" x="694" y="326">Fresh EC2 worker</text>
+                        <text class="node-mono-inv" x="694" y="350">aws_worker.sh · mini</text>
+                        <text class="node-sub-inv" x="694" y="374">Micro, then S1–S6</text>
+                        <text class="node-sub-inv" x="694" y="396">No AWS credentials on worker</text>
+                        <path class="edge-accent" d="M 680 355 H 664" marker-end="url(#mk-submit-accent)"/>
+                        <rect class="node-card" x="460" y="300" width="200" height="110" rx="8"/>
+                        <text class="node-title" x="474" y="326">Retrieve records</text>
+                        <text class="node-mono" x="474" y="350">controller checkout</text>
+                        <text class="node-sub" x="474" y="374">results/ · macro/ · verbs/</text>
+                        <text class="node-sub" x="474" y="396">Timings, failures, provenance</text>
+                        <path class="edge-accent" d="M 460 355 H 444" marker-end="url(#mk-submit-accent)"/>
+                        <rect class="node-card" x="240" y="300" width="200" height="110" rx="8"/>
+                        <text class="node-title" x="254" y="326">Validate and build</text>
+                        <text class="node-mono" x="254" y="350">site.py --phase alpha</text>
+                        <text class="node-sub" x="254" y="374">leaderboard/.site/alpha/</text>
+                        <text class="node-sub" x="254" y="396">Rank entries; bundle raw JSON</text>
+                        <path class="edge-accent" d="M 240 355 H 224" marker-end="url(#mk-submit-accent)"/>
+                        <rect class="node-accent" x="20" y="300" width="200" height="110" rx="8"/>
+                        <text class="node-title" x="34" y="326">Private S3 bucket</text>
+                        <text class="node-mono" x="34" y="350">s3://&lt;owned-bucket&gt;/</text>
+                        <text class="node-sub" x="34" y="374">Raw JSON + static site bundle</text>
+                        <text class="node-sub" x="34" y="396">Encrypted and persistent</text>
+                        <path class="edge-dashed" d="M 120 300 V 235 H 560 V 296" marker-end="url(#mk-submit-ink)"/>
+                        <text class="node-mono" x="340" y="225" text-anchor="middle">Restore earlier records into the controller checkout</text>
+
+                        <path class="edge-bad" d="M 340 410 V 458 H 1000 V 410 M 780 410 V 458"/>
+                        <path class="edge-bad" d="M 670 458 V 496" marker-end="url(#mk-submit-bad)"/>
+                        <text class="node-sub" x="350" y="482">Success, failure, or cancellation</text>
+                        <rect class="node-card" x="300" y="500" width="520" height="64" rx="8"/>
+                        <text class="node-title" x="314" y="526">Remove compute. Keep S3.</text>
+                        <text class="node-mono" x="314" y="548">EC2 + volume + key + security group. Shutdown timer fallback.</text>
                     </svg>
                 </div>
                 <dl class="rule-list">
                     <div><dt>Engine updates</dt><dd>An engine PR does not trigger this workflow. Register its published revision in the leaderboard. A pin-only update needs manual dispatch with a system key.</dd></div>
                     <div><dt>Controller boundary</dt><dd>The controller uses the owner's IAM-user credentials from Bitwarden. The workflow does not use an assumed role or store AWS keys in GitHub.</dd></div>
                     <div><dt>DAPLab resource policy</dt><dd>Use <code>us-east-1</code>, exact <code>project</code> and <code>billing-tag1</code> tags, names in <code>{project}-{owner}-{purpose}</code> form, encrypted storage, and private S3.</dd></div>
-                    <div><dt>Run assumption</dt><dd>S3 retains validated records and the alpha site across worker replacement. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.</dd></div>
+                    <div><dt>Run assumption</dt><dd>S3 retains the alpha bundle, including ranked entries and bundled raw records, across worker replacement. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.</dd></div>
                     <div><dt>Failure limit</dt><dd>Final workflow cleanup removes compute even if artifact retrieval failed. That campaign may need a rerun. The EC2 shutdown timer still applies if the controller disappears.</dd></div>
                     <div><dt>Production remains separate</dt><dd>Verb scaling is a separate CLI lane. Production publication uses <code>publish.json</code> and full campaigns. The production fleet launcher is not implemented.</dd></div>
                 </dl>
@@ -458,13 +491,13 @@
                         <article class="arch-detail-card" data-stage="4">
                             <div class="arch-detail-head">
                                 <h3>Stage 04 · System Integrations: Connectors &amp; Adapters</h3>
-                                <span class="count-badge">leaderboard/systems/&lt;system&gt;/</span>
+                                <span class="count-badge">Engine code + leaderboard scripts</span>
                             </div>
                             <div class="arch-detail-cols">
                                 <div class="arch-detail-box">
                                     <h4>Self-Hosted Engines</h4>
-                                    <p>Dolt, Doltgres, MatrixOne, SeekDB, PostgreSQL <code>FILE_COPY</code>, and Chronos keep metadata, connector code, and executable lifecycle hooks inside <code>leaderboard/systems/&lt;system&gt;/</code>.</p>
-                                    <code class="arch-code-pill">install → start → check → CONNECTOR → stop</code>
+                                    <p>Dolt, Doltgres, MatrixOne, SeekDB, PostgreSQL <code>FILE_COPY</code>, and Chronos keep metadata and executable lifecycle scripts in <code>leaderboard/systems/&lt;system&gt;/</code>. Their connector subclasses live in the engine under <code>dblib/connectors/</code>.</p>
+                                    <code class="arch-code-pill">install → start → check → engine Connector → stop</code>
                                 </div>
                                 <div class="arch-detail-box">
                                     <h4>Managed Cloud Services</h4>
@@ -598,7 +631,7 @@
 
             <section class="panel" id="local-architecture">
                 <h2>6. Phase Guide: <code>local</code> · <code>alpha</code> · <code>prod</code></h2>
-                <p class="panel-note">The site phase selects records and pages. Execution commands select hardware and benchmark lanes separately. The alpha workflow automates the micro and macro lanes only.</p>
+                <p class="panel-note">The site phase selects records and pages. Raw records always use the same repository-relative paths. The phase changes which records enter the generated bundle and where that bundle is retained.</p>
                 <dl class="rule-list" id="alpha-architecture">
                     <div>
                         <dt>Local Dev (<code>local</code>)</dt>
@@ -635,10 +668,22 @@
                                 <td><code>python -m leaderboard.site --phase local</code></td>
                             </tr>
                             <tr>
-                                <th scope="row">Output Directory</th>
+                                <th scope="row">Generated Site Bundle</th>
                                 <td><code>leaderboard/.site/prod/</code></td>
                                 <td><code>leaderboard/.site/alpha/</code></td>
                                 <td><code>leaderboard/.site/local/</code></td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Raw Benchmark Records</th>
+                                <td><code>leaderboard/&lt;system&gt;/results/&lt;date&gt;/&lt;machine&gt;.json</code><br><code>leaderboard/&lt;system&gt;/macro/&lt;date&gt;/campaign_&lt;id&gt;.json</code><br><code>leaderboard/&lt;system&gt;/verbs/&lt;date&gt;/bb_&lt;id&gt;.json</code></td>
+                                <td>The fresh worker writes the same paths. The controller pulls them into its checkout before building alpha.</td>
+                                <td>The workstation writes the same paths in its leaderboard checkout.</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Durable or Deployed Copy</th>
+                                <td><strong>Not implemented.</strong> A maintainer currently chooses a host and manually syncs <code>.site/prod/</code>. No canonical production bucket, key, or URL exists.</td>
+                                <td>Implemented private mirror at <code>s3://&lt;owned-bucket&gt;/</code>. Raw records keep their repository-relative keys. Site assets live at the bucket root and restore the next alpha run.</td>
+                                <td>No remote copy. Data remains in the checkout and <code>.site/local/</code>.</td>
                             </tr>
                             <tr>
                                 <th scope="row">Header Phase Badge</th>
@@ -649,8 +694,8 @@
                             <tr>
                                 <th scope="row">Record Selection</th>
                                 <td>Allowlisted in <code>publish.json</code>; clean git tree; <code>full</code> macro only</td>
-                                <td>All validated runs in <code>results/</code> and <code>macro/</code>; no mocks</td>
-                                <td>All validated runs plus <code>leaderboard.mock</code> reference rows</td>
+                                <td>Rank validated entries from <code>results/</code>, <code>macro/</code>, and <code>verbs/</code>; bundle raw records, including excluded macro and verb evidence; no mocks</td>
+                                <td>Rank validated entries and <code>leaderboard.mock</code> rows; bundle raw records seen by the builders</td>
                             </tr>
                             <tr>
                                 <th scope="row">Compute Placement</th>
