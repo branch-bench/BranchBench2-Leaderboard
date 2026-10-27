@@ -180,8 +180,8 @@ DEFAULT_ALPHA_LEASE_TTL_SEC = 86400
 def check_alpha_lease(runs_dir: Path = RUNS) -> None:
     """Reject direct or batch runs when an active remote alpha sync/run session owns the worker under another token."""
     owner_candidates = [runs_dir / "alpha.owner"]
-    if runs_dir.parent.parent.name == "db-fork":
-        owner_candidates.append(runs_dir.parent.parent.parent / "db-fork.alpha.owner")
+    if runs_dir.parent.parent.name == "db-branch-leaderboard":
+        owner_candidates.append(runs_dir.parent.parent.parent / "db-branch-leaderboard.alpha.owner")
     caller_token = os.environ.get("DBFORK_ALPHA_TOKEN", "")
     now_ts = time.time()
     for owner_path in owner_candidates:

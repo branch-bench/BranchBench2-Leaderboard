@@ -2067,11 +2067,11 @@ class AwsAlphaLifecycle(Board):
 
         # 3b. Activation script uses portable lock_fd (no external flock binary required), preserves run.lock inode,
         # rejects when run.lock is held (exit 42), preserves original results on backup cp failure (exit 1),
-        # and restores ~/db-fork on checkout update failure (exit 1)
+        # and restores ~/db-branch-leaderboard on checkout update failure (exit 1)
         import fcntl
 
         fake_home = self.board / "fake_home"
-        old_repo = fake_home / "db-fork"
+        old_repo = fake_home / "db-branch-leaderboard"
         runs_sub = old_repo / "leaderboard" / ".runs"
         runs_sub.mkdir(parents=True, exist_ok=True)
         run_lock_file = runs_sub / "run.lock"
@@ -2081,7 +2081,7 @@ class AwsAlphaLifecycle(Board):
         (old_repo / "leaderboard" / "dolt" / "results" / "20261020").mkdir(parents=True, exist_ok=True)
         sole_result = old_repo / "leaderboard" / "dolt" / "results" / "20261020" / "box.json"
         sole_result.write_text('{"ok": true}\n')
-        staged_repo = fake_home / "db-fork.sync.t1"
+        staged_repo = fake_home / "db-branch-leaderboard.sync.t1"
         shutil.copytree(dst_repo, staged_repo)
 
         # Holding batch.lock or run.lock causes build_activate_sync_script to exit 42 without truncating batch.lock or replacing run.lock inode
@@ -2090,7 +2090,7 @@ class AwsAlphaLifecycle(Board):
         with batch_lock_file.open("a+") as bfh:
             fcntl.flock(bfh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             batch_locked_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-fork.sync.t1")],
+                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-branch-leaderboard.sync.t1")],
                 env={**os.environ, "HOME": str(fake_home)},
                 capture_output=True,
                 text=True,
@@ -2101,7 +2101,7 @@ class AwsAlphaLifecycle(Board):
         with run_lock_file.open("a+") as lfh:
             fcntl.flock(lfh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             locked_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-fork.sync.t1")],
+                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-branch-leaderboard.sync.t1")],
                 env={**os.environ, "HOME": str(fake_home)},
                 capture_output=True,
                 text=True,
@@ -2115,7 +2115,7 @@ class AwsAlphaLifecycle(Board):
             [
                 "bash",
                 "-c",
-                f"false && {self.aws_alpha.build_activate_sync_script('~/db-fork.sync.t1')} && touch {worker_marker}",
+                f"false && {self.aws_alpha.build_activate_sync_script('~/db-branch-leaderboard.sync.t1')} && touch {worker_marker}",
             ],
             env={**os.environ, "HOME": str(fake_home)},
             capture_output=True,
@@ -2129,7 +2129,7 @@ class AwsAlphaLifecycle(Board):
         sole_result.chmod(0o000)
         try:
             cp_fail_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-fork.sync.t1")],
+                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-branch-leaderboard.sync.t1")],
                 env={**os.environ, "HOME": str(fake_home)},
                 capture_output=True,
                 text=True,
@@ -2139,7 +2139,7 @@ class AwsAlphaLifecycle(Board):
             self.assertEqual(run_lock_file.stat().st_ino, orig_lock_inode)
         finally:
             sole_result.chmod(0o644)
-        self.assertTrue(sole_result.is_file(), "sole old result in ~/db-fork survives failed preservation copy")
+        self.assertTrue(sole_result.is_file(), "sole old result in ~/db-branch-leaderboard survives failed preservation copy")
 
         # Injected final checkout update failure: read-only subdirectory with an untracked file blocks rsync --delete with exit 1
         ro_sub = old_repo / "microbench" / "locked_subdir"
@@ -2148,7 +2148,7 @@ class AwsAlphaLifecycle(Board):
         ro_sub.chmod(0o500)
         try:
             up_fail_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-fork.sync.t1")],
+                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-branch-leaderboard.sync.t1")],
                 env={**os.environ, "HOME": str(fake_home)},
                 capture_output=True,
                 text=True,
@@ -2161,9 +2161,9 @@ class AwsAlphaLifecycle(Board):
             ro_sub.chmod(0o755)
             shutil.rmtree(ro_sub, ignore_errors=True)
 
-        # Successful activation updates ~/db-fork in-place while preserving sole_result, file_copy.prev_method, and run.lock inode
+        # Successful activation updates ~/db-branch-leaderboard in-place while preserving sole_result, file_copy.prev_method, and run.lock inode
         ok_res = subprocess.run(
-            ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-fork.sync.t1")],
+            ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/db-branch-leaderboard.sync.t1")],
             env={**os.environ, "HOME": str(fake_home)},
             capture_output=True,
             text=True,
@@ -2239,7 +2239,7 @@ class AwsAlphaLifecycle(Board):
             f"foreign_token:{six_hr_plus_ts}:86400:extra\n",
             f"foreign:1:1\nforeign:{int(_time.time())}:86400",
         ):
-            (fake_home / "db-fork.alpha.owner").write_text(bad_or_active_owner)
+            (fake_home / "db-branch-leaderboard.alpha.owner").write_text(bad_or_active_owner)
             (runs_sub / "alpha.owner").write_text(bad_or_active_owner)
             with self.assertRaisesRegex(micro.RunError, "another alpha sync/benchmark session owns this worker"):
                 micro.check_alpha_lease(runs_sub)
@@ -2250,9 +2250,9 @@ class AwsAlphaLifecycle(Board):
                 text=True,
             )
             self.assertEqual(ws_res.returncode, 42, f"wait_script must exit 42 for {bad_or_active_owner!r}")
-            self.assertEqual((fake_home / "db-fork.alpha.owner").read_text(), bad_or_active_owner)
+            self.assertEqual((fake_home / "db-branch-leaderboard.alpha.owner").read_text(), bad_or_active_owner)
             self.assertEqual((runs_sub / "alpha.owner").read_text(), bad_or_active_owner)
-        (fake_home / "db-fork.alpha.owner").unlink(missing_ok=True)
+        (fake_home / "db-branch-leaderboard.alpha.owner").unlink(missing_ok=True)
         (runs_sub / "alpha.owner").unlink(missing_ok=True)
 
         collapse_verify_fail_calls = []
@@ -2276,7 +2276,7 @@ class AwsAlphaLifecycle(Board):
         )
         self.assertEqual(rc_col_verify_fail, 42, "lost ownership before teardown must return nonzero and skip collapse")
         self.assertTrue((self.runs / "aws_alpha_state.json").is_file(), "worker must not be collapsed when ownership check fails")
-        self.assertNotIn("rm -f ~/db-fork.alpha.owner ", " ".join(collapse_verify_fail_calls[4]), "collapse path refreshes owner rather than deleting it")
+        self.assertNotIn("rm -f ~/db-branch-leaderboard.alpha.owner ", " ".join(collapse_verify_fail_calls[4]), "collapse path refreshes owner rather than deleting it")
 
         # Injected write failure in teardown finalizer preserves both owner files intact and exits nonzero
         col_teardown_script = collapse_verify_fail_calls[4][-1]
@@ -2284,7 +2284,7 @@ class AwsAlphaLifecycle(Board):
         self.assertIsNotNone(col_token_match)
         col_token = col_token_match.group(1)
         orig_owner_line = f"{col_token}:9999999999:86400\n"
-        (fake_home / "db-fork.alpha.owner").write_text(orig_owner_line)
+        (fake_home / "db-branch-leaderboard.alpha.owner").write_text(orig_owner_line)
         (runs_sub / "alpha.owner").write_text(orig_owner_line)
         printf_fail_res = subprocess.run(
             ["bash", "-c", f"printf() {{ return 1; }}; {col_teardown_script}"],
@@ -2293,7 +2293,7 @@ class AwsAlphaLifecycle(Board):
             text=True,
         )
         self.assertNotEqual(printf_fail_res.returncode, 0, "failed owner write in teardown finalizer must exit nonzero")
-        self.assertEqual((fake_home / "db-fork.alpha.owner").read_text(), orig_owner_line)
+        self.assertEqual((fake_home / "db-branch-leaderboard.alpha.owner").read_text(), orig_owner_line)
         self.assertEqual((runs_sub / "alpha.owner").read_text(), orig_owner_line)
 
         # Execute the complete generated remote_script with a failing sudo stub and assert worker does not execute
@@ -2303,7 +2303,7 @@ class AwsAlphaLifecycle(Board):
         token_match = re.search(r"DBFORK_ALPHA_TOKEN=([^\s&]+)", remote_bash_arg)
         self.assertIsNotNone(token_match)
         captured_token = _shlex.split(token_match.group(1))[0]
-        (fake_home / "db-fork.alpha.owner").write_text(f"{captured_token}:9999999999\n")
+        (fake_home / "db-branch-leaderboard.alpha.owner").write_text(f"{captured_token}:9999999999\n")
         fake_bin = fake_home / ".local" / "bin"
         fake_bin.mkdir(parents=True, exist_ok=True)
         sudo_stub = fake_bin / "sudo"
