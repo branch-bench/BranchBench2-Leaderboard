@@ -13,9 +13,9 @@ import psycopg2
 from psycopg2 import sql
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib import chronos
-
-if not chronos.CHRONOS_AVAILABLE:
+try:
+    from chronos_core.branching import ChronosBranchContext  # noqa: F401  what the adapter needs
+except ImportError:
     raise SystemExit(1)
 
 host = os.environ.get("CHRONOS_HOST") or os.environ.get("PGSQL_HOST") or os.environ.get("DBFORK_SERVER_HOST", "localhost")
