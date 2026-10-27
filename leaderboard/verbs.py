@@ -463,6 +463,8 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
         problems.append("date does not match folder YYYYMMDD")
     if not isinstance(data.get("version"), str) or not data["version"].strip():
         problems.append("version must be a non-empty string")
+    if not isinstance(data.get("python"), str) or not data["python"].strip():
+        problems.append("python must be a non-empty string")
     if not isinstance(data.get("native_only"), bool):
         problems.append("native_only must be a boolean")
     if data.get("exit_code") != 0 or data.get("timed_out") is True:
