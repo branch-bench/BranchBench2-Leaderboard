@@ -1647,17 +1647,17 @@ def _atomic_write_owner_pair(sync_token: str, lease_ttl_sec: int) -> str:
     tok = shlex.quote(sync_token)
     return (
         'now_ts="$(date +%s)" && '
-        f'printf "%s:%s:%s\\n" {tok} "$now_ts" "{lease_ttl_sec}" >~/db-branch-leaderboard.alpha.owner.tmp && '
-        "[ -s ~/db-branch-leaderboard.alpha.owner.tmp ] && "
-        f'printf "%s:%s:%s\\n" {tok} "$now_ts" "{lease_ttl_sec}" >~/db-branch-leaderboard/leaderboard/.runs/alpha.owner.tmp && '
-        "[ -s ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner.tmp ] && "
-        "mv -f ~/db-branch-leaderboard.alpha.owner.tmp ~/db-branch-leaderboard.alpha.owner && "
-        "mv -f ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner.tmp ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner"
+        f'printf "%s:%s:%s\\n" {tok} "$now_ts" "{lease_ttl_sec}" >~/BranchBench2-Leaderboard.alpha.owner.tmp && '
+        "[ -s ~/BranchBench2-Leaderboard.alpha.owner.tmp ] && "
+        f'printf "%s:%s:%s\\n" {tok} "$now_ts" "{lease_ttl_sec}" >~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp && '
+        "[ -s ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp ] && "
+        "mv -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard.alpha.owner && "
+        "mv -f ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner"
     )
 
 
-def build_activate_sync_script(sync_dir: str = "~/db-branch-leaderboard.sync") -> str:
-    """Return the shell script that validates a staged sync directory and updates ~/db-branch-leaderboard in-place without replacing lockfile inodes."""
+def build_activate_sync_script(sync_dir: str = "~/BranchBench2-Leaderboard.sync") -> str:
+    """Return the shell script that validates a staged sync directory and updates ~/BranchBench2-Leaderboard in-place without replacing lockfile inodes."""
     pathspecs = " ".join(shlex.quote(p) for p in _GIT_CLEAN_PATHSPECS)
     return (
         "{ "
@@ -1665,22 +1665,22 @@ def build_activate_sync_script(sync_dir: str = "~/db-branch-leaderboard.sync") -
         + f"git -C {sync_dir} read-tree HEAD && "
         f"git -C {sync_dir} update-index -q --refresh && "
         f'test -z "$(git -C {sync_dir} status --porcelain -- {pathspecs})" && '
-        "mkdir -p ~/db-branch-leaderboard/leaderboard/.runs || exit 1; "
-        "exec 7>>~/db-branch-leaderboard/leaderboard/.runs/batch.lock || exit 1; "
+        "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
+        "exec 7>>~/BranchBench2-Leaderboard/leaderboard/.runs/batch.lock || exit 1; "
         "lock_fd 7 || exit 42; "
-        "exec 8>>~/db-branch-leaderboard/leaderboard/.runs/run.lock || exit 1; "
+        "exec 8>>~/BranchBench2-Leaderboard/leaderboard/.runs/run.lock || exit 1; "
         "lock_fd 8 || exit 42; "
-        "for f in ~/db-branch-leaderboard/leaderboard/.runs/*.journal.json ~/db-branch-leaderboard/leaderboard/.runs/*.active.json; do "
+        "for f in ~/BranchBench2-Leaderboard/leaderboard/.runs/*.journal.json ~/BranchBench2-Leaderboard/leaderboard/.runs/*.active.json; do "
         '[ -e "$f" ] && exit 43; '
         "done; "
-        "rm -rf ~/db-branch-leaderboard.prev || exit 1; "
-        "mkdir -p ~/db-branch-leaderboard.prev/leaderboard || exit 1; "
+        "rm -rf ~/BranchBench2-Leaderboard.prev || exit 1; "
+        "mkdir -p ~/BranchBench2-Leaderboard.prev/leaderboard || exit 1; "
         "for sub in results macro verbs; do "
-        "for d in ~/db-branch-leaderboard/leaderboard/*/$sub; do "
+        "for d in ~/BranchBench2-Leaderboard/leaderboard/*/$sub; do "
         '[ -d "$d" ] || continue; '
         'sys_dir="$(basename "$(dirname "$d")")"; '
-        'mkdir -p ~/db-branch-leaderboard.prev/leaderboard/"$sys_dir" || { rm -rf ~/db-branch-leaderboard.prev; exit 1; }; '
-        'cp -a "$d" ~/db-branch-leaderboard.prev/leaderboard/"$sys_dir"/ || { rm -rf ~/db-branch-leaderboard.prev; exit 1; }; '
+        'mkdir -p ~/BranchBench2-Leaderboard.prev/leaderboard/"$sys_dir" || { rm -rf ~/BranchBench2-Leaderboard.prev; exit 1; }; '
+        'cp -a "$d" ~/BranchBench2-Leaderboard.prev/leaderboard/"$sys_dir"/ || { rm -rf ~/BranchBench2-Leaderboard.prev; exit 1; }; '
         "done; "
         "done; "
         "if ! ( "
@@ -1695,16 +1695,16 @@ def build_activate_sync_script(sync_dir: str = "~/db-branch-leaderboard.sync") -
         "--exclude=/leaderboard/*/verbs/** "
         "--exclude=/.venv "
         "--exclude=/.venv/** "
-        f"{sync_dir}/ ~/db-branch-leaderboard/ && "
-        "git -C ~/db-branch-leaderboard read-tree HEAD && "
-        "git -C ~/db-branch-leaderboard update-index -q --refresh && "
-        f'test -z "$(git -C ~/db-branch-leaderboard status --porcelain -- {pathspecs})" '
+        f"{sync_dir}/ ~/BranchBench2-Leaderboard/ && "
+        "git -C ~/BranchBench2-Leaderboard read-tree HEAD && "
+        "git -C ~/BranchBench2-Leaderboard update-index -q --refresh && "
+        f'test -z "$(git -C ~/BranchBench2-Leaderboard status --porcelain -- {pathspecs})" '
         "); then "
-        "cp -a ~/db-branch-leaderboard.prev/leaderboard/. ~/db-branch-leaderboard/leaderboard/ 2>/dev/null || true; "
-        "rm -rf ~/db-branch-leaderboard.prev; "
+        "cp -a ~/BranchBench2-Leaderboard.prev/leaderboard/. ~/BranchBench2-Leaderboard/leaderboard/ 2>/dev/null || true; "
+        "rm -rf ~/BranchBench2-Leaderboard.prev; "
         "exit 1; "
         "fi; "
-        f"rm -rf ~/db-branch-leaderboard.prev {sync_dir}; "
+        f"rm -rf ~/BranchBench2-Leaderboard.prev {sync_dir}; "
         "exec 8>&- 7>&-; "
         "}"
     )
@@ -1826,7 +1826,7 @@ def run_alpha_benchmarks(
     lease_acquired = False
     lease_ttl_sec = max(86400, int(batch_deadline_min * 60) + 7200)
     sync_token = f"{os.getpid()}_{int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)}"
-    sync_dir = f"~/db-branch-leaderboard.sync.{sync_token}"
+    sync_dir = f"~/BranchBench2-Leaderboard.sync.{sync_token}"
 
     try:
         # 1. Wait for cloud-init bootstrap marker on the worker, ensure no lock or recovery journal is active, claim sync lease, and prepare staging dir
@@ -1835,14 +1835,14 @@ def run_alpha_benchmarks(
             + _PORTABLE_LOCK_FD
             + "for i in $(seq 1 90); do "
             "if [ -f /var/lib/branchbench-alpha-ready ]; then "
-            "mkdir -p ~/db-branch-leaderboard/leaderboard/.runs || exit 1; "
-            "exec 9>>~/db-branch-leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
+            "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
+            "exec 9>>~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
             "lock_fd 9 || exit 42; "
-            "exec 7>>~/db-branch-leaderboard/leaderboard/.runs/batch.lock || exit 1; "
+            "exec 7>>~/BranchBench2-Leaderboard/leaderboard/.runs/batch.lock || exit 1; "
             "lock_fd 7 || exit 42; "
-            "exec 8>>~/db-branch-leaderboard/leaderboard/.runs/run.lock || exit 1; "
+            "exec 8>>~/BranchBench2-Leaderboard/leaderboard/.runs/run.lock || exit 1; "
             "lock_fd 8 || exit 42; "
-            "for owner_file in ~/db-branch-leaderboard.alpha.owner ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner; do "
+            "for owner_file in ~/BranchBench2-Leaderboard.alpha.owner ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner; do "
             'if [ -f "$owner_file" ]; then '
             'owner_raw="$(cat "$owner_file" 2>/dev/null)" || exit 42; '
             "case \"$owner_raw\" in ''|*[[:space:]]*) exit 42 ;; esac; "
@@ -1862,10 +1862,10 @@ def run_alpha_benchmarks(
             'if [ "$((now_ts - owner_ts))" -lt "$owner_ttl" ]; then exit 42; fi; '
             "fi; "
             "done; "
-            "for f in ~/db-branch-leaderboard/leaderboard/.runs/*.journal.json ~/db-branch-leaderboard/leaderboard/.runs/*.active.json; do "
+            "for f in ~/BranchBench2-Leaderboard/leaderboard/.runs/*.journal.json ~/BranchBench2-Leaderboard/leaderboard/.runs/*.active.json; do "
             '[ -e "$f" ] && exit 43; '
             "done; "
-            f"{{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)} || {{ rm -f ~/db-branch-leaderboard.alpha.owner.tmp ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; }}; }} && "
+            f"{{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)} || {{ rm -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; }}; }} && "
             f"rm -rf {sync_dir} && mkdir -p {sync_dir} && exit 0; "
             "fi; "
             "sleep 5; "
@@ -1882,10 +1882,10 @@ def run_alpha_benchmarks(
         ]
         wait_res = cmd_runner(wait_cmd)
         if wait_res.returncode == 42:
-            raise AlphaError(f"remote worker {ssh_target} has an active benchmark lock in ~/db-branch-leaderboard/leaderboard/.runs")
+            raise AlphaError(f"remote worker {ssh_target} has an active benchmark lock in ~/BranchBench2-Leaderboard/leaderboard/.runs")
         if wait_res.returncode == 43:
             raise AlphaError(
-                f"remote worker {ssh_target} has an unrecovered journal or active run in ~/db-branch-leaderboard/leaderboard/.runs"
+                f"remote worker {ssh_target} has an unrecovered journal or active run in ~/BranchBench2-Leaderboard/leaderboard/.runs"
             )
         if wait_res.returncode != 0:
             raise AlphaError(
@@ -1951,7 +1951,7 @@ def run_alpha_benchmarks(
             if cmd_runner(seekdb_sync).returncode != 0:
                 raise AlphaError(f"failed to rsync SeekDB binary from {seekdb_local} to {ssh_target}")
 
-        # 3. Reconstruct .git/index in staging dir, preserve .runs and existing results/macro/verbs, swap into ~/db-branch-leaderboard, and execute worker under lock
+        # 3. Reconstruct .git/index in staging dir, preserve .runs and existing results/macro/verbs, swap into ~/BranchBench2-Leaderboard, and execute worker under lock
         env_stdin = "".join(
             f"export {k}={shlex.quote(os.environ[k])}\n"
             for k in HOSTED_ENV_KEYS
@@ -1965,23 +1965,23 @@ def run_alpha_benchmarks(
             f"export DBFORK_ALPHA_TOKEN={shlex.quote(sync_token)}",
             "{ "
             + _PORTABLE_LOCK_FD
-            + "mkdir -p ~/db-branch-leaderboard/leaderboard/.runs || exit 1; "
-            + "exec 9>>~/db-branch-leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
+            + "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
+            + "exec 9>>~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
             + "lock_fd 9 || exit 42; "
-            + f"grep -q '^{sync_token}:' ~/db-branch-leaderboard.alpha.owner 2>/dev/null || exit 42; "
+            + f"grep -q '^{sync_token}:' ~/BranchBench2-Leaderboard.alpha.owner 2>/dev/null || exit 42; "
             + "}",
             (
                 f"trap 'ec=$?; rm -rf {sync_dir}; "
-                f'if grep -q "^{sync_token}:" ~/db-branch-leaderboard.alpha.owner 2>/dev/null; then '
+                f'if grep -q "^{sync_token}:" ~/BranchBench2-Leaderboard.alpha.owner 2>/dev/null; then '
                 f"if ! {{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)}; }}; then "
-                "rm -f ~/db-branch-leaderboard.alpha.owner.tmp ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; "
+                "rm -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; "
                 "fi; "
                 'fi; exit "$ec"\' EXIT'
             ),
             f"sudo -n /sbin/shutdown -P +{deadman_min} >/dev/null 2>&1",
             *(["eval \"$(cat)\""] if env_stdin else []),
             activate_sync,
-            "cd ~/db-branch-leaderboard",
+            "cd ~/BranchBench2-Leaderboard",
             "(uv sync --frozen --extra chronos || uv sync --frozen)",
             shlex.join(worker_cmd),
         ]
@@ -2008,7 +2008,7 @@ def run_alpha_benchmarks(
             "--exclude=*",
             "-e",
             ssh_rsh,
-            f"{ssh_target}:~/db-branch-leaderboard/leaderboard/",
+            f"{ssh_target}:~/BranchBench2-Leaderboard/leaderboard/",
             f"{board}/",
         ]
         if cmd_runner(pull_cmd).returncode != 0:
@@ -2036,19 +2036,19 @@ def run_alpha_benchmarks(
             will_collapse = bool(collapse_after and collapse_armed)
             owner_post_action = (
                 f"if {{ {_atomic_write_owner_pair(sync_token, lease_ttl_sec)}; }}; then exit 0; "
-                "else rm -f ~/db-branch-leaderboard.alpha.owner.tmp ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; fi; "
+                "else rm -f ~/BranchBench2-Leaderboard.alpha.owner.tmp ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner.tmp; exit 1; fi; "
                 if will_collapse
-                else "rm -f ~/db-branch-leaderboard.alpha.owner ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner && exit 0 || exit 1; "
+                else "rm -f ~/BranchBench2-Leaderboard.alpha.owner ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner && exit 0 || exit 1; "
             )
             release_script = (
                 "{ "
                 + _PORTABLE_LOCK_FD
-                + "mkdir -p ~/db-branch-leaderboard/leaderboard/.runs || exit 1; "
-                "exec 9>>~/db-branch-leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
+                + "mkdir -p ~/BranchBench2-Leaderboard/leaderboard/.runs || exit 1; "
+                "exec 9>>~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.lock || exit 1; "
                 "lock_fd 9 || exit 42; "
                 f"rm -rf {sync_dir}; "
-                f"if grep -q '^{sync_token}:' ~/db-branch-leaderboard.alpha.owner 2>/dev/null && "
-                f"{{ [ ! -f ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner ] || grep -q '^{sync_token}:' ~/db-branch-leaderboard/leaderboard/.runs/alpha.owner 2>/dev/null; }}; then "
+                f"if grep -q '^{sync_token}:' ~/BranchBench2-Leaderboard.alpha.owner 2>/dev/null && "
+                f"{{ [ ! -f ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner ] || grep -q '^{sync_token}:' ~/BranchBench2-Leaderboard/leaderboard/.runs/alpha.owner 2>/dev/null; }}; then "
                 + owner_post_action
                 + "fi; exit 42; "
                 "}"
