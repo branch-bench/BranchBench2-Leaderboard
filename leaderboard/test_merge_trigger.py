@@ -1,0 +1,92 @@
+"""Trust-boundary checks for automatic benchmark selection."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from leaderboard.merge_trigger import select_system
+
+
+class MergeSelection(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.repo)
+        self.git("init", "-q")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.systems = self.repo / "leaderboard" / "systems"
+        for name, hosted in (("local_db", "no"), ("second_db", "no"), ("hosted_db", "yes")):
+            directory = self.systems / name
+            directory.mkdir(parents=True)
+            (directory / "system.json").write_text(json.dumps({"hosted": hosted}))
+            (directory / "connector.py").write_text("raise RuntimeError('do not import connectors')\n")
+        self.before = self.commit()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.repo, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def commit(self) -> str:
+        self.git("add", ".")
+        self.git("commit", "-qm", "Test change")
+        return self.git("rev-parse", "HEAD")
+
+    def select_change(self) -> str:
+        return select_system(self.repo, before=self.before, after=self.commit())
+
+    def test_selects_system_docs_and_ignores_shared_files(self) -> None:
+        (self.systems / "local_db" / "README.md").write_text("Updated instructions\n")
+        (self.systems / "_shared").mkdir()
+        (self.systems / "_shared" / "helper.py").write_text("pass\n")
+        (self.systems / "__init__.py").write_text("")
+        self.assertEqual(self.select_change(), "local_db")
+
+    def test_rejects_two_changed_systems(self) -> None:
+        for name in ("local_db", "second_db"):
+            (self.systems / name / "README.md").write_text("Updated instructions\n")
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.select_change()
+
+    def test_rejects_a_deleted_system(self) -> None:
+        shutil.rmtree(self.systems / "local_db")
+        with self.assertRaisesRegex(ValueError, "no existing runnable"):
+            self.select_change()
+
+    def test_rejects_shared_only_changes(self) -> None:
+        (self.systems / "__init__.py").write_text("")
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            self.select_change()
+
+    def test_manual_selection_checks_metadata_without_importing_connector(self) -> None:
+        self.assertEqual(select_system(self.repo, system="local_db"), "local_db")
+        with self.assertRaisesRegex(ValueError, "only self-hosted"):
+            select_system(self.repo, system="hosted_db")
+        (self.systems / "local_db" / "connector.py").unlink()
+        with self.assertRaisesRegex(ValueError, "no existing runnable"):
+            select_system(self.repo, system="local_db")
+
+    def test_rejects_unsafe_names_and_invalid_revisions(self) -> None:
+        for name in ("../local_db", "local_db\n", "local-db", "", "_shared", "1db", "_db"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                select_system(self.repo, system=name)
+        for revision in (None, "main", "-" * 40, "0" * 40):
+            with self.subTest(revision=revision), self.assertRaises(ValueError):
+                select_system(self.repo, before=revision, after=self.before)
+        with self.assertRaisesRegex(ValueError, "not both"):
+            select_system(self.repo, system="local_db", after=self.before)
+
+    def test_rejects_non_object_and_missing_hosted_metadata(self) -> None:
+        for metadata in ([], {}, {"hosted": False}):
+            (self.systems / "local_db" / "system.json").write_text(json.dumps(metadata))
+            with self.subTest(metadata=metadata), self.assertRaisesRegex(ValueError, "only self-hosted"):
+                select_system(self.repo, system="local_db")
+
+
+if __name__ == "__main__":
+    unittest.main()
