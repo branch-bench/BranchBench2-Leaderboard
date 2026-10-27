@@ -98,7 +98,7 @@ class Classifier(unittest.TestCase):
             "bare unsupported": (good_evidence(status="unsupported:   "), "unverified"),
             "no status": ({k: v for k, v in good_evidence().items() if k != "status"}, "unverified"),
             "no work": ({k: v for k, v in good_evidence().items() if k != "work"}, "unverified"),
-            "too much work": (good_evidence(work={"expected": 8, "succeeded": 9, "failed": 0, "skipped": 0}), "unverified"),
+            "too much work": (good_evidence(work={"expected": 8, "succeeded": 9, "failed": 0, "skipped": 0}), "failed"),
             "no invariants": ({k: v for k, v in good_evidence().items() if k != "invariants"}, "unverified"),
             "no failure accounting": ({k: v for k, v in good_evidence().items() if k != "failed_verbs"}, "unverified"),
             "no fallback count": ({k: v for k, v in good_evidence().items() if k != "commit_ref_fallbacks"}, "unverified"),
@@ -113,6 +113,18 @@ class Classifier(unittest.TestCase):
         # Expected spine failures and raw statement failures alone never fail a run.
         self.assertEqual(classify(good_evidence(failed_verbs={"expected": {"spine": 9}, "unexpected": {}}, metrics={"spine_attempted": 40, "spine_failed": 9},
                                                 op_status_counts={"READ": {"ok": 5, "unsupported": 0, "failed": 4, "ok_seconds": 1}}), CHILD)[0], "verified")
+
+    def test_an_overcount_with_a_failed_check_is_failed_and_names_the_check(self):
+        """A worker that fails a check after its units were counted inflates the work
+        counters; the attempt is failed, never unverified, and the reasons keep the check."""
+        evidence = good_evidence(work={"expected": 8, "succeeded": 8, "failed": 1, "skipped": 0},
+                                 invariants=invariants(passed=2, failed=1, all_passed=False,
+                                                       results=[{"name": "S1.1", "passed": True, "detail": ""}, {"name": "S1.2", "passed": True, "detail": ""},
+                                                                {"name": "S6.4 batch 1 rows all on the spine after merge", "passed": False, "detail": "d"}]))
+        status, reasons = classify(evidence, CHILD)
+        self.assertEqual(status, "failed")
+        self.assertIn("9 work units finished but only 8 were expected", reasons)
+        self.assertTrue(any("S6.4 batch 1 rows all on the spine after merge" in r for r in reasons), reasons)
 
     def test_malformed_nested_shapes_are_unverified_not_exceptions(self):
         shapes = {
