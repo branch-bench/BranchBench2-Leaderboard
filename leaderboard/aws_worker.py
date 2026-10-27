@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-import fcntl
 import json
 import math
 import os
 from pathlib import Path
 import platform
 import re
-import secrets
 import shutil
 import signal
 import subprocess
@@ -25,7 +23,6 @@ from leaderboard.run import (
     RunError,
     bounded,
     catch_sigterm,
-    check_alpha_lease,
 )
 from leaderboard.run_macro import port_answers
 from leaderboard.validate import BOARD, validate as validate_micro
@@ -115,48 +112,6 @@ def configure_data_mount(data_mount: str, env: dict[str, str] | None = None) -> 
     for key, val in defaults.items():
         if not target_env.get(key):
             target_env[key] = val
-
-
-@contextmanager
-def batch_lock(runs_dir: Path = RUNS) -> Iterator[str]:
-    """Acquire an exclusive batch lock and verify no single-system run.lock or foreign alpha lease is active."""
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        check_alpha_lease(runs_dir)
-    except RunError as exc:
-        raise RuntimeError(str(exc)) from None
-    bpath = runs_dir / "batch.lock"
-    rpath = runs_dir / "run.lock"
-    token = secrets.token_hex(16)
-    with open(bpath, "a+", encoding="utf-8") as bfh:
-        try:
-            fcntl.flock(bfh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError(f"another leaderboard batch worker holds {bpath}") from None
-        with open(rpath, "a+", encoding="utf-8") as rfh:
-            try:
-                fcntl.flock(rfh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise RuntimeError(f"another leaderboard benchmark run holds {rpath}") from None
-            finally:
-                try:
-                    fcntl.flock(rfh.fileno(), fcntl.LOCK_UN)
-                except OSError:
-                    pass
-        bfh.seek(0)
-        bfh.truncate()
-        bfh.write(f"{os.getpid()} {token}\n")
-        bfh.flush()
-        os.fsync(bfh.fileno())
-        try:
-            yield token
-        finally:
-            try:
-                bfh.seek(0)
-                bfh.truncate()
-                bfh.flush()
-            except OSError:
-                pass
 
 
 def resolve_shutdown_bin() -> str:
@@ -698,220 +653,219 @@ def run_batch(
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    runs_dir.mkdir(parents=True, exist_ok=True)
     try:
-        with batch_lock(runs_dir) as batch_token:
-            bounded_cmd = _make_bounded_cmd_runner(cmd_runner, deadline, clock, batch_deadline_min)
-            configure_data_mount(data_mount, os.environ)
-            shutdown_bin: str | None = None
-            should_poweroff = False
-            status = 0
-            if poweroff:
-                shutdown_bin = check_poweroff_capable(bounded_cmd)
+        bounded_cmd = _make_bounded_cmd_runner(cmd_runner, deadline, clock, batch_deadline_min)
+        configure_data_mount(data_mount, os.environ)
+        shutdown_bin: str | None = None
+        should_poweroff = False
+        status = 0
+        if poweroff:
+            shutdown_bin = check_poweroff_capable(bounded_cmd)
+        try:
             try:
-                try:
-                    check_linux_systemd_conflicts(sys_platform=sys_platform, run_cmd=bounded_cmd)
-                    check_linux_reflink(
-                        selected,
-                        env=os.environ,
-                        sys_platform=sys_platform,
-                        run_cmd=bounded_cmd,
+                check_linux_systemd_conflicts(sys_platform=sys_platform, run_cmd=bounded_cmd)
+                check_linux_reflink(
+                    selected,
+                    env=os.environ,
+                    sys_platform=sys_platform,
+                    run_cmd=bounded_cmd,
+                )
+                if deadline - clock() <= 0:
+                    raise DeadlineExceededError(
+                        f"batch deadline ({batch_deadline_min:g} min) exceeded during preflight"
                     )
-                    if deadline - clock() <= 0:
-                        raise DeadlineExceededError(
-                            f"batch deadline ({batch_deadline_min:g} min) exceeded during preflight"
-                        )
-                    verify_host_clean(
-                        board=board,
-                        runs_dir=runs_dir,
-                        check_port=port_checker,
-                        connector_loader=connector_loader,
+                verify_host_clean(
+                    board=board,
+                    runs_dir=runs_dir,
+                    check_port=port_checker,
+                    connector_loader=connector_loader,
+                )
+                if deadline - clock() <= 0:
+                    raise DeadlineExceededError(
+                        f"batch deadline ({batch_deadline_min:g} min) exceeded after preflight"
                     )
-                    if deadline - clock() <= 0:
-                        raise DeadlineExceededError(
-                            f"batch deadline ({batch_deadline_min:g} min) exceeded after preflight"
-                        )
-                except DeadlineExceededError:
-                    status = status or 124
-                    should_poweroff = poweroff
-                    raise
+            except DeadlineExceededError:
+                status = status or 124
                 should_poweroff = poweroff
+                raise
+            should_poweroff = poweroff
 
-                micro_artifacts: list[Path] = []
-                macro_artifacts: list[Path] = []
+            micro_artifacts: list[Path] = []
+            macro_artifacts: list[Path] = []
 
-                try:
-                    with catch_sigterm():
-                        for sys_name in selected:
-                            hosted = known[sys_name].get("hosted") == "yes"
-                            # Only this system's allowlisted variables reach its runs.
-                            env = child_environment(known[sys_name], connector_loader(sys_name),
-                                                    DBFORK_BATCH_TOKEN=batch_token,
-                                                    DBFORK_EXECUTION_PROFILE="economic_single_vm")
+            try:
+                with catch_sigterm():
+                    for sys_name in selected:
+                        hosted = known[sys_name].get("hosted") == "yes"
+                        # Only this system's allowlisted variables reach its runs.
+                        env = child_environment(known[sys_name], connector_loader(sys_name),
+                                                DBFORK_EXECUTION_PROFILE="economic_single_vm")
 
-                            if lane in ("all", "micro"):
-                                remaining = deadline - clock()
-                                if remaining <= 0:
-                                    print(
-                                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [micro] {sys_name}",
-                                        file=sys.stderr,
-                                    )
-                                    status = status or 124
-                                    break
-                                print(f"=== [micro] {sys_name} (machine={machine}) ===", flush=True)
-                                res_dir = board / sys_name / "results"
-                                before = _snapshot_files(res_dir)
-                                cmd = [
-                                    sys.executable,
-                                    "-m",
-                                    "leaderboard.run",
-                                    sys_name,
-                                    "--machine",
-                                    machine,
-                                    "--out",
-                                    str(board),
-                                ]
-                                if hosted:
-                                    cmd.extend(["--client-location", client_location])
-                                rc, interrupted, timed_out = step_runner(cmd, remaining, env)
-                                changed = _changed_files(before, res_dir)
-                                for p in changed:
-                                    if p.name == f"{machine}.json" and p not in micro_artifacts:
-                                        micro_artifacts.append(p)
-                                if rc == 0 and not any(p.name == f"{machine}.json" for p in changed):
-                                    print(
-                                        f"error: [micro] {sys_name} exited 0 but wrote no {machine}.json under {res_dir}",
-                                        file=sys.stderr,
-                                    )
-                                    status = status or 1
-                                elif rc != 0:
-                                    status = status or (130 if rc < 0 else rc)
-                                try:
-                                    if not timed_out and not interrupted:
-                                        _bounded_sync(deadline, clock, batch_deadline_min)
-                                except DeadlineExceededError:
-                                    timed_out = True
-                                try:
-                                    verify_host_clean(
-                                        board=board,
-                                        runs_dir=runs_dir,
-                                        check_port=port_checker,
-                                        connector_loader=connector_loader,
-                                    )
-                                except RuntimeError as exc:
-                                    print(f"error: host dirty after [micro] {sys_name}: {exc}", file=sys.stderr)
-                                    status = status or 1
-                                    break
-                                if timed_out or deadline - clock() <= 0:
-                                    print(
-                                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [micro] {sys_name}",
-                                        file=sys.stderr,
-                                    )
-                                    status = status or 124
-                                    break
-                                if interrupted:
-                                    print(f"error: [micro] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
-                                    status = status or 130
-                                    break
+                        if lane in ("all", "micro"):
+                            remaining = deadline - clock()
+                            if remaining <= 0:
+                                print(
+                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [micro] {sys_name}",
+                                    file=sys.stderr,
+                                )
+                                status = status or 124
+                                break
+                            print(f"=== [micro] {sys_name} (machine={machine}) ===", flush=True)
+                            res_dir = board / sys_name / "results"
+                            before = _snapshot_files(res_dir)
+                            cmd = [
+                                sys.executable,
+                                "-m",
+                                "leaderboard.run",
+                                sys_name,
+                                "--machine",
+                                machine,
+                                "--out",
+                                str(board),
+                            ]
+                            if hosted:
+                                cmd.extend(["--client-location", client_location])
+                            rc, interrupted, timed_out = step_runner(cmd, remaining, env)
+                            changed = _changed_files(before, res_dir)
+                            for p in changed:
+                                if p.name == f"{machine}.json" and p not in micro_artifacts:
+                                    micro_artifacts.append(p)
+                            if rc == 0 and not any(p.name == f"{machine}.json" for p in changed):
+                                print(
+                                    f"error: [micro] {sys_name} exited 0 but wrote no {machine}.json under {res_dir}",
+                                    file=sys.stderr,
+                                )
+                                status = status or 1
+                            elif rc != 0:
+                                status = status or (130 if rc < 0 else rc)
+                            try:
+                                if not timed_out and not interrupted:
+                                    _bounded_sync(deadline, clock, batch_deadline_min)
+                            except DeadlineExceededError:
+                                timed_out = True
+                            try:
+                                verify_host_clean(
+                                    board=board,
+                                    runs_dir=runs_dir,
+                                    check_port=port_checker,
+                                    connector_loader=connector_loader,
+                                )
+                            except RuntimeError as exc:
+                                print(f"error: host dirty after [micro] {sys_name}: {exc}", file=sys.stderr)
+                                status = status or 1
+                                break
+                            if timed_out or deadline - clock() <= 0:
+                                print(
+                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [micro] {sys_name}",
+                                    file=sys.stderr,
+                                )
+                                status = status or 124
+                                break
+                            if interrupted:
+                                print(f"error: [micro] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
+                                status = status or 130
+                                break
 
-                            if lane in ("all", "macro") and (not hosted or sys_name != "xata" or systems_arg.strip()):
-                                remaining = deadline - clock()
-                                if remaining <= 0:
-                                    print(
-                                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [macro:{preset}] {sys_name}",
-                                        file=sys.stderr,
-                                    )
-                                    status = status or 124
-                                    break
-                                print(f"=== [macro:{preset}] {sys_name} (machine={machine}) ===", flush=True)
-                                macro_dir = board / sys_name / "macro"
-                                before = _snapshot_files(macro_dir)
-                                cmd = [
-                                    sys.executable,
-                                    "-m",
-                                    "leaderboard.run_macro",
-                                    sys_name,
-                                    "--preset",
-                                    preset,
-                                    "--machine",
-                                    machine,
-                                    "--out",
-                                    str(board),
-                                ]
-                                if hosted:
-                                    cmd.append("--allow-hosted")
-                                rc, interrupted, timed_out = step_runner(cmd, remaining, env)
-                                changed = _changed_files(before, macro_dir)
-                                produced = collect_macro_artifacts(changed)
-                                for p in produced:
-                                    if p not in macro_artifacts:
-                                        macro_artifacts.append(p)
-                                if rc == 0 and not any(p.stem.startswith("campaign_") for p in produced):
-                                    print(
-                                        f"error: [macro:{preset}] {sys_name} exited 0 but wrote no campaign file under {macro_dir}",
-                                        file=sys.stderr,
-                                    )
-                                    status = status or 1
-                                elif rc != 0:
-                                    status = status or (130 if rc < 0 else rc)
-                                try:
-                                    if not timed_out and not interrupted:
-                                        _bounded_sync(deadline, clock, batch_deadline_min)
-                                except DeadlineExceededError:
-                                    timed_out = True
-                                try:
-                                    verify_host_clean(
-                                        board=board,
-                                        runs_dir=runs_dir,
-                                        check_port=port_checker,
-                                        connector_loader=connector_loader,
-                                    )
-                                except RuntimeError as exc:
-                                    print(f"error: host dirty after [macro:{preset}] {sys_name}: {exc}", file=sys.stderr)
-                                    status = status or 1
-                                    break
-                                if timed_out or deadline - clock() <= 0:
-                                    print(
-                                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [macro:{preset}] {sys_name}",
-                                        file=sys.stderr,
-                                    )
-                                    status = status or 124
-                                    break
-                                if interrupted:
-                                    print(f"error: [macro:{preset}] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
-                                    status = status or 130
-                                    break
-                except KeyboardInterrupt:
-                    print("error: batch interrupted by signal", file=sys.stderr)
-                    status = status or 130
-                finally:
-                    if micro_artifacts or macro_artifacts:
-                        try:
-                            val_rc = validate_batch_artifacts(
-                                micro_artifacts,
-                                macro_artifacts,
-                                board=board,
-                                deadline=deadline,
-                                clock=clock,
-                            )
-                            if val_rc != 0:
-                                status = status or val_rc
-                        except Exception as exc:
-                            print(f"error: artifact validation failed: {type(exc).__name__}: {exc}", file=sys.stderr)
-                            status = status or 1
-                    if status == 0 and deadline - clock() <= 0:
-                        print(
-                            f"error: batch deadline ({batch_deadline_min:g} min) exceeded before completion",
-                            file=sys.stderr,
-                        )
-                        status = 124
+                        if lane in ("all", "macro") and (not hosted or sys_name != "xata" or systems_arg.strip()):
+                            remaining = deadline - clock()
+                            if remaining <= 0:
+                                print(
+                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [macro:{preset}] {sys_name}",
+                                    file=sys.stderr,
+                                )
+                                status = status or 124
+                                break
+                            print(f"=== [macro:{preset}] {sys_name} (machine={machine}) ===", flush=True)
+                            macro_dir = board / sys_name / "macro"
+                            before = _snapshot_files(macro_dir)
+                            cmd = [
+                                sys.executable,
+                                "-m",
+                                "leaderboard.run_macro",
+                                sys_name,
+                                "--preset",
+                                preset,
+                                "--machine",
+                                machine,
+                                "--out",
+                                str(board),
+                            ]
+                            if hosted:
+                                cmd.append("--allow-hosted")
+                            rc, interrupted, timed_out = step_runner(cmd, remaining, env)
+                            changed = _changed_files(before, macro_dir)
+                            produced = collect_macro_artifacts(changed)
+                            for p in produced:
+                                if p not in macro_artifacts:
+                                    macro_artifacts.append(p)
+                            if rc == 0 and not any(p.stem.startswith("campaign_") for p in produced):
+                                print(
+                                    f"error: [macro:{preset}] {sys_name} exited 0 but wrote no campaign file under {macro_dir}",
+                                    file=sys.stderr,
+                                )
+                                status = status or 1
+                            elif rc != 0:
+                                status = status or (130 if rc < 0 else rc)
+                            try:
+                                if not timed_out and not interrupted:
+                                    _bounded_sync(deadline, clock, batch_deadline_min)
+                            except DeadlineExceededError:
+                                timed_out = True
+                            try:
+                                verify_host_clean(
+                                    board=board,
+                                    runs_dir=runs_dir,
+                                    check_port=port_checker,
+                                    connector_loader=connector_loader,
+                                )
+                            except RuntimeError as exc:
+                                print(f"error: host dirty after [macro:{preset}] {sys_name}: {exc}", file=sys.stderr)
+                                status = status or 1
+                                break
+                            if timed_out or deadline - clock() <= 0:
+                                print(
+                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [macro:{preset}] {sys_name}",
+                                    file=sys.stderr,
+                                )
+                                status = status or 124
+                                break
+                            if interrupted:
+                                print(f"error: [macro:{preset}] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
+                                status = status or 130
+                                break
+            except KeyboardInterrupt:
+                print("error: batch interrupted by signal", file=sys.stderr)
+                status = status or 130
             finally:
-                if should_poweroff:
+                if micro_artifacts or macro_artifacts:
                     try:
-                        poweroff_vm(cmd_runner, shutdown_bin=shutdown_bin)
+                        val_rc = validate_batch_artifacts(
+                            micro_artifacts,
+                            macro_artifacts,
+                            board=board,
+                            deadline=deadline,
+                            clock=clock,
+                        )
+                        if val_rc != 0:
+                            status = status or val_rc
                     except Exception as exc:
-                        print(f"error: {exc}", file=sys.stderr)
+                        print(f"error: artifact validation failed: {type(exc).__name__}: {exc}", file=sys.stderr)
                         status = status or 1
-            return status
+                if status == 0 and deadline - clock() <= 0:
+                    print(
+                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded before completion",
+                        file=sys.stderr,
+                    )
+                    status = 124
+        finally:
+            if should_poweroff:
+                try:
+                    poweroff_vm(cmd_runner, shutdown_bin=shutdown_bin)
+                except Exception as exc:
+                    print(f"error: {exc}", file=sys.stderr)
+                    status = status or 1
+        return status
     except DeadlineExceededError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 124

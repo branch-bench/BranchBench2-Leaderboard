@@ -112,9 +112,9 @@
                             <!-- STAGE 2 NODES -->
                             <g class="arch-node" data-stage="2" data-path="local alpha prod">
                                 <rect class="node-card" x="252" y="58" width="168" height="78" rx="8"/>
-                                <text class="node-title" x="264" y="82">Exclusive Locks</text>
-                                <text class="node-mono" x="264" y="102">batch &amp; run.lock</text>
-                                <text class="node-sub" x="264" y="120">alpha.owner lease</text>
+                                <text class="node-title" x="264" y="82">Per-System Guard</text>
+                                <text class="node-mono" x="264" y="102">&lt;system&gt;.lock</text>
+                                <text class="node-sub" x="264" y="120">Journal &amp; server</text>
                             </g>
                             <g class="arch-node" data-stage="2" data-path="local alpha prod">
                                 <rect class="node-card" x="252" y="152" width="168" height="78" rx="8"/>
@@ -249,7 +249,7 @@
                                 <div class="arch-detail-box">
                                     <h4>DAPLab AWS Staging (<code>alpha</code>)</h4>
                                     <p>Uses one fixed-size <code>t3a.xlarge</code> in <code>us-east-1</code>. It defaults to On-Demand capacity, a 64 GiB encrypted root disk, and private S3. The CLI verifies the shared account ID and IAM username. Alpha timings are not ranked.</p>
-                                    <code class="arch-code-pill">aws_alpha.sh run --daplab-project &lt;project&gt; --owner &lt;uni&gt; --daplab-account-id &lt;account&gt; --collapse-after</code>
+                                    <code class="arch-code-pill">aws_alpha.sh run --daplab-project &lt;project&gt; --owner &lt;uni&gt; --daplab-account-id &lt;account&gt;</code>
                                 </div>
                                 <div class="arch-detail-box">
                                     <h4>Official Cloud Target (<code>prod</code>)</h4>
@@ -261,14 +261,14 @@
 
                         <article class="arch-detail-card" data-stage="2">
                             <div class="arch-detail-head">
-                                <h3>Stage 02 · Mutual Exclusion, Alpha Lease &amp; Provenance Snapshot</h3>
+                                <h3>Stage 02 · Per-System Safety &amp; Provenance Snapshot</h3>
                                 <span class="count-badge">leaderboard/.runs/</span>
                             </div>
                             <div class="arch-detail-cols">
                                 <div class="arch-detail-box">
-                                    <h4>Hardware &amp; Lease Locks</h4>
-                                    <p>Acquires non-blocking <code>flock</code> on <code>batch.lock</code> and <code>run.lock</code> and verifies <code>alpha.owner</code> so two runs never share CPU, RAM, or NVMe.</p>
-                                    <code class="arch-code-pill">leaderboard/.runs/{alpha,batch,run}.lock</code>
+                                    <h4>Per-System Lifecycle Guard</h4>
+                                    <p>A run holds a non-blocking lock while it uses one system's recovery journal and server. Different systems may run together locally. Each alpha run gets a fresh worker.</p>
+                                    <code class="arch-code-pill">leaderboard/.runs/&lt;system&gt;.lock</code>
                                 </div>
                                 <div class="arch-detail-box">
                                     <h4>Crash-Recovery Journals</h4>
@@ -370,16 +370,16 @@
                     <h2>2. Single-Run Lifecycle &amp; Fail-Closed Teardown</h2>
                     <span class="count-badge">Zero leftover servers</span>
                 </div>
-                <p class="panel-note">Every run acquires an exclusive lock, replays any interrupted journal, and refuses to publish timings if database deletion or server shutdown fails.</p>
+                <p class="panel-note">Two runs of one system cannot share a journal or server. A local run replays an interrupted journal. Failed cleanup prevents a valid timing record.</p>
 
                 <div class="arch-diagram-frame" role="region" aria-label="Single-run lifecycle and crash recovery diagram">
                     <svg class="arch-svg" viewBox="0 0 1120 228" role="img" aria-labelledby="life-svg-title life-svg-desc">
                         <title id="life-svg-title">Single-Run Execution Lifecycle and Fail-Closed Recovery Bus</title>
-                        <desc id="life-svg-desc">Five sequential steps (Lock and Recover, Journal and Start, Execute Suite, Verify Teardown, Emit Valid Record) above a fail-closed error and cleanup bus.</desc>
+                        <desc id="life-svg-desc">Five sequential steps (Guard and Recover, Journal and Start, Execute Suite, Verify Teardown, Emit Valid Record) above a fail-closed error and cleanup bus.</desc>
 
                         <rect class="node-card" x="20" y="20" width="192" height="76" rx="8"/>
-                        <text class="node-title" x="34" y="46">01 · Lock &amp; Recover</text>
-                        <text class="node-mono" x="34" y="68">flock .runs/run.lock</text>
+                        <text class="node-title" x="34" y="46">01 · Guard &amp; Recover</text>
+                        <text class="node-mono" x="34" y="68">flock system.lock</text>
                         <text class="node-sub" x="34" y="84">Replay stale journal</text>
 
                         <path class="edge" d="M 212 58 H 242" marker-end="url(#mk-ink)"/>
@@ -633,7 +633,7 @@
                     </div>
                     <div>
                         <dt>AWS Alpha (<code>alpha</code>)</dt>
-                        <dd><code>./leaderboard/aws_alpha.sh {up,run,deploy-site,status,collapse}</code> requires the registered <code>project</code> tag, owner <code>billing-tag1</code>, and expected DAPLab account ID. The alpha environment is locked to <code>us-east-1</code>. Resource names follow <code>{project}-{owner}-{purpose}</code>. The worker stages git-tracked sources, retains lease ownership through artifact download, and tears down only resources with matching ownership tags.</dd>
+                        <dd><code>./leaderboard/aws_alpha.sh {run,deploy-site,status,collapse}</code> requires the registered <code>project</code> tag, owner <code>billing-tag1</code>, and expected DAPLab account ID. The alpha environment is limited to <code>us-east-1</code>. Resource names follow <code>{project}-{owner}-{purpose}</code>. Each run stages git-tracked sources on a fresh worker, restores earlier records from S3, and tears down only resources with matching ownership tags.</dd>
                     </div>
                     <div id="submission-flow">
                         <dt>Official Cloud (<code>prod</code>)</dt>

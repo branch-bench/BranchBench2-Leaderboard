@@ -234,7 +234,7 @@ The site assembler (`python -m leaderboard.site`) and local preview server (`pyt
 
 ### Collapsible DAPLab AWS Deployment (`alpha` Phase)
 
-Use `./leaderboard/aws_alpha.sh` (`python -m leaderboard.aws_alpha`) to provision, benchmark, deploy, inspect, and completely collapse one DAPLab AWS `alpha` environment. Every AWS resource receives the exact registered `project` tag and the operator's `billing-tag1`. Internal ownership tags remain `Project=BranchBenchLeaderboard`, `Phase=alpha`, and `Stack=branchbench-alpha`.
+Use `./leaderboard/aws_alpha.sh` (`python -m leaderboard.aws_alpha`) to create a fresh worker for each alpha run, deploy the site, inspect resources, and collapse the environment. Every AWS resource receives the exact registered `project` tag and the operator's `billing-tag1`. Internal ownership tags remain `Project=BranchBenchLeaderboard`, `Phase=alpha`, and `Stack=branchbench-alpha`.
 
 The CLI requires `--daplab-project`, `--owner`, and `--daplab-account-id` on every command. The account ID is the expected 12-digit shared DAPLab AWS account ID. It is not a secret. Every live command verifies both the account ID and the IAM username before it inspects or changes resources. The alpha phase is locked to `us-east-1`.
 
@@ -248,21 +248,18 @@ DAPLAB_OWNER='your-uni'
 DAPLAB_ACCOUNT_ID='replace-with-12-digit-account-id'
 
 # 1. Review the low-cost plan without contacting AWS
-./leaderboard/aws_alpha.sh up --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --dry-run --ssh-cidr 203.0.113.10/32
+./leaderboard/aws_alpha.sh run --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --dry-run --ssh-cidr 203.0.113.10/32
 
-# 2. Provision one Ubuntu 24.04 t3a.xlarge worker and one private encrypted S3 bucket
-./leaderboard/aws_alpha.sh up --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID"
+# 2. Create a worker, run the smallest smoke test, keep the private S3 site, and remove compute
+./leaderboard/aws_alpha.sh run --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --preset mini --lane micro --systems dolt_mysql
 
-# 3. Run the smallest smoke test, pull its artifacts, build the alpha site, and remove all AWS resources
-./leaderboard/aws_alpha.sh run --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --preset mini --lane micro --systems dolt_mysql --collapse-after
-
-# 4. Preview the retained local alpha site
+# 3. Preview the retained local alpha site
 uv run --frozen python -m leaderboard.serve --phase alpha
 ```
 
-To inspect the resources before teardown, omit `--collapse-after`. Run `status`, `deploy-site`, and `collapse` with the same project, owner, and account ID. `collapse` discovers resources by all ownership tags before deletion. It waits for EC2 termination, deletes leftover owned EBS volumes, deletes the owned security group and key pair, and empties the owned S3 bucket. It preserves state and reports a partial collapse when ownership or bucket-region checks remain unresolved. It preserves local benchmark artifacts. `--keep-bucket` retains S3, and `--keep-local-site` retains `leaderboard/.site/alpha`.
+Each run restores earlier raw records from the owned S3 bucket before benchmarking. The run deploys the updated alpha site after pulling artifacts. It then terminates the worker, deletes its security group and key pair, and keeps the bucket. Run `status`, `deploy-site`, and `collapse` with the same project, owner, and account ID. A full `collapse` also deletes the bucket. `--keep-bucket` retains S3, and `--keep-local-site` retains `leaderboard/.site/alpha`.
 
-If artifact download fails, `--collapse-after` retains the worker and state instead of deleting the only artifact copy. The worker's dead-man shutdown remains armed. Retry the run or recover the artifacts promptly before EC2 terminates the worker.
+If artifact download fails, the command retains the worker and state instead of deleting the only artifact copy. The worker's dead-man shutdown remains armed. Recover the artifacts promptly before EC2 terminates the worker. A second `run` never reuses that worker.
 
 ### Production Target (`prod` Phase, One Fixed Worker per Database)
 
@@ -276,7 +273,7 @@ The production launcher will own EC2 placement. A later version can select an in
 
 1. Provision one clean **Ubuntu 24.04 LTS (`x86_64`)** On-Demand `m7a.2xlarge` for each selected self-hosted database. Use a 40 GiB `gp3` root volume. Attach a 200 GiB `gp3` data volume at the 3,000 IOPS and 125 MiB/s baseline. Format the data volume as `mkfs.xfs -m crc=1,reflink=1`. Mount it at `/mnt/branchbench` so PostgreSQL 18 `file_copy_method=clone` uses real copy-on-write reflinks.
 2. Stop and disable conflicting OS and benchmark services (`postgresql`, `pg18-bench`, `mysql`, `mariadb`, `dolt`, `doltgres`, `matrixone`, `seekdb`, `unattended-upgrades`).
-3. On each worker, run one database from the same clean commit using `leaderboard/aws_worker.sh`. The worker enforces a batch-wide lock and `--batch-deadline-min`, verifies server stop and cleanup, and validates every artifact that it produces:
+3. On each worker, run one database from the same clean commit using `leaderboard/aws_worker.sh`. The worker enforces `--batch-deadline-min`, verifies server stop and cleanup, and validates every artifact that it produces:
 
 ```bash
 ./leaderboard/aws_worker.sh --systems dolt --machine aws-m7a-2xlarge-gp3-200-dolt --preset full --data-mount /mnt/branchbench --batch-deadline-min 720

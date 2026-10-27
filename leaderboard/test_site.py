@@ -896,7 +896,17 @@ class AwsAlphaLifecycle(Board):
             bname = tokens[tokens.index("--bucket") + 1]
             key = tokens[tokens.index("--key") + 1]
             self.cloud["bucket_objects"].setdefault(bname, set()).add(key)
+            self.cloud.setdefault("bucket_payloads", {}).setdefault(bname, {})[key] = Path(tokens[tokens.index("--body") + 1]).read_bytes()
             out = json.dumps({"ETag": '"fake"'})
+        elif (svc, op) == ("s3api", "get-object"):
+            bname = tokens[tokens.index("--bucket") + 1]
+            key = tokens[tokens.index("--key") + 1]
+            payload = self.cloud.get("bucket_payloads", {}).get(bname, {}).get(key)
+            if payload is None:
+                rc = 1
+            else:
+                Path(tokens[-1]).write_bytes(payload)
+                out = json.dumps({"ContentLength": len(payload)})
         elif (svc, op) == ("s3api", "list-object-versions"):
             bname = tokens[tokens.index("--bucket") + 1]
             out = json.dumps(
@@ -1670,7 +1680,7 @@ class AwsAlphaLifecycle(Board):
         )
         self.assertIn("sgr-stale", revoke)
 
-    def test_run_with_collapse_after_pulls_results_builds_alpha_site_and_collapses_aws(self):
+    def test_run_pulls_results_keeps_bucket_and_collapses_worker(self):
         import subprocess
         self.write(self.payload())
         aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
@@ -1705,16 +1715,39 @@ class AwsAlphaLifecycle(Board):
             cmd_runner=fake_cmd_runner,
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(len(ssh_rsync_calls), 5, "wait for bootstrap, rsync up, ssh worker run, rsync pull, ssh teardown ownership verify+refresh")
-        self.assertTrue((self.site / "alpha" / "data.js").is_file(), "--collapse-after keeps local .site/alpha while tearing down AWS")
-        self.assertFalse((self.runs / "aws_alpha_state.json").exists(), "AWS state is collapsed after the run")
+        self.assertEqual(len(ssh_rsync_calls), 4, "wait for bootstrap, rsync up, ssh worker run, rsync pull")
+        self.assertTrue((self.site / "alpha" / "data.js").is_file())
+        self.assertTrue((self.runs / "aws_alpha_state.json").exists(), "the state retains the S3 site bucket")
         self.assertEqual(self.cloud["sgs"], [])
-        self.assertEqual(self.cloud["buckets"], set())
+        self.assertEqual(len(self.cloud["buckets"]), 1)
         rendered_calls = "\n".join(" ".join(call) for call in ssh_rsync_calls)
         self.assertIn("198.51.100.42", rendered_calls)
         self.assertNotIn("203.0.113.250", rendered_calls)
         self.assertNotIn(str(unrelated_key), rendered_calls)
         self.assertTrue(unrelated_key.is_file())
+
+    def test_restore_keeps_earlier_results_when_a_fresh_worker_deploys(self):
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_alpha.up_alpha(
+            aws=aws,
+            identity=self.identity,
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        earlier = self.write(self.payload())
+        self.aws_alpha.deploy_alpha_site(
+            aws=aws, identity=self.identity, board=self.board, runs_dir=self.runs,
+        )
+        earlier.unlink()
+        newer = self.write(self.payload(system="dolt_mysql"), system="dolt_mysql")
+        self.aws_alpha.restore_alpha_records(aws, self.identity, "branchbench-alpha", self.board, self.runs)
+        self.assertTrue(earlier.is_file())
+        self.aws_alpha.deploy_alpha_site(
+            aws=aws, identity=self.identity, board=self.board, runs_dir=self.runs,
+        )
+        keys = self.cloud["bucket_objects"][state["bucket"]]
+        self.assertIn(earlier.relative_to(self.board).as_posix(), keys)
+        self.assertIn(newer.relative_to(self.board).as_posix(), keys)
 
     def test_run_rejects_a_state_instance_without_stack_ownership(self):
         import subprocess
@@ -1860,7 +1893,7 @@ class AwsAlphaLifecycle(Board):
                 return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="pull failed")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        with mock.patch.dict(os.environ, {"NEON_API_KEY_ORG": "super-secret-neon-key"}):
+        with mock.patch.dict(os.environ, {"NEON_API_KEY_ORG": "super-secret-neon-key", "TIGER_SECRET_KEY": "other-system-secret"}):
             with self.assertRaisesRegex(
                 self.aws_alpha.AlphaError,
                 "failed to pull results.*dead-man shutdown remains armed",
@@ -1871,7 +1904,8 @@ class AwsAlphaLifecycle(Board):
                     stack="branchbench-alpha",
                     preset="mini",
                     lane="macro",
-                    systems="dolt",
+                    systems="neon",
+                    client_location="US East",
                     collapse_after=True,
                     board=self.board,
                     runs_dir=self.runs,
@@ -1881,6 +1915,7 @@ class AwsAlphaLifecycle(Board):
         self.assertIn("--lane macro", " ".join(ssh_cmd))
         self.assertNotIn("super-secret-neon-key", " ".join(ssh_cmd), "secret must not appear in ssh argv")
         self.assertIn("super-secret-neon-key", ssh_kwargs.get("input", ""), "secret is passed via ssh stdin")
+        self.assertNotIn("other-system-secret", ssh_kwargs.get("input", ""), "other systems' secrets stay on the caller")
         self.assertTrue(
             (self.runs / "aws_alpha_state.json").exists(),
             "failed artifact download must retain state for recovery",
@@ -1892,6 +1927,14 @@ class AwsAlphaLifecycle(Board):
             any("terminate-instances" in call for call in self.calls),
             "failed artifact download must not destroy the only artifact copy",
         )
+        self.assertTrue(self.aws_alpha.load_state(self.runs).get("run_started_at"))
+        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "already ran"):
+            self.aws_alpha.run_alpha_benchmarks(
+                aws=aws,
+                identity=self.identity,
+                board=self.board,
+                runs_dir=self.runs,
+            )
 
     def test_head_bucket_403_fails_closed_and_partial_collapse_retains_state_and_Sync_excludes_untracked(self):
         import subprocess
@@ -2046,7 +2089,24 @@ class AwsAlphaLifecycle(Board):
         elf_x64.write_bytes(b"\x7fELF\x02\x01\x01" + b"\x00" * 9 + b"\x02\x00\x3e\x00" + b"\x00" * 16)
         self.assertTrue(self.aws_alpha._is_linux_x86_64_elf(elf_x64))
 
-        # 3. run_alpha_benchmarks rejects --profile-mode paper and fails closed on remote lock (42) or journal (43)
+        # 3. A fresh worker accepts a staged checkout only when the target is absent.
+        fake_home = self.board / "fake_home"
+        fake_home.mkdir()
+        old_repo = fake_home / "BranchBench2-Leaderboard"
+        old_repo.mkdir()
+        staged_repo = fake_home / "BranchBench2-Leaderboard.sync.t1"
+        shutil.copytree(dst_repo, staged_repo)
+        command = self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")
+        env = {**os.environ, "HOME": str(fake_home)}
+        blocked = subprocess.run(["bash", "-c", command], env=env, capture_output=True, text=True)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertTrue(staged_repo.is_dir(), "a failed activation retains the staged checkout")
+        shutil.rmtree(old_repo)
+        activated = subprocess.run(["bash", "-c", command], env=env, capture_output=True, text=True)
+        self.assertEqual(activated.returncode, 0, activated.stderr)
+        self.assertTrue((old_repo / "leaderboard" / "x.py").is_file())
+        self.assertFalse(staged_repo.exists())
+
         aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
         self.aws_alpha.up_alpha(
             aws=aws,
@@ -2065,283 +2125,6 @@ class AwsAlphaLifecycle(Board):
                 board=self.board,
                 runs_dir=self.runs,
             )
-        for code, pat in ((42, "active benchmark lock"), (43, "unrecovered journal")):
-            with self.assertRaisesRegex(self.aws_alpha.AlphaError, pat):
-                self.aws_alpha.run_alpha_benchmarks(
-                    aws=aws,
-                    identity=self.identity,
-                    stack="branchbench-alpha",
-                    collapse_after=True,
-                    board=self.board,
-                    runs_dir=self.runs,
-                    cmd_runner=lambda cmd, rc=code, **_kw: subprocess.CompletedProcess(cmd, rc, stdout="", stderr=""),
-                )
-            self.assertTrue(
-                (self.runs / "aws_alpha_state.json").is_file(),
-                "rejected duplicate invocation must NOT collapse the active worker even when collapse_after=True",
-            )
-            self.assertEqual(self.cloud["instances"][0]["State"]["Name"], "running")
-
-        # 3b. Activation script uses portable lock_fd (no external flock binary required), preserves run.lock inode,
-        # rejects when run.lock is held (exit 42), preserves original results on backup cp failure (exit 1),
-        # and restores ~/BranchBench2-Leaderboard on checkout update failure (exit 1)
-        import fcntl
-
-        fake_home = self.board / "fake_home"
-        old_repo = fake_home / "BranchBench2-Leaderboard"
-        runs_sub = old_repo / "leaderboard" / ".runs"
-        runs_sub.mkdir(parents=True, exist_ok=True)
-        run_lock_file = runs_sub / "run.lock"
-        run_lock_file.write_text("")
-        orig_lock_inode = run_lock_file.stat().st_ino
-        (runs_sub / "file_copy.prev_method").write_text("reflink\n")
-        (old_repo / "leaderboard" / "dolt" / "results" / "20261020").mkdir(parents=True, exist_ok=True)
-        sole_result = old_repo / "leaderboard" / "dolt" / "results" / "20261020" / "box.json"
-        sole_result.write_text('{"ok": true}\n')
-        staged_repo = fake_home / "BranchBench2-Leaderboard.sync.t1"
-        shutil.copytree(dst_repo, staged_repo)
-
-        # Holding batch.lock or run.lock causes build_activate_sync_script to exit 42 without truncating batch.lock or replacing run.lock inode
-        batch_lock_file = runs_sub / "batch.lock"
-        batch_lock_file.write_text("active-batch-token-xyz\n")
-        with batch_lock_file.open("a+") as bfh:
-            fcntl.flock(bfh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            batch_locked_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")],
-                env={**os.environ, "HOME": str(fake_home)},
-                capture_output=True,
-                text=True,
-            )
-        self.assertEqual(batch_locked_res.returncode, 42)
-        self.assertEqual(batch_lock_file.read_text(), "active-batch-token-xyz\n", "rejected invocation must not truncate active batch token")
-
-        with run_lock_file.open("a+") as lfh:
-            fcntl.flock(lfh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            locked_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")],
-                env={**os.environ, "HOME": str(fake_home)},
-                capture_output=True,
-                text=True,
-            )
-        self.assertEqual(locked_res.returncode, 42)
-        self.assertEqual(run_lock_file.stat().st_ino, orig_lock_inode)
-
-        # Failed shutdown scheduling (sudo returning 1) before build_activate_sync_script prevents activation and worker execution
-        worker_marker = fake_home / "worker_ran"
-        chain_res = subprocess.run(
-            [
-                "bash",
-                "-c",
-                f"false && {self.aws_alpha.build_activate_sync_script('~/BranchBench2-Leaderboard.sync.t1')} && touch {worker_marker}",
-            ],
-            env={**os.environ, "HOME": str(fake_home)},
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(chain_res.returncode, 0)
-        self.assertFalse(worker_marker.exists(), "failed shutdown scheduling must prevent activation and worker execution")
-        self.assertTrue(staged_repo.is_dir(), "activation did not run after failed shutdown scheduling")
-
-        # Injected backup copy failure: unreadable result file causes cp -a to fail with exit 1 (not 42), keeping sole_result intact
-        sole_result.chmod(0o000)
-        try:
-            cp_fail_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")],
-                env={**os.environ, "HOME": str(fake_home)},
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(cp_fail_res.returncode, 1, f"expected exit 1 on cp failure, got {cp_fail_res.returncode}: {cp_fail_res.stderr}")
-            self.assertTrue((runs_sub / "file_copy.prev_method").is_file())
-            self.assertEqual(run_lock_file.stat().st_ino, orig_lock_inode)
-        finally:
-            sole_result.chmod(0o644)
-        self.assertTrue(sole_result.is_file(), "sole old result in ~/BranchBench2-Leaderboard survives failed preservation copy")
-
-        # Injected final checkout update failure: read-only subdirectory with an untracked file blocks rsync --delete with exit 1
-        ro_sub = old_repo / "microbench" / "locked_subdir"
-        ro_sub.mkdir(parents=True, exist_ok=True)
-        (ro_sub / "f.txt").write_text("x")
-        ro_sub.chmod(0o500)
-        try:
-            up_fail_res = subprocess.run(
-                ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")],
-                env={**os.environ, "HOME": str(fake_home)},
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(up_fail_res.returncode, 1)
-            self.assertTrue(sole_result.is_file())
-            self.assertTrue((runs_sub / "file_copy.prev_method").is_file())
-            self.assertEqual(run_lock_file.stat().st_ino, orig_lock_inode)
-        finally:
-            ro_sub.chmod(0o755)
-            shutil.rmtree(ro_sub, ignore_errors=True)
-
-        # Successful activation updates ~/BranchBench2-Leaderboard in-place while preserving sole_result, file_copy.prev_method, and run.lock inode
-        ok_res = subprocess.run(
-            ["bash", "-c", self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")],
-            env={**os.environ, "HOME": str(fake_home)},
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(ok_res.returncode, 0, ok_res.stderr)
-        self.assertTrue(sole_result.is_file())
-        self.assertTrue((runs_sub / "file_copy.prev_method").is_file())
-        self.assertEqual(run_lock_file.stat().st_ino, orig_lock_inode)
-
-        # 3c. Upload failure releases the remote lease in finally; newer micro error record supersedes older economic_single_vm success
-        upload_calls = []
-
-        def fail_on_rsync_up(cmd: list[str], **_kw):
-            upload_calls.append(cmd)
-            if len(upload_calls) == 2:
-                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="rsync failed")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "failed to rsync"):
-            self.aws_alpha.run_alpha_benchmarks(
-                aws=aws,
-                identity=self.identity,
-                stack="branchbench-alpha",
-                systems="dolt",
-                board=self.board,
-                runs_dir=self.runs,
-                cmd_runner=fail_on_rsync_up,
-            )
-        self.assertEqual(len(upload_calls), 3, "wait_cmd, failed sync_up, and finally lease release ssh")
-        self.assertIn("alpha.owner", " ".join(upload_calls[2]))
-
-        # Lease release failure when collapse_after=False returns nonzero (42) even when benchmark run succeeded
-        rel_fail_calls = []
-
-        def fail_on_lease_release(cmd: list[str], **_kw):
-            rel_fail_calls.append(cmd)
-            if len(rel_fail_calls) == 5:
-                return subprocess.CompletedProcess(cmd, 42, stdout="", stderr="lease release failed")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-        rc_rel_fail = self.aws_alpha.run_alpha_benchmarks(
-            aws=aws,
-            identity=self.identity,
-            stack="branchbench-alpha",
-            systems="dolt",
-            deploy_site_after=False,
-            collapse_after=False,
-            board=self.board,
-            runs_dir=self.runs,
-            cmd_runner=fail_on_lease_release,
-        )
-        self.assertEqual(rc_rel_fail, 42, "failed lease release when retaining instance must return nonzero")
-
-        # Lease aged 21,601s (>6h, within 12h batch deadline / 24h TTL) still blocks check_alpha_lease and wait_script;
-        # and if teardown ownership check fails (exit 42) when collapse_after=True, collapse_alpha is skipped
-        import time as _time
-
-        six_hr_plus_ts = int(_time.time()) - 21601
-        wait_script_under_test = rel_fail_calls[0][-1].replace(
-            "/var/lib/branchbench-alpha-ready", str(fake_home / "ready_marker")
-        )
-        (fake_home / "ready_marker").write_text("ok\n")
-        for bad_or_active_owner in (
-            f"foreign_token:{six_hr_plus_ts}:86400\n",
-            f"foreign_token:{six_hr_plus_ts}\n",
-            f"foreign_token:{six_hr_plus_ts}:0\n",
-            f"foreign_token:{six_hr_plus_ts}:-5\n",
-            f"foreign_token:{six_hr_plus_ts}:\n",
-            f"foreign_token:{six_hr_plus_ts}:NaN\n",
-            "foreign_token:NaN:86400\n",
-            "foreign_token:0:86400\n",
-            f": {six_hr_plus_ts}:86400\n",
-            f"foreign_token:{six_hr_plus_ts}:86400:extra\n",
-            f"foreign:1:1\nforeign:{int(_time.time())}:86400",
-        ):
-            (fake_home / "BranchBench2-Leaderboard.alpha.owner").write_text(bad_or_active_owner)
-            (runs_sub / "alpha.owner").write_text(bad_or_active_owner)
-            with self.assertRaisesRegex(micro.RunError, "another alpha sync/benchmark session owns this worker"):
-                micro.check_alpha_lease(runs_sub)
-            ws_res = subprocess.run(
-                ["bash", "-c", wait_script_under_test],
-                env={**os.environ, "HOME": str(fake_home)},
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(ws_res.returncode, 42, f"wait_script must exit 42 for {bad_or_active_owner!r}")
-            self.assertEqual((fake_home / "BranchBench2-Leaderboard.alpha.owner").read_text(), bad_or_active_owner)
-            self.assertEqual((runs_sub / "alpha.owner").read_text(), bad_or_active_owner)
-        (fake_home / "BranchBench2-Leaderboard.alpha.owner").unlink(missing_ok=True)
-        (runs_sub / "alpha.owner").unlink(missing_ok=True)
-
-        collapse_verify_fail_calls = []
-
-        def fail_on_teardown_verify(cmd: list[str], **_kw):
-            collapse_verify_fail_calls.append(cmd)
-            if len(collapse_verify_fail_calls) == 5:
-                return subprocess.CompletedProcess(cmd, 42, stdout="", stderr="ownership lost")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-        rc_col_verify_fail = self.aws_alpha.run_alpha_benchmarks(
-            aws=aws,
-            identity=self.identity,
-            stack="branchbench-alpha",
-            systems="dolt",
-            deploy_site_after=False,
-            collapse_after=True,
-            board=self.board,
-            runs_dir=self.runs,
-            cmd_runner=fail_on_teardown_verify,
-        )
-        self.assertEqual(rc_col_verify_fail, 42, "lost ownership before teardown must return nonzero and skip collapse")
-        self.assertTrue((self.runs / "aws_alpha_state.json").is_file(), "worker must not be collapsed when ownership check fails")
-        self.assertNotIn("rm -f ~/BranchBench2-Leaderboard.alpha.owner ", " ".join(collapse_verify_fail_calls[4]), "collapse path refreshes owner rather than deleting it")
-
-        # Injected write failure in teardown finalizer preserves both owner files intact and exits nonzero
-        col_teardown_script = collapse_verify_fail_calls[4][-1]
-        col_token_match = re.search(r"\^([0-9_]+):", col_teardown_script)
-        self.assertIsNotNone(col_token_match)
-        col_token = col_token_match.group(1)
-        orig_owner_line = f"{col_token}:9999999999:86400\n"
-        (fake_home / "BranchBench2-Leaderboard.alpha.owner").write_text(orig_owner_line)
-        (runs_sub / "alpha.owner").write_text(orig_owner_line)
-        printf_fail_res = subprocess.run(
-            ["bash", "-c", f"printf() {{ return 1; }}; {col_teardown_script}"],
-            env={**os.environ, "HOME": str(fake_home)},
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(printf_fail_res.returncode, 0, "failed owner write in teardown finalizer must exit nonzero")
-        self.assertEqual((fake_home / "BranchBench2-Leaderboard.alpha.owner").read_text(), orig_owner_line)
-        self.assertEqual((runs_sub / "alpha.owner").read_text(), orig_owner_line)
-
-        # Execute the complete generated remote_script with a failing sudo stub and assert worker does not execute
-        import shlex as _shlex
-
-        remote_bash_arg = _shlex.split(rel_fail_calls[2][-1])[-1]
-        token_match = re.search(r"DBFORK_ALPHA_TOKEN=([^\s&]+)", remote_bash_arg)
-        self.assertIsNotNone(token_match)
-        captured_token = _shlex.split(token_match.group(1))[0]
-        (fake_home / "BranchBench2-Leaderboard.alpha.owner").write_text(f"{captured_token}:9999999999\n")
-        fake_bin = fake_home / ".local" / "bin"
-        fake_bin.mkdir(parents=True, exist_ok=True)
-        sudo_stub = fake_bin / "sudo"
-        sudo_stub.write_text("#!/bin/sh\nexit 1\n")
-        sudo_stub.chmod(0o755)
-        worker_script = old_repo / "leaderboard" / "aws_worker.sh"
-        worker_script.parent.mkdir(parents=True, exist_ok=True)
-        worker_ran_marker = fake_home / "dummy_worker_executed"
-        worker_script.write_text(f"#!/bin/sh\ntouch {worker_ran_marker}\nexit 0\n")
-        worker_script.chmod(0o755)
-        try:
-            full_remote_res = subprocess.run(
-                ["bash", "-c", remote_bash_arg],
-                env={**os.environ, "HOME": str(fake_home)},
-                capture_output=True,
-                text=True,
-            )
-        finally:
-            worker_script.unlink(missing_ok=True)
-        self.assertNotEqual(full_remote_res.returncode, 0, "failing sudo in complete remote_script must exit nonzero")
-        self.assertFalse(worker_ran_marker.exists(), "failing sudo in complete remote_script must prevent worker execution")
 
         # Newer error record (with or without execution_profile) or invalid execution_profile supersedes older economic_single_vm success
         from leaderboard import build as micro_build

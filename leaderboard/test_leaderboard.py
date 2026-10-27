@@ -167,7 +167,7 @@ class Runner(unittest.TestCase):
             with exclusive("neon"), self.assertRaisesRegex(RunError, "another run of neon"):
                 with exclusive("neon"):
                     pass
-            with exclusive("dolt"), self.assertRaisesRegex(RunError, "another benchmark run is in progress"):
+            with exclusive("dolt"):
                 with exclusive("matrixone"):
                     pass
 
@@ -360,28 +360,6 @@ class AwsWorker(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "require --client-location"):
             aws_worker.resolve_systems("neon", "all", "", known)
 
-    def test_duplicate_worker_lock_failure_never_triggers_poweroff(self) -> None:
-        cmds: list[list[str]] = []
-
-        def fake_cmd(cmd, **kwargs):
-            cmds.append(list(cmd))
-            return subprocess.CompletedProcess(cmd, 0, "", "")
-
-        with aws_worker.batch_lock(self.runs):
-            rc = aws_worker.run_batch(
-                machine="aws-box",
-                lane="micro",
-                systems_arg="dolt",
-                poweroff=True,
-                board=self.board,
-                runs_dir=self.runs,
-                cmd_runner=fake_cmd,
-                port_checker=lambda _: False,
-                sys_platform="Darwin",
-            )
-        self.assertEqual(rc, 1)
-        self.assertEqual(cmds, [], "duplicate worker that fails lock acquisition must never run sudo shutdown")
-
     def test_interruption_or_dirty_host_aborts_before_next_system(self) -> None:
         steps: list[str] = []
 
@@ -494,16 +472,6 @@ class AwsWorker(unittest.TestCase):
             )
             self.assertEqual(rc_bad, 1, bad_stdout)
             self.assertEqual(steps, [])
-
-    def test_batch_lock_blocks_direct_runner_and_allows_tokenized_child(self) -> None:
-        with mock.patch("leaderboard.run.RUNS", self.runs):
-            with aws_worker.batch_lock(self.runs) as token:
-                with self.assertRaisesRegex(RunError, "another benchmark batch worker"):
-                    with exclusive("dolt"):
-                        pass
-                with mock.patch.dict("os.environ", {"DBFORK_BATCH_TOKEN": token}):
-                    with exclusive("dolt"):
-                        pass
 
     def test_negative_signal_and_preflight_deadline_and_validation_crash_poweroff(self) -> None:
         # 1. Negative signal (-9 / -SIGKILL) aborts batch before next system

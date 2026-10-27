@@ -2,8 +2,7 @@
 # Manage the collapsible DAPLab AWS 'alpha' deployment phase for the BranchBench leaderboard.
 #
 # Usage:
-#   ./leaderboard/aws_alpha.sh up --daplab-project <project> --owner <uni> --daplab-account-id <account>
-#   ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account> [--collapse-after]
+#   ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account>
 #   ./leaderboard/aws_alpha.sh status --daplab-project <project> --owner <uni> --daplab-account-id <account>
 #   ./leaderboard/aws_alpha.sh collapse --daplab-project <project> --owner <uni> --daplab-account-id <account>
 
