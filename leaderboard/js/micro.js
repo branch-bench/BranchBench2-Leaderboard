@@ -96,7 +96,7 @@ function microContext(measured) {
     return {measured, best, scores, ranks};
 }
 
-// One data table per hosting group: three category scores side by side, sorted by one score from its header, and the
+// One data table per execution profile: three category scores side by side, sorted by one score from its header, and the
 // row's Details in the last column. A score is shaded and its fastest marked only where at least two systems have one.
 function summaryTable(title, ctx, suffix = 'no') {
     const {measured, scores, ranks} = ctx, rank = ranks[state.sort], by = scores[state.sort];

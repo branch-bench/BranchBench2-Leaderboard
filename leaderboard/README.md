@@ -228,9 +228,9 @@ A connector declares the prefixes of the variables its scripts and adapter read 
 
 The site assembler (`python -m leaderboard.site`) and local preview server (`python -m leaderboard.serve`) support three isolated website phases under `leaderboard/.site/<phase>`:
 
-- **`local`** (`--phase local`): Local developer preview (`leaderboard/.site/local`). Includes all validated micro and macro results on disk, illustrative mock rows (`leaderboard/mock.py`), the macOS Terminal launcher (`run.html`), `architecture.html`, and `README.md`.
-- **`alpha`** (`--phase alpha`): DAPLab AWS development and staging phase (`leaderboard/.site/alpha`). Includes all validated real micro and macro runs on disk (including `mini` smoke campaigns without requiring `publish.json`), `architecture.html`, `README.md`, and all raw records, while excluding mock rows and the macOS-only `run.html` wizard.
-- **`prod`** (`--phase prod`, default): Official production release (`leaderboard/.site/prod`). Publishes only the records listed in `leaderboard/publish.json` (`full` macro campaigns and comparable micro results), with `architecture.html`, `README.md` and the hardware requirements, and no mock rows or wizard.
+- **`local`** (`--phase local`): Local developer preview (`leaderboard/.site/local`). Includes all validated micro and macro results on disk, illustrative mock rows (`leaderboard/mock.py`), the macOS Terminal launcher (`run.html`) and `architecture.html`.
+- **`alpha`** (`--phase alpha`): DAPLab AWS development and staging phase (`leaderboard/.site/alpha`). Includes all validated real micro and macro runs on disk (including `mini` smoke campaigns without requiring `publish.json`), `architecture.html` and all raw records, while excluding mock rows and the macOS-only `run.html` wizard.
+- **`prod`** (`--phase prod`, default): Official production release (`leaderboard/.site/prod`). Publishes only the records listed in `leaderboard/publish.json` (`full` macro campaigns and comparable micro results), with `architecture.html`, and no mock rows or wizard.
 
 ### Collapsible DAPLab AWS Deployment (`alpha` Phase)
 
@@ -292,16 +292,16 @@ Every published record names what produced it: the leaderboard commit and dirty 
 
 The **Microbench (`Operations`)** lane times eight branch, read, and write primitives on a deterministic CH-benCHmark seed (`leaderboard/suite.json`, `seed: 20260929`, `tries: 3`):
 
-1. **Time to first query** (`time_to_first_query`, batch of 1): Create a branch from `main`, open a connection to it, and run `SELECT 1`.
-2. **Branch create** (`branch_create`, batch of 1): Create a child branch from `main` without connecting.
-3. **Branch connect** (`branch_connect`, batch of 100): Build a chain of 4 branches and reconnect across them for 100 `SELECT 1` queries.
+1. **Time to first query** (`time_to_first_query`, batch of 1): Create a branch from the tip of the four-branch chain, open a connection to it, and read one row of `item`.
+2. **Branch create** (`branch_create`, batch of 1): Create a child branch from the tip of the chain without connecting.
+3. **Branch connect** (`branch_connect`, batch of 100): Switch the connection across the four chain branches 100 times; the chain itself is built untimed before the operations.
 4. **Point read** (`read`, batch of 1,000): Single-row primary-key lookups on `item` inside a fresh branch.
 5. **Range read** (`range_read`, batch of 200): 100-row range scans on `item` inside a fresh branch.
 6. **Point insert** (`insert`, batch of 1,000): Single-row inserts into `item` on an isolated branch.
 7. **Point update** (`update`, batch of 1,000): Single-row primary-key updates on `item` on an isolated branch.
 8. **Range update** (`range_update`, batch of 200): 100-row range updates on `item` on an isolated branch.
 
-Alongside the eight operations, each run records **`load_time`** (creating the database and loading the SQL seed) and **`provision_time`** (connecting and creating/deleting a warm-up database).
+Alongside the eight operations, each run records **`provision_time`** (the connector's `provision()`: creating the empty run database) and **`load_time`** (the connector's `load()`: loading the SQL seed into it).
 
 **Scoring**: Each category (**First query**, **Reads & writes**, **Load**) is scored relative to the fastest comparable system in that workload (`×1.00` is fastest, lower is better) using a shifted geometric mean (`s = 0.01s` shift for operation categories, no shift for **Load**).
 
@@ -309,7 +309,7 @@ Alongside the eight operations, each run records **`load_time`** (creating the d
 
 ## Agent workflows
 
-The **Macrobench (`Agent workflows`)** lane (`leaderboard/macro_suite.json`) runs six end-to-end stateful AI agent scenarios in isolated child processes:
+The **Macrobench (`Agent workflows`)** lane runs the engine's packaged presets (`macrobench/configs/<scenario>.textproto` for `--preset full`, `<scenario>_mini.textproto` for `--preset mini`): six end-to-end stateful AI agent scenarios in isolated child processes:
 
 1. **Evaluate agent rollouts (`rl_env`)**: Parallel repair rollouts branch from a task checkpoint, execute multi-turn episodes, get scored, and are deleted without merging into `main`.
 2. **Manage context history (`context_mgmt`)**: Candidate plans branch from `main`; the winning candidate fast-forwards `main`, bad commits are reverted, and later work is rebased.
@@ -320,10 +320,10 @@ The **Macrobench (`Agent workflows`)** lane (`leaderboard/macro_suite.json`) run
 
 **Outcomes & Ranking**: Every scenario attempt is classified from its execution evidence and teardown check into one of five outcomes:
 
-- **`verified`**: All expected work units succeeded, all applicable correctness invariants passed, and temporary databases were deleted. Only `verified` attempts have a **Completion time**.
-- **`incomplete`**: The adapter reported a branching verb as unsupported (`dblib.db_api.UnsupportedOperation`) and the scenario stopped there, work units were skipped, or an operation stalled and was cancelled.
-- **`failed`**: A work unit, setup step, cleanup verification, or correctness invariant failed.
-- **`timed_out`**: The scenario subprocess exceeded its deadline before completing.
+- **`verified`**: Every expected work unit succeeded and every applicable correctness invariant passed. Only `verified` attempts have a **Completion time**. Cleanup is a separate verdict on the attempt: a campaign with an attempt whose cleanup is not `verified` fails validation and leaves the board as a whole.
+- **`incomplete`**: Work units were skipped, an operation stalled and was cancelled, the adapter reported a branching verb as unsupported (`dblib.db_api.UnsupportedOperation`) and the scenario stopped there, a correctness check was disabled or not applicable, a history reference fell back to a branch head, or the campaign ran in native-only mode.
+- **`failed`**: A work unit, setup step, worker, unexplained operation or correctness invariant failed, or more work units finished than the workload expected.
+- **`timed_out`**: The runtime cap or the parent's deadline ended the scenario before it finished.
 - **`unverified`**: The evidence cannot be classified: the child could not be started, the parent was interrupted, the child left no readable result, or the result is malformed.
 
 Systems are ranked by one selected workflow's completion time at a time (`verified` attempts first, fastest first). There is no composite score across workflows.
