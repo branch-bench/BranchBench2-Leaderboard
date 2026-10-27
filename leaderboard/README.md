@@ -176,11 +176,11 @@ The site assembler (`python -m leaderboard.site`) and local preview server (`pyt
 
 Use `./leaderboard/aws_alpha.sh` (`python -m leaderboard.aws_alpha`) to create a fresh worker for each alpha run, deploy the site, inspect resources, and collapse the environment. Every AWS resource receives the exact registered `project` tag and the operator's `billing-tag1`. Internal ownership tags remain `Project=BranchBenchLeaderboard`, `Phase=alpha`, and `Stack=branchbench-alpha`.
 
-The CLI requires `--daplab-project`, `--owner`, and `--daplab-account-id` on every command. The account ID is the expected 12-digit shared DAPLab AWS account ID. It is not a secret. Every live command verifies both the account ID and the IAM username before it inspects or changes resources. The alpha phase is locked to `us-east-1`.
+The CLI requires `--daplab-project`, `--owner`, and `--daplab-account-id` on every command. The account ID is the expected 12-digit shared DAPLab AWS account ID. It is not a secret. Every live command verifies both the account ID and the IAM username before it inspects or changes resources. The alpha phase is fixed to `us-east-1`.
 
 The CLI names AWS resources as `{project}-{owner}-{purpose}`. Authentication remains operator-local. The CLI uses the standard AWS CLI credential chain. It does not call a password manager or store AWS credentials. Load approved credentials into the AWS CLI environment before using this command. Never put credentials in this repository.
 
-The alpha compute size is locked to one `t3a.xlarge` with 4 vCPUs and 16 GiB of memory. It defaults to On-Demand capacity and a 64 GiB encrypted `gp3` root volume. T3 CPU credits use `standard` mode to prevent surplus credit charges. Non-NVMe instances use a 40 GiB XFS loopback data mount. This profile is for smoke testing one database at a time. Its burstable CPU and loopback storage make its timings ineligible for production ranking. Use `--spot` only when interruption and rerun are acceptable. Add per-database instance selection later in the production launcher, with separate ranking cohorts for different hardware.
+The alpha compute size is fixed at one `t3a.xlarge` with 4 vCPUs and 16 GiB of memory. It defaults to On-Demand capacity and a 64 GiB encrypted `gp3` root volume. T3 CPU credits use `standard` mode to prevent surplus credit charges. Non-NVMe instances use a 40 GiB XFS loopback data mount. This profile is for smoke testing one database at a time. Its burstable CPU and loopback storage make its timings ineligible for production ranking. Use `--spot` only when interruption and rerun are acceptable. Add per-database instance selection later in the production launcher, with separate ranking cohorts for different hardware.
 
 ```bash
 DAPLAB_PROJECT='registered-project-tag'
@@ -203,11 +203,11 @@ If artifact download fails, the command retains the worker and state instead of 
 
 ### Maintainer-merge trigger
 
-The [alpha workflow](../.github/workflows/alpha-benchmark.yml) runs after a maintainer merges a system change into `main`. It uses a `push` trigger, so a direct push to `main` also starts it. Opening or updating a pull request does not start it.
+The [alpha workflow](../.github/workflows/alpha-benchmark.yml) runs after a maintainer merges a system pull request into `main`. Direct pushes, opened pull requests, updated pull requests, and closed unmerged pull requests do not start it.
 
 Each automatic submission must change exactly one self-hosted system under `leaderboard/systems/<system>/`. Its connector must exist in the pinned engine revision. Shared-only changes and engine-pin-only changes do not select a benchmark. Use manual workflow dispatch for a pin-only update. Hosted systems need a separate, explicitly configured run.
 
-The workflow checks out the latest `main`, installs its frozen engine dependency, selects the submitted system from the triggering push, and runs the `mini` alpha campaign. GitHub queues runs in one concurrency group without cancelling an active run. Each run creates one fresh EC2 worker.
+The workflow checks out the latest `main`, installs its frozen engine dependency, selects the submitted system from the merged pull request, and runs the `mini` alpha campaign. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock. Each run creates one fresh EC2 worker.
 
 The run restores previous validated records, publishes the private S3 site, and removes compute. The final cleanup also runs after failure or cancellation. The EC2 shutdown timer remains the fallback when the controller is unavailable.
 
@@ -233,7 +233,7 @@ The workflow preserves the exact account and IAM-user checks without using an as
 
 Publish the pinned engine revision before enabling the controller. A fresh `uv sync --frozen` and the EC2 bootstrap must download that revision from the engine repository.
 
-Use **Actions > Alpha benchmark after maintainer merge > Run workflow** on `main` to rerun one named system after setup. This is alpha smoke automation, not calibrated production ranking or public website hosting.
+Use **Actions > Alpha benchmark after maintainer merge > Run workflow** on `main` to rerun one named system after setup. Start a manual rerun only when no alpha run is active. This is alpha smoke automation, not calibrated production ranking or public website hosting.
 
 ### Production Target (`prod` Phase, One Fixed Worker per Database)
 

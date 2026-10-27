@@ -119,12 +119,12 @@
                     <h2>2. Maintainer Merge to Private Alpha Site</h2>
                     <span class="count-badge">Implemented workflow, setup required</span>
                 </div>
-                <p class="panel-note">Database makers first submit adapters, connectors, and tests to the engine. After publication, a leaderboard PR pins that engine revision and adds metadata and server scripts. One eligible leaderboard merge selects one self-hosted system. The workflow checks out current main when its queued job starts.</p>
+                <p class="panel-note">Database makers first submit adapters, connectors, and tests to the engine. After publication, a leaderboard PR pins that engine revision and adds metadata and server scripts. One eligible leaderboard merge selects one self-hosted system. The workflow checks out current main when its job starts.</p>
 
                 <div class="arch-diagram-frame" role="region" aria-label="Maintainer merge, controller, fresh EC2 worker, and persistent S3 results">
                     <svg class="arch-svg" viewBox="0 0 1120 560" role="img" aria-labelledby="submit-svg-title submit-svg-desc">
                         <title id="submit-svg-title">Alpha merge-trigger execution and storage lifecycle</title>
-                        <desc id="submit-svg-desc">Opening a PR does not run a benchmark. A maintainer merge or direct main push queues the alpha workflow. A trusted self-hosted controller creates a fresh EC2 worker, which runs Microbench and then the mini S1–S6 campaign. The controller retrieves records, validates and builds the site, and writes private S3. S3 retains earlier records across runs. Final cleanup removes compute after success, failure, or cancellation.</desc>
+                        <desc id="submit-svg-desc">Opening a PR does not run a benchmark. A maintainer merge starts the alpha workflow. A trusted self-hosted controller creates a fresh EC2 worker, which runs Microbench and then the mini S1–S6 campaign. The controller retrieves records, validates and builds the site, and writes private S3. S3 retains earlier records across runs. Final cleanup removes compute after success, failure, or cancellation.</desc>
                         <defs>
                             <marker id="mk-submit-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                             <marker id="mk-submit-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
@@ -141,13 +141,13 @@
                         <text class="node-title" x="314" y="66">Maintainer review</text>
                         <text class="node-mono" x="314" y="90">Merge into main</text>
                         <text class="node-sub" x="314" y="114">Review pin, metadata, and scripts</text>
-                        <text class="node-sub" x="314" y="138">Direct main pushes also trigger</text>
+                        <text class="node-sub" x="314" y="138">Merge one submission at a time</text>
                         <path class="edge" d="M 540 100 H 576" marker-end="url(#mk-submit-ink)"/>
                         <rect class="node-card" x="580" y="40" width="240" height="120" rx="8"/>
-                        <text class="node-title" x="594" y="66">GitHub queue</text>
+                        <text class="node-title" x="594" y="66">Alpha workflow</text>
                         <text class="node-mono" x="594" y="90">alpha-benchmark.yml</text>
-                        <text class="node-sub" x="594" y="114">One active run, queue: max</text>
-                        <text class="node-sub" x="594" y="138">No global file or S3 lock</text>
+                        <text class="node-sub" x="594" y="114">Select one registered system</text>
+                        <text class="node-sub" x="594" y="138">Launch one fresh worker</text>
                         <path class="edge" d="M 820 100 H 856" marker-end="url(#mk-submit-ink)"/>
                         <rect class="node-warn" x="860" y="40" width="240" height="120" rx="8"/>
                         <text class="node-title" x="874" y="66">Trusted controller</text>
@@ -179,7 +179,7 @@
                         <text class="node-title" x="34" y="306">Private S3 bucket</text>
                         <text class="node-mono" x="34" y="330">Records + static site</text>
                         <text class="node-sub" x="34" y="352">Encrypted, retained after the run</text>
-                        <text class="node-sub" x="34" y="374">Storage only, not a lock service</text>
+                        <text class="node-sub" x="34" y="374">Persistent record storage</text>
                         <path class="edge-dashed" d="M 140 280 V 208 H 880 V 164" marker-end="url(#mk-submit-ink)"/>
                         <text class="node-mono" x="480" y="198" text-anchor="middle">Controller restores earlier records before benchmarking</text>
 
@@ -195,7 +195,7 @@
                     <div><dt>Engine updates</dt><dd>An engine PR does not trigger this workflow. Register its published revision in the leaderboard. A pin-only update needs manual dispatch with a system key.</dd></div>
                     <div><dt>Controller boundary</dt><dd>The controller uses the owner's IAM-user credentials from Bitwarden. The workflow does not use an assumed role or store AWS keys in GitHub.</dd></div>
                     <div><dt>DAPLab resource policy</dt><dd>Use <code>us-east-1</code>, exact <code>project</code> and <code>billing-tag1</code> tags, names in <code>{project}-{owner}-{purpose}</code> form, encrypted storage, and private S3.</dd></div>
-                    <div><dt>What persists</dt><dd>S3 retains validated records and the alpha site across worker replacement. It does not coordinate runs. GitHub queues the workflow. The per-system local guard protects the journal and database server.</dd></div>
+                    <div><dt>Run assumption</dt><dd>S3 retains validated records and the alpha site across worker replacement. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.</dd></div>
                     <div><dt>Failure limit</dt><dd>Final workflow cleanup removes compute even if artifact retrieval failed. That campaign may need a rerun. The EC2 shutdown timer still applies if the controller disappears.</dd></div>
                     <div><dt>Production remains separate</dt><dd>Verb scaling is a separate CLI lane. Production publication uses <code>publish.json</code> and full campaigns. The production fleet launcher is not implemented.</dd></div>
                 </dl>
@@ -275,15 +275,15 @@
                             <path class="edge" d="M 196 97 H 224 V 285 H 196 M 196 191 H 248" marker-end="url(#mk-ink)"/>
                             <g class="arch-node" data-stage="2" data-path="local alpha prod">
                                 <rect class="node-card" x="252" y="58" width="168" height="266" rx="8"/>
-                                <text class="node-title" x="264" y="82">Per-System Guard</text>
-                                <text class="node-mono" x="264" y="104">&lt;system&gt;.lock</text>
+                                <text class="node-title" x="264" y="82">Run State</text>
+                                <text class="node-mono" x="264" y="104">&lt;system&gt;*.json</text>
                                 <text class="node-sub" x="264" y="136">Journal before create</text>
                                 <text class="node-sub" x="264" y="154">Recover unfinished DBs</text>
                                 <text class="node-title" x="264" y="190">Bounded Cleanup</text>
                                 <text class="node-sub" x="264" y="212">Delete DB and stop server</text>
                                 <text class="node-title" x="264" y="250">Provenance</text>
                                 <text class="node-sub" x="264" y="272">Engine, source, and data</text>
-                                <text class="node-sub" x="264" y="306">No global lock or lease</text>
+                                <text class="node-sub" x="264" y="306">No coordination lock</text>
                             </g>
                             <path class="edge-accent" d="M 420 191 H 448 M 448 97 V 285"/>
                             <path class="edge-accent" d="M 448 97 H 472" marker-end="url(#mk-accent)"/>
@@ -409,14 +409,14 @@
 
                         <article class="arch-detail-card" data-stage="2">
                             <div class="arch-detail-head">
-                                <h3>Stage 02 · Per-System Safety &amp; Provenance Snapshot</h3>
+                                <h3>Stage 02 · Run State, Cleanup &amp; Provenance</h3>
                                 <span class="count-badge">leaderboard/.runs/</span>
                             </div>
                             <div class="arch-detail-cols">
                                 <div class="arch-detail-box">
-                                    <h4>Per-System Lifecycle Guard</h4>
-                                    <p>A per-system guard protects the recovery journal and server. There is no global run lock or alpha lease. Different systems may run together locally. Each alpha run gets a fresh worker.</p>
-                                    <code class="arch-code-pill">leaderboard/.runs/&lt;system&gt;.lock</code>
+                                    <h4>No Coordination Lock</h4>
+                                    <p>Runners use no local, workflow, S3, or lease lock. Maintainers merge at most one benchmark submission at a time. Each alpha run gets a fresh worker.</p>
+                                    <code class="arch-code-pill">one merged submission · one alpha run</code>
                                 </div>
                                 <div class="arch-detail-box">
                                     <h4>Crash-Recovery Journals</h4>
@@ -518,23 +518,23 @@
                     <h2>4. Single-Run Lifecycle and Cleanup</h2>
                     <span class="count-badge">Verified cleanup or failed result</span>
                 </div>
-                <p class="panel-note">Two runs of one system cannot share a journal or server. A local run replays an interrupted journal. Failed cleanup prevents a valid timing record.</p>
+                <p class="panel-note">A run records its database before creation. A later run replays an interrupted journal. Failed cleanup prevents a valid timing record.</p>
 
                 <div class="arch-diagram-frame" role="region" aria-label="Single-run lifecycle and crash recovery diagram">
                     <svg class="arch-svg" viewBox="0 0 1120 228" role="img" aria-labelledby="life-svg-title life-svg-desc">
                         <title id="life-svg-title">Single-Run Execution Lifecycle and Fail-Closed Recovery Bus</title>
-                        <desc id="life-svg-desc">The microbenchmark takes the per-system guard, starts the server, recovers prior work, journals before database creation, executes the suite, and verifies cleanup before emitting a record. Macro and verb runners use the same ownership and cleanup rules with separate child processes.</desc>
+                        <desc id="life-svg-desc">The microbenchmark starts or checks the selected integration, recovers prior work, journals before database creation, executes the suite, and verifies cleanup before emitting a record. Macro and verb runners use the same ownership and cleanup rules with separate child processes.</desc>
 
                         <rect class="node-card" x="20" y="20" width="192" height="76" rx="8"/>
-                        <text class="node-title" x="34" y="46">01 · Per-System Guard</text>
-                        <text class="node-mono" x="34" y="68">flock system.lock</text>
-                        <text class="node-sub" x="34" y="84">Protect journal and server</text>
+                        <text class="node-title" x="34" y="46">01 · Start / Preflight</text>
+                        <text class="node-mono" x="34" y="68">start · check</text>
+                        <text class="node-sub" x="34" y="84">Selected integration only</text>
 
                         <path class="edge" d="M 212 58 H 242" marker-end="url(#mk-ink)"/>
 
                         <rect class="node-card" x="242" y="20" width="192" height="76" rx="8"/>
-                        <text class="node-title" x="256" y="46">02 · Start &amp; Recover</text>
-                        <text class="node-mono" x="256" y="68">start · check · recover</text>
+                        <text class="node-title" x="256" y="46">02 · Recover Previous</text>
+                        <text class="node-mono" x="256" y="68">recover journal</text>
                         <text class="node-sub" x="256" y="84">Delete previous run database</text>
 
                         <path class="edge" d="M 434 58 H 464" marker-end="url(#mk-ink)"/>

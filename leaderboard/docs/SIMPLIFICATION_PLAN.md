@@ -4,6 +4,8 @@ Status: Implemented on 2026-10-21. Integration ownership superseded on 2026-10-2
 
 The approved standalone-engine requirement supersedes the adapter and connector placement in this historical plan. Concrete implementations now belong in `BranchBench2/dblib/` and `dblib/connectors/`. The leaderboard retains metadata, server scripts, orchestration, and artifacts. See [the current developer guide](../README.md).
 
+The current design assumes that maintainers merge at most one benchmark submission at a time. It uses no local, workflow, S3, or lease lock.
+
 This plan reorganizes database integration source code without changing benchmark execution or artifact paths. Fable reviewed the inventory and recommended this bounded change before production automation.
 
 The batch descriptions below preserve the pre-change evidence and the approved migration sequence.

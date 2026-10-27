@@ -27,7 +27,7 @@ from leaderboard.connector import (
     system_dir,
     system_identity,
 )
-from leaderboard.run import RunError, clean_up, exclusive, scrub
+from leaderboard.run import RunError, clean_up, scrub
 from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256, validate
 from microbench.datagen import DynamicDataGenerator
 
@@ -160,15 +160,6 @@ class Runner(unittest.TestCase):
     def test_runner_has_no_personal_secret_manager_policy(self) -> None:
         forbidden = "bit" + "warden"
         self.assertNotIn(forbidden, (BOARD / "run.py").read_text(encoding="utf-8").lower())
-
-    def test_a_second_run_of_a_system_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as runs, mock.patch("leaderboard.run.RUNS", Path(runs)):
-            with exclusive("neon"), self.assertRaisesRegex(RunError, "another run of neon"):
-                with exclusive("neon"):
-                    pass
-            with exclusive("dolt"):
-                with exclusive("matrixone"):
-                    pass
 
     def test_unreadable_journal_is_reported_and_kept(self) -> None:
         with tempfile.TemporaryDirectory() as runs, mock.patch("leaderboard.run.RUNS", Path(runs)):

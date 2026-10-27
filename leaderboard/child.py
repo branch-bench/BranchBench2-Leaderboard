@@ -1,7 +1,7 @@
 """The composition root of one benchmark child process.
 
-The parent (run_macro, verbs) holds the lock, the server, the recovery journal
-and the deadline, and launches this with an explicit environment. Here the
+The parent (run_macro, verbs) owns the server, the recovery journal and the
+deadline, and launches this with an explicit environment. Here the
 system's connector provisions the database, the engine runs against the
 prepared target, and the database is deleted again and proven gone. When this
 process dies instead, the parent deletes by the journal.

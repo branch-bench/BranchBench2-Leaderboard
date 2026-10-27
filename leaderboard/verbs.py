@@ -1,5 +1,5 @@
 """Run the paper's 8-verb scaling microbenchmark (microbench.verbs) on one system
-under leaderboard server lifecycle, lock, recovery journal, and provenance rules.
+under leaderboard server lifecycle, recovery journal, and provenance rules.
 
 From the repository root:
     python -m leaderboard.verbs <system> --scale 1 --machine <label>
@@ -628,20 +628,19 @@ def main(argv: list[str] | None = None) -> int:
     verbs = [v.strip() for v in args.verbs.split(",") if v.strip()] if args.verbs else None
     axes = [a.strip() for a in args.axes.split(",") if a.strip()] if args.axes else None
     try:
-        with micro.exclusive(args.system):
-            return run(
-                args.system,
-                args.scale,
-                args.machine,
-                args.out,
-                verbs=verbs,
-                axes=axes,
-                reps=args.reps,
-                warmup=args.warmup,
-                deadline_min=args.deadline_min,
-                allow_hosted=args.allow_hosted,
-                native_only=args.native_only,
-            )
+        return run(
+            args.system,
+            args.scale,
+            args.machine,
+            args.out,
+            verbs=verbs,
+            axes=axes,
+            reps=args.reps,
+            warmup=args.warmup,
+            deadline_min=args.deadline_min,
+            allow_hosted=args.allow_hosted,
+            native_only=args.native_only,
+        )
     except RunError as e:
         print(f"verbs run failed: {e}", file=sys.stderr)
         return 1
