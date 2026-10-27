@@ -66,8 +66,7 @@
                 <div class="wizard-fields"><label for="machine">Machine name<input id="machine" name="machine" required maxlength="64" pattern="[a-z0-9][a-z0-9._\-]{0,63}" placeholder="e.g. workstation-01" autocomplete="off" spellcheck="false" aria-describedby="machine-hint"><span id="machine-hint">Lowercase letters, numbers, dots, underscores, and hyphens.</span></label>
                 <label id="client-field" for="client-location" hidden>Client location<input id="client-location" name="client-location" maxlength="120" placeholder="e.g. US East" autocomplete="off"><span>Where the benchmark machine runs, not the database region.</span></label></div>
                 <details class="inline-more"><summary>Tools &amp; credentials</summary><ul id="database-requirements" class="database-requirements"></ul><div id="credential-requirements" hidden><p>Set these variables in Terminal, or enter them when prompted. <a class="text-link" href="README.md#hosted-connectors-not-implemented">Credential setup <span aria-hidden="true">↗</span></a></p></div></details>
-                <details class="inline-more"><summary>First run? Set up the runner</summary><p>Install uv, protoc, and the database tools listed above.</p><pre tabindex="0" aria-label="Runner setup commands"><code>uv sync --frozen
-uv run --frozen python build_protos.py
+                <details class="inline-more"><summary>First run? Set up the runner</summary><p>Install uv and the database tools listed above. The first sync builds the pinned benchmark engine, so it needs git and network access.</p><pre tabindex="0" aria-label="Runner setup commands"><code>uv sync --frozen
 source .venv/bin/activate</code></pre><p>On macOS, libpq’s tools may need adding to your PATH. <a class="text-link" href="README.md#quick-start">Full setup instructions <span aria-hidden="true">↗</span></a></p></details>
             </section>
         </fieldset>
@@ -136,7 +135,8 @@ function submissionScaffold(name, slug, hosted, machine, macro) {
     const lifecycleLines = hosted
         ? [`# 2. Implement hosted Connector contract in leaderboard/systems/${cleanSlug}/connector.py:`,
            `#    - Export CONNECTOR = YourConnector() (subclassing leaderboard.connector.Connector)`,
-           `#    - Declare credential variable names in system.json, then implement region, service, scope(), preflight(), provision(), load(), delete(), exists(), version()`]
+           `#    - Declare credential variable names in system.json, then implement region, service, environment, scope(), preflight(), provision(), load(), prepare_target(), delete(), exists(), version()`,
+           `#    - Put your dblib.db_api.DBToolSuite subclass in leaderboard/systems/${cleanSlug}/adapter.py; prepare_target() opens it once per worker`]
         : [`# 2. Add executable VM lifecycle scripts in leaderboard/systems/${cleanSlug}/:`,
            `#    - leaderboard/systems/${cleanSlug}/install  (optional: install binary/package inside the VM)`,
            `#    - leaderboard/systems/${cleanSlug}/start    (start server daemon and write leaderboard/.runs/${cleanSlug}.pid)`,
@@ -145,7 +145,8 @@ function submissionScaffold(name, slug, hosted, machine, macro) {
            `chmod +x leaderboard/systems/${cleanSlug}/start leaderboard/systems/${cleanSlug}/check leaderboard/systems/${cleanSlug}/stop`,
            ``,
            `# 3. Implement Connector contract in leaderboard/systems/${cleanSlug}/connector.py:`,
-           `#    - Export CONNECTOR = YourConnector() (subclassing leaderboard.connector.Connector)`];
+           `#    - Export CONNECTOR = YourConnector() (subclassing leaderboard.connector.Connector) with environment, scope(), provision(), load(), prepare_target(), delete(), exists(), version()`,
+           `#    - Put your dblib.db_api.DBToolSuite subclass in leaderboard/systems/${cleanSlug}/adapter.py; prepare_target() opens it once per worker`];
     const stepNum = hosted ? 3 : 4;
     return [
         `# 1. Create the system integration folder and metadata:`,
