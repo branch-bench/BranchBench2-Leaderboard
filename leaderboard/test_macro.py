@@ -31,7 +31,7 @@ from leaderboard.validate_macro import (
 CHILD = {"exit_code": 0, "ended": "exited", "error": None, "deadline_sec": 60, "log_tail": ""}
 SOURCE = {"commit": "0" * 40, "dirty": False, "changed_during_run": False, "source_sha256": "1" * 64}
 ENV = {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30}
-ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/ElaineAng/db-fork.git", "commit": "2" * 40}
+ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/branch-bench/BranchBench2.git", "commit": "2" * 40}
 PROVENANCE = {"source": SOURCE, "lock_sha256": "4" * 64, "engine": ENGINE, "python": "3.13.14", "platform": "Darwin 27.0.0 arm64",
               "environment": ENV}
 CAMPAIGN = {"id": "89abcdef", "preset": "mini", "scenarios": list(SCENARIOS), "machine": "box", "started": "2026-10-10T10:00:00+00:00"}
