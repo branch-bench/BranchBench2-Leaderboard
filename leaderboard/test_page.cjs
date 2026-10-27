@@ -519,7 +519,7 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
         const open = sheet.lastIndexOf('{', m.index), selector = sheet.slice(Math.max(sheet.lastIndexOf('}', open), sheet.lastIndexOf('{', open - 1)) + 1, open).trim();
         if (selector !== ':root') report('styles.css', sheet, m.index, m[0], `${selector} `);
     }
-    for (const src of html.matchAll(/<script src="(js\/[\w-]+\.js)"><\/script>/g).map(([, src]) => src)) {
+    for (const [, src] of html.matchAll(/<script src="(js\/[\w-]+\.js)"><\/script>/g)) {
         const code = fs.readFileSync(`${__dirname}/${src}`, 'utf8').replace(/^\s*\/\/.*$|\/\*[\s\S]*?\*\//gm, m => m.replace(/[^\n]/g, ' '));
         for (const m of code.matchAll(literal)) report(src, code, m.index, m[0], '');
     }
