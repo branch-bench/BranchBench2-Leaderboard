@@ -20,6 +20,7 @@
         <a class="nav-link" href="index.html#agent-workflows">Leaderboard</a>
         <a class="nav-link" href="#system-diagram">Pipeline</a>
         <a class="nav-link" href="#lifecycle-diagram">Lifecycle</a>
+        <a class="nav-link" href="#engine-seam">Engine seam</a>
         <a class="nav-link" href="#what-we-test">Suites</a>
         <a class="nav-link" href="#prod-vs-local">Phases</a>
         <a class="nav-link" href="README.md">DB developer guide <span aria-hidden="true">↗</span></a>
@@ -30,7 +31,7 @@
 <main class="shell" id="main-content">
     <section aria-labelledby="arch-title">
         <h1 class="page-title" id="arch-title" tabindex="-1">System Architecture</h1>
-        <p class="section-description">A five-stage pipeline from local and collapsible AWS Alpha entrypoints to validated static bundles, plus the fixed-hardware production target.</p>
+        <p class="section-description">A five-stage pipeline from local and collapsible AWS Alpha entrypoints to validated static bundles, the seam between the leaderboard and engine repositories, plus the fixed-hardware production target.</p>
 
         <div class="arch-grid">
             <section class="panel" id="system-diagram">
@@ -423,8 +424,30 @@
                 </ul>
             </section>
 
+            <section class="panel" id="engine-seam">
+                <div class="panel-head">
+                    <h2>3. Two Repositories &amp; the Engine Seam</h2>
+                    <span class="count-badge">Connector.prepare_target()</span>
+                </div>
+                <p class="panel-note">The leaderboard and the benchmark engine live in separate repositories and meet in one call: the system's connector hands the engine a prepared target, and the engine opens one adapter per worker through it.</p>
+                <dl class="rule-list">
+                    <div>
+                        <dt>Leaderboard repository</dt>
+                        <dd><code>db-branch-leaderboard</code> owns every system integration under <code>leaderboard/systems/&lt;system&gt;/</code> (<code>connector.py</code>, the <code>DBToolSuite</code> subclass in <code>adapter.py</code>, lifecycle hooks, <code>system.json</code>), the composition roots (<code>run.py</code>, <code>child.py</code>), the validators, publication and this site. <code>leaderboard.sdk</code> re-exports what an integration imports.</dd>
+                    </div>
+                    <div>
+                        <dt>Engine repository</dt>
+                        <dd><code>BranchBench2</code> (the <code>db-fork</code> distribution) owns the git-like API (<code>dblib.db_api.DBToolSuite</code>), the microbench runner, the S1–S6 scenarios and the verb grid. It holds no adapter, no database lifecycle and no system selection. <code>pyproject.toml</code> and <code>uv.lock</code> pin one Git revision, recorded as <code>engine</code> in every record.</dd>
+                    </div>
+                    <div>
+                        <dt>Composition seam</dt>
+                        <dd>The composition root calls <code>provision()</code>, <code>load()</code> and then <code>Connector.prepare_target()</code>, which returns the engine's <code>PreparedTarget</code>: the root ref, the adapter class and <code>open_suite</code>. Each runner calls <code>open_suite(SuiteRequest)</code> once per worker, and the root deletes the database after the engine returns.</dd>
+                    </div>
+                </dl>
+            </section>
+
             <section class="panel" id="what-we-test">
-                <h2>3. Benchmark Suites &amp; Cohort Separation</h2>
+                <h2>4. Benchmark Suites &amp; Cohort Separation</h2>
                 <p class="panel-note">BranchBench evaluates database branching across three complementary suites while strictly isolating hardware and campaign cohorts.</p>
                 <dl class="rule-list">
                     <div>
@@ -447,7 +470,7 @@
             </section>
 
             <section class="panel" id="local-architecture">
-                <h2>4. Phase Guide: <code>local</code> · <code>alpha</code> · <code>prod</code></h2>
+                <h2>5. Phase Guide: <code>local</code> · <code>alpha</code> · <code>prod</code></h2>
                 <p class="panel-note">All three phases run the exact same runners and validators; the phase controls only hardware target, record selection, and UI affordances.</p>
                 <dl class="rule-list" id="alpha-architecture">
                     <div>
@@ -466,7 +489,7 @@
             </section>
 
             <section class="panel" id="prod-vs-local">
-                <h2>5. Phase Comparison Matrix</h2>
+                <h2>6. Phase Comparison Matrix</h2>
                 <div class="scroll">
                     <table class="detail-table" aria-label="Comparison between Official Cloud prod, DAPLab AWS alpha, and Local Dev local phases">
                         <thead>
