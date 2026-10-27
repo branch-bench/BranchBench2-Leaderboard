@@ -302,6 +302,19 @@ class RunLifecycle(unittest.TestCase):
         self.assertEqual(verbs.validate_verbs(written[0], self.board), [])
         entries, excluded = verbs.build_verbs(self.board)
         self.assertEqual((len(entries), len(excluded)), (1, 0))
+        # Publication needs the engine revision and refuses to mix revisions, as the README says.
+        from leaderboard import site
+        board = self.board.resolve()
+        rel = written[0].relative_to(self.board).as_posix()
+        self.assertEqual(record["engine"]["commit"], runner.engine_provenance()["commit"])
+        stale = board / rel.replace(written[0].name, "bb_00000002.json")
+        stale.write_text(json.dumps({**{k: v for k, v in record.items() if k != "engine"}, "run_id": "bb_00000002"}))
+        self.assertIn("engine must hold name, version, url, commit as non-empty strings", verbs.validate_verbs(stale, board))
+        other_rel = rel.replace(written[0].name, "bb_00000003.json")
+        (board / other_rel).write_text(json.dumps({**record, "run_id": "bb_00000003", "machine": "box2", "source": {**record["source"], "commit": "f" * 40}}))
+        with self.assertRaisesRegex(site.SiteError, "verbs records mix different commit values"):
+            site.published_verbs(board, {"verbs": [rel, other_rel]})
+        stale.unlink(); (board / other_rel).unlink()
 
         # Cohort separation and chronological tie-breaking (started timestamp beats hex run_id)
         second_file = written[0].parent / "bb_00000001.json"
