@@ -230,7 +230,7 @@ The site assembler (`python -m leaderboard.site`) and local preview server (`pyt
 
 - **`local`** (`--phase local`): Local developer preview (`leaderboard/.site/local`). Includes all validated micro and macro results on disk, illustrative mock rows (`leaderboard/mock.py`), the macOS Terminal launcher (`run.html`), `architecture.html`, and `README.md`.
 - **`alpha`** (`--phase alpha`): DAPLab AWS development and staging phase (`leaderboard/.site/alpha`). Includes all validated real micro and macro runs on disk (including `mini` smoke campaigns without requiring `publish.json`), `architecture.html`, `README.md`, and all raw records, while excluding mock rows and the macOS-only `run.html` wizard.
-- **`prod`** (`--phase prod`, default): Official production release (`leaderboard/.site/prod`). Publishes only the records listed in `leaderboard/publish.json` (`full` macro campaigns and comparable micro results).
+- **`prod`** (`--phase prod`, default): Official production release (`leaderboard/.site/prod`). Publishes only the records listed in `leaderboard/publish.json` (`full` macro campaigns and comparable micro results), with `architecture.html`, `README.md` and the hardware requirements, and no mock rows or wizard.
 
 ### Collapsible DAPLab AWS Deployment (`alpha` Phase)
 
