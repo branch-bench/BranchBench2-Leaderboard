@@ -80,7 +80,7 @@ class Neon(Connector):
                 state.branch_id,
                 request.initial_ref,
                 database.name,
-                request.measure_storage,
+                False,  # never per operation on Neon: pg_database_size per branch is too slow
             )
 
         return PreparedTarget(database.root_ref, NeonToolSuite, open_suite)
