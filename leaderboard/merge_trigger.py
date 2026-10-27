@@ -8,6 +8,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from dblib.connector import connector_names
+
 
 def select_system(
     repo: Path, *, before: str | None = None, after: str | None = None,
@@ -38,7 +40,7 @@ def select_system(
     if not re.fullmatch(r"[a-z][a-z0-9_]*", system):
         raise ValueError("system must start with a lowercase letter and use only [a-z0-9_]")
     directory = repo / "leaderboard" / "systems" / system
-    if not (directory / "system.json").is_file() or not (directory / "connector.py").is_file():
+    if not (directory / "system.json").is_file() or system not in connector_names():
         raise ValueError(f"{system}: no existing runnable system")
     metadata = json.loads((directory / "system.json").read_text())
     if not isinstance(metadata, dict) or metadata.get("hosted") != "no":

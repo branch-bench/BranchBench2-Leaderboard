@@ -16,7 +16,6 @@ from unittest import mock
 
 from leaderboard import aws_worker
 from leaderboard.build import build
-from leaderboard.systems.file_copy.connector import FileCopy
 from leaderboard.mock import entries as mock_rows
 from leaderboard.connector import (
     Connector,
@@ -192,17 +191,26 @@ class Connectors(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_connector("no_such_system")
 
-    def test_adding_a_system_is_adding_its_folder(self) -> None:
+    def test_registration_requires_metadata_and_engine_support(self) -> None:
         with tempfile.TemporaryDirectory() as board:
             systems = Path(board) / "systems"
             systems.mkdir()
-            for name, files in (("new", ("system.json", "connector.py")), ("preview", ("system.json",)),
+            for name, files in (("dolt", ("system.json",)), ("preview", ("system.json", "connector.py")),
                                 ("stray", ("connector.py",))):
                 (systems / name).mkdir()
                 for file in files:
                     content = json.dumps({**load_system("dolt"), "system": name}) if file == "system.json" else ""
                     (systems / name / file).write_text(content)
-            self.assertEqual(connector_names(Path(board)), ["new"])
+            self.assertEqual(connector_names(Path(board)), ["dolt"])
+
+    def test_engine_connector_uses_the_leaderboard_recovery_directory(self) -> None:
+        from leaderboard import connector
+
+        first = load_connector("file_copy")
+        second = load_connector("file_copy")
+        self.assertIsNot(first, second)
+        self.assertEqual(first._prev_method_path(), connector.BOARD / ".runs" / "file_copy.prev_method")
+        self.assertEqual(first._prev_method_path(), second._prev_method_path())
 
     def test_system_metadata_rejects_unsafe_or_ambiguous_fields(self) -> None:
         meta = load_system("dolt")
@@ -217,55 +225,6 @@ class Connectors(unittest.TestCase):
         for value, message in cases:
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 parse_system(json.dumps(value), Path("system.json"))
-
-    def test_file_copy_provision_runs_info_before_create_database_and_restores_method(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            prev_file = Path(tmp) / "file_copy.prev_method"
-            fc = FileCopy()
-            fc.prev_method_file = prev_file
-            events: list[str] = []
-            current_method = ["copy"]
-            conn = mock.MagicMock()
-            cur = conn.cursor.return_value.__enter__.return_value
-
-            def exec_sql(sql, params=None):
-                events.append(sql if params is None else f"{sql} {params}")
-
-            cur.execute.side_effect = exec_sql
-            cur.fetchone.side_effect = lambda: (current_method[0],)
-
-            def make_info(db: str):
-                events.append(f"FileCopyInfo({db})")
-                current_method[0] = "clone"
-                info = mock.Mock()
-                info.prev_method = "copy"
-                return info
-
-            with mock.patch.object(fc, "_admin", return_value=conn), \
-                    mock.patch("leaderboard.systems.file_copy.connector.FileCopyToolSuite.FileCopyInfo", side_effect=make_info), \
-                    mock.patch("leaderboard.systems.file_copy.connector.file_copy.drop_database", side_effect=lambda db: events.append(f"drop({db})")), \
-                    mock.patch.object(fc, "exists", return_value=False):
-                fc.provision("bb_1234abcd")
-                self.assertEqual(prev_file.read_text().strip(), "copy")
-                # Simulate crash recovery where version() and capture_prev_method() run while server is still 'clone'
-                fc_other = FileCopy()
-                fc_other.prev_method_file = prev_file
-                with mock.patch.object(fc_other, "_admin", return_value=conn), \
-                        mock.patch.object(fc_other, "exists", return_value=False):
-                    fc_other.version()
-                    fc_other.capture_prev_method()
-                    self.assertEqual(prev_file.read_text().strip(), "copy")
-                    fc_other.delete("bb_1234abcd")
-                self.assertFalse(prev_file.exists())
-                # A second recovery delete on a fresh connector instance after prev_file is gone must be idempotent
-                fc_repeat = FileCopy()
-                fc_repeat.prev_method_file = prev_file
-                with mock.patch.object(fc_repeat, "_admin", return_value=conn), \
-                        mock.patch.object(fc_repeat, "exists", return_value=False):
-                    fc_repeat.delete("bb_1234abcd")
-            self.assertEqual(events[:3], ["SHOW file_copy_method;", "FileCopyInfo(bb_1234abcd)", 'CREATE DATABASE "bb_1234abcd"'])
-            self.assertIn("ALTER SYSTEM SET file_copy_method = %s; ('copy',)", events)
-            self.assertNotIn("ALTER SYSTEM RESET file_copy_method;", events)
 
     def test_matrixone_start_relocates_mo_data_dir_and_keeps_launch_toml(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -307,9 +266,9 @@ class Connectors(unittest.TestCase):
                 conn = mock.MagicMock()
                 cur = conn.cursor.return_value.__enter__.return_value
                 cur.fetchone.return_value = None
-                target = mock.patch.object(srv, "_admin", return_value=conn) if name == "dolt" else mock.patch("leaderboard.systems.dolt_mysql.connector.dolt_mysql.connect", return_value=conn)
+                target = mock.patch.object(srv, "_admin", return_value=conn) if name == "dolt" else mock.patch("dblib.connectors.dolt_mysql.dolt_mysql.connect", return_value=conn)
                 with mock.patch.object(srv, "data_dir", Path(tmp)), target, \
-                        mock.patch("leaderboard.systems.dolt_mysql.connector.dolt_mysql.drop_database"):
+                        mock.patch("dblib.connectors.dolt_mysql.dolt_mysql.drop_database"):
                     self.assertTrue(srv.exists("bb_1234abcd"))
                     srv.delete("bb_1234abcd")
                     self.assertFalse(trash.exists())

@@ -3,7 +3,7 @@
 From the repository root:
     python -m leaderboard.run <system> --machine <label>
 
-<system> names a folder under leaderboard/systems with a connector.py, so the
+<system> names registered metadata and a connector supplied by the engine, so the
 runner only loads code that lives in this repository. The result lands in
 <out>/<system>/results/<YYYYMMDD>/<machine>.json only after cleanup succeeded.
 From the server start on, a failure publishes

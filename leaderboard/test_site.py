@@ -2035,7 +2035,7 @@ class AwsAlphaLifecycle(Board):
         dst_repo = self.board / "dst_repo"
         for rel in (
             "leaderboard/x.py",
-            "leaderboard/systems/x/adapter.py",
+            "leaderboard/systems/x/system.json",
             "pyproject.toml",
             "uv.lock",
         ):

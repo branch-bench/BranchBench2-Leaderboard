@@ -47,21 +47,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Select the submitted system
-        id: selection
-        env:
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          SYSTEM: ${{ inputs.system }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            selected="$(python3 -m leaderboard.merge_trigger --system "$SYSTEM")"
-          else
-            selected="$(python3 -m leaderboard.merge_trigger --before "$BEFORE" --after "$AFTER")"
-          fi
-          echo "system=$selected" >> "$GITHUB_OUTPUT"
-
       - name: Check controller configuration and install dependencies
         run: |
           : "${DAPLAB_PROJECT:?Set the registered DAPLab project tag}"
@@ -71,6 +56,21 @@ jobs:
           : "${AWS_SECRET_ACCESS_KEY_ITEM:?Set the Bitwarden secret-key item name}"
           for tool in bw-load aws uv ssh rsync; do command -v "$tool"; done
           uv sync --frozen
+
+      - name: Select the submitted system
+        id: selection
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          SYSTEM: ${{ inputs.system }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            selected="$(uv run --frozen python -m leaderboard.merge_trigger --system "$SYSTEM")"
+          else
+            selected="$(uv run --frozen python -m leaderboard.merge_trigger --before "$BEFORE" --after "$AFTER")"
+          fi
+          echo "system=$selected" >> "$GITHUB_OUTPUT"
 
       - name: Run on a fresh worker and publish the private alpha site
         id: benchmark

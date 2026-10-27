@@ -1,27 +1,23 @@
 [project]
 name = "branchbench-leaderboard"
 version = "0.1.0"
-description = "BranchBench leaderboard: database adapters and connectors, benchmark execution, validation, publication and the site."
+description = "BranchBench leaderboard: official benchmark orchestration, validation, publication and the site."
 requires-python = ">=3.13"
 dependencies = [
     # The benchmark engine, pinned to one immutable Git revision. Published
     # results record this revision; an editable or path install is rejected.
-    "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@9135ccc56338f07babc5b0c44d507c7fb98fd132",
-    "aiomysql",  # Async exec on the MySQL-protocol adapters (dolt_mysql, matrixone, seekdb)
+    "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@448329c8be773787d79e7ff0b732f55647c8e7fc",
     "protobuf>=6.31.1,<7",  # Effective workload configs are textprotos
-    "psycopg[binary]>=3.0",  # chronos adapter
-    "psycopg-pool",  # Async exec on the Postgres-protocol adapters
-    "psycopg2-binary",  # Postgres-protocol connectors and adapters
+    "psycopg2-binary",  # Direct SQL checks in the leaderboard runner
     "pyarrow>=22,<23",  # run_macro reads the child's parquet evidence
-    "pymysql",  # MySQL-protocol adapters
-    "requests",  # neon and xata adapters
-    "sqlglot>=30.22.0",  # chronos adapter
 ]
 
 [project.optional-dependencies]
 # Chronos (leaderboard/systems/chronos): built from source, needs libpq-dev,
 # libboost-dev, libsqlite3-dev, python3-dev and a C++17 compiler.
 chronos = [
+    "db-fork[chronos]",
+    # uv requires transitive Git dependencies to be declared directly too.
     "chronos-core @ git+https://github.com/mitdbg/chronos@607418d4d06ba1a67be0e9e5a7617132f265a87c#subdirectory=packages/chronos-core",
 ]
 
@@ -33,4 +29,4 @@ dev = ["pytest"]
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["leaderboard", "tests"]
+testpaths = ["leaderboard"]

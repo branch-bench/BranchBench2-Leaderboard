@@ -832,7 +832,7 @@ assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag =
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
-for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'DB maker', 'Maintainer review', 'Trusted controller', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
+for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, and CLI', 'Leaderboard PR', 'Maintainer review', 'Trusted controller', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
     assert.ok(archHtml.includes(token), `architecture.html diagram includes ${token}`);
 }
 const prodEmpty = mount([], [{system: 'Old', machine: 'box', source: 'dolt/results/20261001/box.json', reason: 'server did not start'}], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'prod');
@@ -1104,10 +1104,13 @@ assert.equal(noCanvasOp.className, 'diagram-missing'); assert.match(noCanvasOp.t
 // Check the wizard's actual command generator without executing any shell commands.
 const wizardHtml = fs.readFileSync(`${__dirname}/run.html`, 'utf8');
 const wizardScript = wizardHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
-const systemsDir = path.join(__dirname, 'systems');
-const runnable = fs.readdirSync(systemsDir).filter(name =>
-    fs.existsSync(path.join(systemsDir, name, 'connector.py')) && fs.existsSync(path.join(systemsDir, name, 'system.json'))).sort();
-const systemMetadata = Object.fromEntries(runnable.map(name => [name, JSON.parse(fs.readFileSync(path.join(systemsDir, name, 'system.json'), 'utf8'))]));
+const catalog = spawnSync(process.env.PYTHON || path.join(__dirname, '..', '.venv', 'bin', 'python'), [
+    '-c', 'import json\nfrom leaderboard.connector import system_catalog\nprint(json.dumps(system_catalog(runnable=True)))',
+], {cwd: path.dirname(__dirname), encoding: 'utf8'});
+assert.equal(catalog.status, 0, `Install the pinned engine before page checks: ${catalog.stderr || catalog.error}`);
+const systemMetadata = JSON.parse(catalog.stdout);
+const runnable = Object.keys(systemMetadata).sort();
+assert.ok(runnable.includes('dolt') && !runnable.includes('tiger'), 'Runnable metadata uses installed engine support; Tiger has no connector');
 const wizardContext = vm.createContext({systems: systemMetadata});
 vm.runInContext(wizardScript.slice(0, wizardScript.indexOf('const form =')), wizardContext);
 const commandsFor = vm.runInContext('commandsFor', wizardContext);
@@ -1119,7 +1122,7 @@ const mixedCommands = commandsFor(['dolt', 'dolt_mysql'], 'bench-01', '');
 assert.equal(mixedCommands.split(' &&\n').length, 3, 'One run per database, then build once');
 assert.match(mixedCommands, /^python -m leaderboard.run dolt --machine 'bench-01' &&\n/);
 assert.doesNotMatch(mixedCommands, /--client-location|leaderboard\.validate/, 'Local runs need no location; build validates and excludes incompatible history');
-assert.deepEqual(Object.keys(systemMetadata).sort(), runnable, 'Wizard metadata must match runnable leaderboard connectors');
+assert.deepEqual(Object.keys(systemMetadata).sort(), runnable, 'Wizard metadata must match runnable engine integrations');
 assert.doesNotMatch(wizardHtml, /dolt_mysql:\s*\{/, 'The wizard must not duplicate the system registry');
 assert.match(wizardHtml, /uv sync --frozen\nsource \.venv\/bin\/activate/, "The first-run setup is one frozen sync; the engine builds its own protobuf modules");
 assert.match(wizardHtml, /Install uv and the database tools/);
@@ -1156,6 +1159,12 @@ vm.runInContext('delete SYSTEMS.neon', wizardContext);
 assert.match(wizardHtml, /input\.type = 'radio'; input\.name = 'database'/, 'Wizard selects 1 database per run via generated radio inputs');
 const submissionScaffold = vm.runInContext('submissionScaffold', wizardContext);
 assert.match(submissionScaffold('AcmeDB', 'acmedb', false, 'dev-box', {preset: 'mini'}), /leaderboard\/systems\/acmedb\/system\.json[\s\S]*"system": "AcmeDB"[\s\S]*"requirements":[\s\S]*"credentials": \[\][\s\S]*python -m leaderboard\.run_macro acmedb --preset mini --machine 'dev-box'/);
+const submission = submissionScaffold('AcmeDB', 'acmedb', false, 'dev-box', null);
+assert.ok(submission.indexOf('dblib/acmedb.py') < submission.indexOf('leaderboard/systems/acmedb/system.json'), 'Database authors implement the engine before leaderboard registration');
+assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*published engine Git SHA[\s\S]*uv sync --frozen/);
+assert.doesNotMatch(submission, /leaderboard\/systems\/acmedb\/(?:adapter|connector)\.py/, 'The leaderboard must not duplicate provider code');
+assert.match(submission, /engine-pin-only update needs manual workflow dispatch/);
+assert.doesNotMatch(submissionScaffold('HostedDB', 'hosteddb', true, 'dev-box', {preset: 'mini'}), /^python -m leaderboard\.run(?:_macro)? /m, 'Hosted contributions require a separately configured run');
 assert.throws(() => submissionScaffold('AcmeDB', 'bad-slug!', false, 'dev-box', null), /adapter ID/);
 assert.throws(() => submissionScaffold('AcmeDB', '__proto__', false, 'dev-box', null), /adapter ID/);
 assert.throws(() => submissionScaffold('AcmeDB', '1db', true, 'dev-box', null), /adapter ID/);

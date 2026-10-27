@@ -13,12 +13,12 @@ from unittest import mock
 
 import psycopg2
 
-from leaderboard.systems.chronos import adapter as chronos
-from leaderboard.systems.dolt import adapter as dolt_pg
-from leaderboard.systems.dolt_mysql import adapter as dolt_mysql
-from leaderboard.systems.file_copy import adapter as file_copy
-from leaderboard.systems.matrixone import adapter as matrixone
-from leaderboard.systems.seekdb import adapter as seekdb
+from dblib import chronos as chronos
+from dblib import dolt as dolt_pg
+from dblib import dolt_mysql as dolt_mysql
+from dblib import file_copy as file_copy
+from dblib import matrixone as matrixone
+from dblib import seekdb as seekdb
 from leaderboard import run as runner
 from leaderboard.connector import load_connector, system_dir
 

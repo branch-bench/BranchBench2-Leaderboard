@@ -1,1 +1,1 @@
-"""Database integrations owned by the leaderboard."""
+"""Leaderboard registration metadata and server lifecycle scripts."""

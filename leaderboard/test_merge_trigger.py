@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from leaderboard.merge_trigger import select_system
 
@@ -20,11 +21,13 @@ class MergeSelection(unittest.TestCase):
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
         self.systems = self.repo / "leaderboard" / "systems"
+        supported = mock.patch("leaderboard.merge_trigger.connector_names", return_value=["local_db", "second_db", "hosted_db"])
+        supported.start()
+        self.addCleanup(supported.stop)
         for name, hosted in (("local_db", "no"), ("second_db", "no"), ("hosted_db", "yes")):
             directory = self.systems / name
             directory.mkdir(parents=True)
             (directory / "system.json").write_text(json.dumps({"hosted": hosted}))
-            (directory / "connector.py").write_text("raise RuntimeError('do not import connectors')\n")
         self.before = self.commit()
 
     def git(self, *args: str) -> str:
@@ -67,8 +70,8 @@ class MergeSelection(unittest.TestCase):
         self.assertEqual(select_system(self.repo, system="local_db"), "local_db")
         with self.assertRaisesRegex(ValueError, "only self-hosted"):
             select_system(self.repo, system="hosted_db")
-        (self.systems / "local_db" / "connector.py").unlink()
-        with self.assertRaisesRegex(ValueError, "no existing runnable"):
+        with mock.patch("leaderboard.merge_trigger.connector_names", return_value=[]), \
+                self.assertRaisesRegex(ValueError, "no existing runnable"):
             select_system(self.repo, system="local_db")
 
     def test_rejects_unsafe_names_and_invalid_revisions(self) -> None:
