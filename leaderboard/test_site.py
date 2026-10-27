@@ -79,6 +79,7 @@ class Board(unittest.TestCase):
                 "version": "0.54.10", "suite": self.suite["suite"], "suite_sha256": sha256(BOARD / "suite.json"),
                 "seed": self.suite["seed"], "commit": "0" * 40, "dirty": False,
                 "dataset_sha256": self.suite["dataset"]["sha256"], "python": "3.13.14", "lock_sha256": "0" * 64,
+                "engine": {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/ElaineAng/db-fork.git", "commit": "2" * 40},
                 "provision_time": 0.07, "load_time": 2.3,
                 "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]], **changes}
 
@@ -1974,13 +1975,9 @@ class AwsAlphaLifecycle(Board):
         dst_repo = self.board / "dst_repo"
         for rel in (
             "leaderboard/x.py",
-            "microbench/x.py",
-            "macrobench/x.py",
-            "dblib/x.py",
-            "util/x.py",
+            "leaderboard/systems/x/adapter.py",
             "pyproject.toml",
             "uv.lock",
-            "build_protos.py",
         ):
             p = src_repo / rel
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -2015,13 +2012,8 @@ class AwsAlphaLifecycle(Board):
                 "--porcelain",
                 "--",
                 "leaderboard",
-                "microbench",
-                "macrobench",
-                "dblib",
-                "util",
                 "pyproject.toml",
                 "uv.lock",
-                "build_protos.py",
             ],
             capture_output=True,
             text=True,

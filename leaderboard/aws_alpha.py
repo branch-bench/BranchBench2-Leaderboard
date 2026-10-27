@@ -287,7 +287,7 @@ systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.ti
 apt-get update -y
 apt-get install -y --no-install-recommends \\
   ca-certificates curl git jq rsync build-essential pkg-config gnupg lsb-release \\
-  protobuf-compiler xfsprogs nvme-cli docker.io \\
+  xfsprogs nvme-cli docker.io \\
   mysql-client
 
 install -d /usr/share/postgresql-common/pgdg
@@ -1600,13 +1600,8 @@ def write_sync_filelist(runs_dir: Path, stack: str, root: Path = ROOT) -> Path:
 
 _GIT_CLEAN_PATHSPECS = (
     "leaderboard",
-    "microbench",
-    "macrobench",
-    "dblib",
-    "util",
     "pyproject.toml",
     "uv.lock",
-    "build_protos.py",
     ":!leaderboard/*/results/*",
     ":!leaderboard/*/macro/*",
     ":!leaderboard/*/verbs/*",
@@ -1988,7 +1983,6 @@ def run_alpha_benchmarks(
             activate_sync,
             "cd ~/db-fork",
             "(uv sync --frozen --extra chronos || uv sync --frozen)",
-            "uv run --frozen python build_protos.py",
             shlex.join(worker_cmd),
         ]
         remote_script = " && ".join(remote_steps)
