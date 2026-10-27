@@ -45,7 +45,7 @@ dev = [
 requires-dist = [
     { name = "aiomysql" },
     { name = "chronos-core", marker = "extra == 'chronos'", git = "https://github.com/mitdbg/chronos?subdirectory=packages%2Fchronos-core&rev=607418d4d06ba1a67be0e9e5a7617132f265a87c" },
-    { name = "db-fork", git = "https://github.com/branch-bench/BranchBench2.git?rev=fc89bd0d1cea6a152431f4666fe8d50fb77a259d" },
+    { name = "db-fork", git = "https://github.com/branch-bench/BranchBench2.git?rev=6a6f6b3ef4e05cae091ed55de10abc0155304116" },
     { name = "protobuf", specifier = ">=6.31.1,<7" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.0" },
     { name = "psycopg-pool" },
@@ -205,7 +205,7 @@ wheels = [
 [[package]]
 name = "db-fork"
 version = "0.2.0"
-source = { git = "https://github.com/branch-bench/BranchBench2.git?rev=fc89bd0d1cea6a152431f4666fe8d50fb77a259d#fc89bd0d1cea6a152431f4666fe8d50fb77a259d" }
+source = { git = "https://github.com/branch-bench/BranchBench2.git?rev=6a6f6b3ef4e05cae091ed55de10abc0155304116#6a6f6b3ef4e05cae091ed55de10abc0155304116" }
 dependencies = [
     { name = "faker" },
     { name = "protobuf" },
