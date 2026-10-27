@@ -39,7 +39,7 @@ import tempfile
 from pathlib import Path
 
 from leaderboard import build, build_macro, mock, verbs as verbs_lane
-from leaderboard.connector import system_catalog, system_dir
+from leaderboard.connector import system_catalog
 from leaderboard.validate import BOARD, MACHINE_RE, validate
 from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 
@@ -252,7 +252,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
     target = output_dir(board, phase)
     suite = read_suite(board)
     catalog = sidecars(board)
-    runnable = {name: meta for name, meta in catalog.items() if (system_dir(name, board) / "connector.py").is_file()}
+    runnable = system_catalog(board, runnable=True)
     if phase == "prod":
         manifest = read_manifest(board)
         entries, excluded, campaigns, macro_excluded = published(board, manifest)

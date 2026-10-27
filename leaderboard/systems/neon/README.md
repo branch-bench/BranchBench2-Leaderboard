@@ -1,6 +1,6 @@
 # Neon backend — `neon` (Lakebase Postgres on Neon)
 
-Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
+The adapter lives in the engine at `dblib/neon.py`. Its database lifecycle is in `dblib/connectors/neon.py`. This folder holds leaderboard metadata, server scripts, and deployment notes.
 
 Runs against Neon's API (`console.neon.tech/api/v2`) with `NEON_API_KEY_ORG`
 from the process environment. Each run creates a project of its own (`project_<db_name>`,

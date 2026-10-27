@@ -1,8 +1,8 @@
 # BranchBench2-Leaderboard
 
-The BranchBench leaderboard application: the database system integrations under `leaderboard/systems/<system>/`, the benchmark runners, the validators, the publication manifest and the static site. The benchmark engine (the `db-fork` distribution, built from the BranchBench2 repository) is pinned to one Git revision in `pyproject.toml` and `uv.lock`.
+The BranchBench leaderboard application owns benchmark campaigns, server scripts, system metadata, validation, publication, AWS workers, and the static site. Concrete database adapters and reusable connectors live in the engine, not this repository. The benchmark engine (the `db-fork` distribution, built from the BranchBench2 repository) is pinned to one Git revision in `pyproject.toml` and `uv.lock`.
 
-- [Database developer guide](leaderboard/README.md): how to add a system and verify it locally.
+- [Database developer guide](leaderboard/README.md): implement engine support first, then register a published engine revision here.
 - [Technical architecture](leaderboard/architecture.html): the pipeline, the run lifecycle and the engine seam.
 - [Hardware requirements](leaderboard/requirements/README.md): the official compute profile.
 - [Maintainer-merge setup](leaderboard/README.md#maintainer-merge-trigger): trusted controller, DAPLab billing variables, and fresh alpha workers.

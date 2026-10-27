@@ -112,7 +112,7 @@ def run_child(argv: list[str]) -> int:
     parser.add_argument("--system", required=True)
     parser.add_argument("--database", required=True)
     args, engine_argv = parser.parse_known_args(argv)
-    run_engine(args.system, args.database, lambda target, _: driver.main(engine_argv, target=target, system_name=args.system))
+    run_engine(args.system, args.database, lambda target, _: driver.run(engine_argv, target=target, system_name=args.system))
     return 0
 
 

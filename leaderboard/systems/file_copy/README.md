@@ -1,6 +1,6 @@
 # PostgreSQL file-copy backend — `file_copy`
 
-Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
+The adapter lives in the engine at `dblib/file_copy.py`. Its database lifecycle is in `dblib/connectors/file_copy.py`. This folder holds leaderboard metadata, server scripts, and deployment notes.
 
 Plain PostgreSQL (18 or later) where a branch is a database. The one native
 branching primitive is `CREATE DATABASE <child> TEMPLATE <parent> STRATEGY =
@@ -33,7 +33,7 @@ Everything beyond branch and delete is built on that clone, on
   reflink per data file, with the branch's connections parked meanwhile.
   `log()` reads the table.
 - `diff()`, `merge()`, `rebase()`, `revert()` (simulated): the same SQL
-  three-way machinery as Neon's (`leaderboard/systems/_shared/pg_merge.py`), on local databases
+  three-way machinery as Neon's (`dblib/pg_merge.py in the engine`), on local databases
   instead of computes. The merge base is the fork or last-rebase snapshot
   of whichever side descends from the other; `rebase()` first clones the
   upstream (its head keeps moving under load) and that clone becomes the

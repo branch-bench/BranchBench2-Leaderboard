@@ -504,7 +504,7 @@ def run_child_runner(argv: list[str]) -> int:
     config = tp.MacroBenchConfig()
     text_format.Parse(Path(known.config).read_text(), config)
     run_engine(known.system, config.run_id,
-               lambda target, name: engine.main(["--config", known.config, *engine_argv], target=target, system_name=name))
+               lambda target, name: engine.run(["--config", known.config, *engine_argv], target=target, system_name=name))
     return 0
 
 

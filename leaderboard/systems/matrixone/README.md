@@ -1,6 +1,6 @@
 # MatrixOne backend — `matrixone`
 
-Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
+The adapter lives in the engine at `dblib/matrixone.py`. Its database lifecycle is in `dblib/connectors/matrixone.py`. This folder holds leaderboard metadata, server scripts, and deployment notes.
 
 Runs against MatrixOne (MySQL-compatible, port 6001). Build it from source
 (`make build` in a checkout of https://github.com/matrixorigin/matrixone, Go

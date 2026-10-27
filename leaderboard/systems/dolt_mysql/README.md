@@ -1,6 +1,6 @@
 # Dolt (MySQL) backend — `dolt_mysql`
 
-Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
+The adapter lives in the engine at `dblib/dolt_mysql.py`. Its database lifecycle is in `dblib/connectors/dolt_mysql.py`. This folder holds leaderboard metadata, server scripts, and deployment notes.
 
 Runs against Dolt's MySQL-compatible server (port 3306). Start it with:
 

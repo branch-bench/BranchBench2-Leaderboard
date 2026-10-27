@@ -1,6 +1,6 @@
 # Chronos backend — `chronos`
 
-Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
+The adapter lives in the engine at `dblib/chronos.py`. Its database lifecycle is in `dblib/connectors/chronos.py`. This folder holds leaderboard metadata, server scripts, and deployment notes.
 
 [Chronos](https://github.com/mitdbg/chronos) (arXiv:2609.14889) is a
 bolt-on branching library, not a server: every registered table lives once
@@ -13,7 +13,7 @@ version at the writer's interval. The library speaks its own Python API
 (`ChronosBranchContext`: `create_branch`, `checkout` sessions with
 `query`/`execute`, `create_checkpoint`, `diff`, `merge_apply`,
 `delete_branch`) and runs the application's SQL itself over a parsed
-subset. `adapter.py` is a shim between that API and the suite.
+subset. `dblib/chronos.py` in the engine is an adapter between that API and the suite.
 
 Setup: the backend uses the same PostgreSQL server as `file_copy`
 (`PGSQL_*`), one database per run, and needs the optional dependency

@@ -6,32 +6,32 @@ This document explains how to integrate a database system into the BranchBench l
 
 ## Two Repositories
 
-- **This repository (`BranchBench2-Leaderboard`)** owns the leaderboard application: the runners, validators, publication, the site, the AWS alpha deployment, and every database system integration under `leaderboard/systems/<system>/` (its `connector.py`, its `DBToolSuite` adapter in `adapter.py`, lifecycle scripts, `system.json` and setup notes in `README.md`). Shared adapter helpers live in `leaderboard/systems/_shared/`.
-- **The benchmark engine (`BranchBench2`, installed as the `db-fork` Python distribution)** holds the git-like database API (`dblib.db_api.DBToolSuite`), the microbenchmark runners and the S1-S6 agent-workflow scenarios, and knows no concrete database system. `pyproject.toml` pins it to one immutable Git revision and `uv.lock` records that pin. Every published record carries the engine's revision as `engine`, and the runners refuse an engine installed as an editable or path dependency.
+- **The engine (`BranchBench2`, installed as `db-fork`)** owns the abstract API, concrete adapters in `dblib/<system>.py`, connectors in `dblib/connectors/<system>.py`, and reusable connector loading in `dblib/connector.py`. It also owns workloads, measurement, result collection, and standalone benchmark commands. It does not depend on this repository.
+- **This repository (`BranchBench2-Leaderboard`)** owns campaigns, server scripts, system metadata, recovery journals, validation, publication, the website, and AWS orchestration. It imports the engine integrations without copying them.
 
-Database makers work only in this repository. A submission imports the engine's base classes and edits nothing in the engine.
+`pyproject.toml` and `uv.lock` pin one published engine Git revision. Every result records that revision. Benchmark runs reject an editable or local-path engine installation.
 
----
+## Submit engine support first
 
-## How to Submit a Database System (`leaderboard/systems/<system>/`)
+Add the adapter, connector, registration, and tests in an engine PR. Follow the [engine contribution guide](https://github.com/branch-bench/BranchBench2/blob/main/CONTRIBUTING.md). Verify the standalone CLI without a leaderboard checkout. The runtime still accepts `PreparedTarget`, so the same execution code serves the CLI and this application.
 
-Contributors submit one integration folder at `leaderboard/systems/<system>/` (where `<system>` matches `^[a-z][a-z0-9_]*$`). You never submit pre-recorded benchmark timing JSON from a personal workstation. Official production rankings come from a dedicated ephemeral cloud VM (`1 Self-Hosted DB = 1 Cloud VM`). Generated evidence remains at `leaderboard/<system>/results/`, `leaderboard/<system>/macro/`, and `leaderboard/<system>/verbs/`.
+After maintainers publish the engine commit, open a leaderboard PR that updates the engine pin and lockfile. Add metadata and server scripts for the same system key. A system is runnable only when its metadata is valid and the installed engine has a registered connector. Tiger remains metadata-only.
 
-An integration directory contains:
+## Register a Database System (`leaderboard/systems/<system>/`)
+
+Use a key matching `^[a-z][a-z0-9_]*$`. Submit code and metadata, not workstation timing JSON. Generated evidence stays at `leaderboard/<system>/results/`, `leaderboard/<system>/macro/`, and `leaderboard/<system>/verbs/`.
 
 ```text
 leaderboard/systems/<system>/
-├── system.json      # System metadata, dialect, hosting mode, capability tags
-├── connector.py     # Exports CONNECTOR (subclass of leaderboard.connector.Connector)
-├── adapter.py       # The system's dblib.db_api.DBToolSuite subclass (the git-like verbs)
-├── README.md        # Setup notes: server, environment variables, known behaviour
-├── install          # Executable: installs binaries/containers (required when hosted="no")
-├── start            # Executable: starts local server on 127.0.0.1 (required when hosted="no")
-├── check            # Executable: exits 0 when ready for SQL (required when hosted="no")
-└── stop             # Executable: stops server cleanly (required when hosted="no")
+├── system.json      # Display identity, hosting mode, tags and credential names
+├── README.md        # Server setup and environment variables
+├── install          # Optional server installation or verification
+├── start            # Required for a self-hosted server
+├── check            # Required readiness check for a self-hosted server
+└── stop             # Required server stop for a self-hosted server
 ```
 
-You can also generate a starter scaffold interactively at `http://127.0.0.1:8000/run.html` (under **Submit a new database to the leaderboard**).
+Do not add `adapter.py` or `connector.py` here. Those implementations belong in the engine. The local run page generates the two-repository contribution steps.
 
 ### Step 1: Create `leaderboard/systems/<system>/system.json`
 
@@ -68,81 +68,21 @@ Self-hosted systems (`"hosted": "no"`) must provide executable lifecycle scripts
 
 See `leaderboard/systems/dolt/` (`Doltgres`), `leaderboard/systems/dolt_mysql/` (`Dolt`), `leaderboard/systems/matrixone/`, `leaderboard/systems/seekdb/`, or `leaderboard/systems/file_copy/` for working reference scripts.
 
-### Step 3: Implement `leaderboard/systems/<system>/adapter.py`
+### Step 3: Pin and verify the published engine
 
-The adapter is the system's subclass of `DBToolSuite` (from the engine's `dblib.db_api`), the engine's one extension point. It overrides the protected hooks the system supports (`_branch_impl`, `_commit_impl`, `_merge_impl`, ..., `_storage_bytes`, `_connect_impl`, and `_flush_impl` when the engine needs its own checkpoint before storage is measured) and declares in `IMPLEMENTATION` which verbs are simulated rather than native. The public verbs, timing, storage measurement and result recording come from the base class. By convention the adapter has an `init_for_bench(result_collector, db_name, initial_ref, measure_storage)` classmethod that opens one instance for one worker; `leaderboard/systems/_shared/` holds the MySQL-protocol and Postgres three-way-merge helpers the existing adapters share, and each `leaderboard/systems/<system>/README.md` documents that system's behaviour.
+Update the immutable engine Git revision in `pyproject.toml` and regenerate `uv.lock`. The commit must be downloadable from the engine repository. Run `uv sync --frozen` before checking discovery or starting a benchmark.
 
-### Step 4: Implement `leaderboard/systems/<system>/connector.py`
+The engine connector supplies `scope()`, `provision()`, `load()`, `prepare_target()`, `delete()`, `exists()`, and `version()`. Hosted providers also implement `preflight()`. Its `PreparedTarget` factory opens an independent adapter instance for each worker.
 
-Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `Connector`. An integration imports the connector contract from `leaderboard.connector` (`Connector`, `DatabaseHandle`), the engine's target types from `dblib.target` (`PreparedTarget`, `SuiteRequest`), the adapter base from `dblib.db_api` (`DBToolSuite`, `Ref`, `UnsupportedOperation`) and the Postgres dump loader from `util.import_db` (`load_sql_file`), exactly as the connectors in this repository do. The connector owns the database lifecycle and builds the engine's `PreparedTarget` from the adapter:
+The leaderboard invokes those operations and owns the run lifetime. For macrobench and verb scaling, the parent writes a recovery journal before it launches a child process. The parent attempts cleanup after the child exits, including after a crash. Cleanup failures retain the journal and prevent a verified publication.
 
-```python
-from __future__ import annotations
+File-copy PostgreSQL uses the same recovery-file location in the parent and child. Its engine connector restores the server's previous `file_copy_method`. The leaderboard supplies the recovery directory.
 
-from contextlib import closing
-from pathlib import Path
+### Step 4: Submit the leaderboard registration
 
-import psycopg2
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+Verify the selected system and local site with the commands below. Submit the pin, metadata, scripts, and setup notes in one leaderboard PR.
 
-from dblib.target import PreparedTarget, SuiteRequest
-from leaderboard.connector import Connector, DatabaseHandle
-from leaderboard.systems.acmedb.adapter import AcmeToolSuite
-from util.import_db import load_sql_file
-
-
-class AcmeConnector(Connector):
-    needs_psql = True
-    version_sql = "SELECT version()"
-    environment = ("ACMEDB_",)  # prefixes of the variables the scripts and adapter read
-    data_dir = Path("~/acmedb/data").expanduser()
-
-    def scope(self) -> dict:
-        return {"host": "127.0.0.1", "port": 5432, "user": "postgres", "data_dir": str(self.data_dir.resolve())}
-
-    def _admin(self) -> psycopg2.extensions.connection:
-        conn = psycopg2.connect("postgresql://postgres@127.0.0.1:5432/postgres")
-        conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
-        return conn
-
-    def provision(self, db: str) -> DatabaseHandle:
-        with closing(self._admin()) as conn, conn.cursor() as cur:
-            cur.execute(f'CREATE DATABASE "{db}"')
-        return DatabaseHandle(db, "main")  # the database and the ref a run starts on
-
-    def load(self, database: DatabaseHandle, dump: Path) -> None:
-        load_sql_file(f"postgresql://postgres@127.0.0.1:5432/{database.name}", dump)
-
-    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
-        def open_suite(request: SuiteRequest) -> AcmeToolSuite:
-            return AcmeToolSuite.init_for_bench(request.result_collector, database.name,
-                                                request.initial_ref, request.measure_storage)
-
-        return PreparedTarget(database.root_ref, AcmeToolSuite, open_suite)
-
-    def delete(self, db: str) -> None:
-        with closing(self._admin()) as conn, conn.cursor() as cur:
-            cur.execute(f'DROP DATABASE IF EXISTS "{db}"')
-        if self.exists(db):
-            raise RuntimeError(f"AcmeDB database '{db}' still exists after deletion")
-
-    def exists(self, db: str) -> bool:
-        with closing(self._admin()) as conn, conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM pg_catalog.pg_database WHERE datname = %s", (db,))
-            return cur.fetchone() is not None
-
-    def version(self) -> str:
-        with closing(self._admin()) as conn, conn.cursor() as cur:
-            cur.execute(self.version_sql)
-            return str(cur.fetchone()[0])
-
-
-CONNECTOR = AcmeConnector()
-```
-
-#### How the runners use a connector
-
-`python -m leaderboard.run` (microbench) and the child processes of `python -m leaderboard.run_macro` (agent workflows) and `python -m leaderboard.verbs` (verb scaling) are the composition roots: they load `CONNECTOR`, call `provision()` (and `load()` for the microbench dataset), hand `prepare_target()` to the engine, and delete the database afterwards. For each scenario (`S1`–`S6`), `run_macro` records a recovery journal before spawning the child (`leaderboard.child`) with a unique `bb_<id>` database and an explicit environment allowlist, and after the child exits it deletes by the journal and verifies absence through `CONNECTOR.delete(db)` and `CONNECTOR.exists(db)`, so a child that died still leaves nothing behind. If the adapter reports a branching verb as unsupported (`UnsupportedOperation`), the scenario stops cleanly with `status = "unsupported: <VERB>: <reason>"` and `validate_macro` classifies the attempt as `incomplete`.
+A maintainer merge that changes exactly one self-hosted system can trigger alpha benchmarking after controller setup. An engine merge alone does not trigger this workflow. For a pin-only update, maintainers manually dispatch the workflow with the system key. Hosted systems require a separate configured run.
 
 ---
 
@@ -182,7 +122,7 @@ uv run python -m leaderboard.serve --phase local --port 8000
 ```
 
 - Open `http://127.0.0.1:8000/` to inspect the leaderboard.
-- Open `http://127.0.0.1:8000/run.html` to use the interactive benchmark wizard or generate a new adapter scaffold.
+- Open `http://127.0.0.1:8000/run.html` to use the interactive benchmark wizard or generate the engine-first contribution steps.
 - Open `http://127.0.0.1:8000/architecture.html` for the technical architecture of local vs. cloud runs.
 
 ### 4. Run the Verification Suite
@@ -194,7 +134,7 @@ uv run python -m pytest
 node leaderboard/test_page.cjs
 ```
 
-The live tests under `tests/` skip when no server answers. The Neon test creates a billable project, so it runs only with `DBFORK_LIVE_TESTS=1` and `NEON_API_KEY_ORG` in the environment.
+The leaderboard unit tests use fake databases and mocked cloud calls. They do not prove live server compatibility. Provider-specific tests live with the engine. Read their prerequisites before running any live test.
 
 ---
 
@@ -204,7 +144,7 @@ Managed cloud database folders (`"hosted": "yes"`, such as `leaderboard/systems/
 
 - Hosted connectors do **not** use local `install`, `start`, `check`, or `stop` scripts.
 - `leaderboard/systems/neon/system.json` declares `NEON_API_KEY_ORG`. `leaderboard/systems/xata/system.json` declares `XATA_API_KEY` and `XATA_ORGANIZATION_ID`. Their connectors read those variables at runtime, run `preflight()` before creating a project, require `--client-location <location>` for microbench, and record `region` and measured SQL `rtt_ms`.
-- If a hosted system folder has no `connector.py` yet (such as `leaderboard/systems/tiger/`) or has no result file on disk, illustrative reference rows are supplied in `--phase local` by `leaderboard/mock.py` (never included in `--phase prod`).
+- If a hosted system has no engine connector yet (such as Tiger) or has no result file on disk, illustrative reference rows are supplied in `--phase local` by `leaderboard/mock.py` (never included in `--phase prod`).
 
 ### Environment variables
 
@@ -265,9 +205,9 @@ If artifact download fails, the command retains the worker and state instead of 
 
 The [alpha workflow](../.github/workflows/alpha-benchmark.yml) runs after a maintainer merges a system change into `main`. It uses a `push` trigger, so a direct push to `main` also starts it. Opening or updating a pull request does not start it.
 
-Each submission must change exactly one self-hosted system under `leaderboard/systems/<system>/`. Shared-only changes do not trigger a benchmark. Hosted systems need a separate, explicitly configured run.
+Each automatic submission must change exactly one self-hosted system under `leaderboard/systems/<system>/`. Its connector must exist in the pinned engine revision. Shared-only changes and engine-pin-only changes do not select a benchmark. Use manual workflow dispatch for a pin-only update. Hosted systems need a separate, explicitly configured run.
 
-The workflow checks out the latest `main`, selects the submitted system from the triggering push, and runs the `mini` alpha campaign. GitHub queues runs in one concurrency group without cancelling an active run. Each run creates one fresh EC2 worker.
+The workflow checks out the latest `main`, installs its frozen engine dependency, selects the submitted system from the triggering push, and runs the `mini` alpha campaign. GitHub queues runs in one concurrency group without cancelling an active run. Each run creates one fresh EC2 worker.
 
 The run restores previous validated records, publishes the private S3 site, and removes compute. The final cleanup also runs after failure or cancellation. The EC2 shutdown timer remains the fallback when the controller is unavailable.
 

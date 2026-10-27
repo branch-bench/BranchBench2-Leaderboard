@@ -21,7 +21,6 @@ from leaderboard.validate_macro import SCENARIOS
 def add_system(board: Path, name: str) -> None:
     sysdir = system_dir(name, board)
     sysdir.mkdir(parents=True)
-    (sysdir / "connector.py").touch()
     hosted = name == "neon"
     (sysdir / "system.json").write_text(json.dumps({
         "system": name,
@@ -151,7 +150,6 @@ class Launcher(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(serve, "BOARD", Path(directory)):
             system = system_dir("dolt", Path(directory))
             system.mkdir(parents=True)
-            (system / "connector.py").touch()
             with self.assertRaisesRegex(ValueError, "supported"):
                 serve.script_for({"systems": ["dolt"], "machine": "bench-01"})
 

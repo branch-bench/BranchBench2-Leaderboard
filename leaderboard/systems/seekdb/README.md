@@ -1,6 +1,6 @@
 # SeekDB backend — `seekdb`
 
-Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
+The adapter lives in the engine at `dblib/seekdb.py`. Its database lifecycle is in `dblib/connectors/seekdb.py`. This folder holds leaderboard metadata, server scripts, and deployment notes.
 
 Runs against SeekDB (OceanBase's MySQL-compatible server, port 2881). Install
 and start it with `brew tap oceanbase/seekdb && brew install seekdb &&

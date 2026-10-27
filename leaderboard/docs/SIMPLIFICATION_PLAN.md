@@ -1,6 +1,8 @@
 # Leaderboard Simplification Plan
 
-Status: Implemented on 2026-10-21
+Status: Implemented on 2026-10-21. Integration ownership superseded on 2026-10-27.
+
+The approved standalone-engine requirement supersedes the adapter and connector placement in this historical plan. Concrete implementations now belong in `BranchBench2/dblib/` and `dblib/connectors/`. The leaderboard retains metadata, server scripts, orchestration, and artifacts. See [the current developer guide](../README.md).
 
 This plan reorganizes database integration source code without changing benchmark execution or artifact paths. Fable reviewed the inventory and recommended this bounded change before production automation.
 
