@@ -1,4 +1,4 @@
-# BranchBench leaderboard
+# BranchBench2-Leaderboard
 
 The BranchBench leaderboard application: the database system integrations under `leaderboard/systems/<system>/`, the benchmark runners, the validators, the publication manifest and the static site. The benchmark engine (the `db-fork` distribution, built from the BranchBench2 repository) is pinned to one Git revision in `pyproject.toml` and `uv.lock`.
 

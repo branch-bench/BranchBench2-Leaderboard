@@ -1,4 +1,4 @@
-# BranchBench Leaderboard Context
+# BranchBench2-Leaderboard Context
 
 BranchBench compares database systems that support branch-oriented workloads. This vocabulary applies to benchmark execution, evidence, comparison, and publication.
 

@@ -6,8 +6,8 @@ This document explains how to integrate a database system into the BranchBench l
 
 ## Two Repositories
 
-- **This repository (`db-branch-leaderboard`)** owns the leaderboard application: the runners, validators, publication, the site, the AWS alpha deployment, and every database system integration under `leaderboard/systems/<system>/` (its `connector.py`, its `DBToolSuite` adapter in `adapter.py`, lifecycle scripts, `system.json` and setup notes in `README.md`). Shared adapter helpers live in `leaderboard/systems/_shared/`.
-- **The benchmark engine (`db-fork`)** holds the git-like database API (`dblib.db_api.DBToolSuite`), the microbenchmark runners and the S1-S6 agent-workflow scenarios, and knows no concrete database system. `pyproject.toml` pins it to one immutable Git revision and `uv.lock` records that pin. Every published record carries the engine's revision as `engine`, and the runners refuse an engine installed as an editable or path dependency.
+- **This repository (`BranchBench2-Leaderboard`)** owns the leaderboard application: the runners, validators, publication, the site, the AWS alpha deployment, and every database system integration under `leaderboard/systems/<system>/` (its `connector.py`, its `DBToolSuite` adapter in `adapter.py`, lifecycle scripts, `system.json` and setup notes in `README.md`). Shared adapter helpers live in `leaderboard/systems/_shared/`.
+- **The benchmark engine (`BranchBench2`, installed as the `db-fork` Python distribution)** holds the git-like database API (`dblib.db_api.DBToolSuite`), the microbenchmark runners and the S1-S6 agent-workflow scenarios, and knows no concrete database system. `pyproject.toml` pins it to one immutable Git revision and `uv.lock` records that pin. Every published record carries the engine's revision as `engine`, and the runners refuse an engine installed as an editable or path dependency.
 
 Database makers work only in this repository. A submission imports the engine's base classes and edits nothing in the engine.
 
@@ -148,7 +148,7 @@ CONNECTOR = AcmeConnector()
 
 ## Quick start
 
-Run all commands from the repository root (`/path/to/db-branch-leaderboard`):
+Run all commands from the repository root (`/path/to/BranchBench2-Leaderboard`):
 
 ### 1. Install Dependencies
 
