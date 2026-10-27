@@ -549,13 +549,14 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
     assert.match(readme, /All workers in one ranked cohort use this fixed profile\./, 'README.md must document the fixed production cohort');
     assert.match(readme, /`project` tag and the operator's `billing-tag1`/, 'README.md must document required DAPLab billing tags');
     assert.match(readme, /does not call a password manager or store AWS credentials/, 'README.md must keep operator credentials outside the project');
-    assert.match(readme, /The alpha phase is locked to `us-east-1`/, 'README.md must lock the DAPLab alpha region');
+    assert.match(readme, /The alpha phase is fixed to `us-east-1`/, 'README.md must fix the DAPLab alpha region');
     assert.match(arch, /--daplab-account-id &lt;account&gt;/, 'architecture.html must require the expected DAPLab account ID');
     assert.match(arch, /\{project\}-\{owner\}-\{purpose\}/, 'architecture.html must document DAPLab resource naming');
     assert.match(arch, /On-Demand t3a\.xlarge/, 'architecture.html must label the default alpha worker as On-Demand');
-    assert.match(arch, /low-cost smoke profile is fixed to <code>t3a\.xlarge<\/code>\. Not eligible for official production ranking\./, 'architecture.html must lock the alpha smoke profile and separate it from ranked production');
-    assert.match(requirements, /one On-Demand `m7a\.2xlarge` worker for each database system\./, 'requirements must lock the production instance type');
-    assert.match(requirements, /dedicated 200 GiB `gp3` data volume/, 'requirements must lock the production data volume');
+    assert.match(arch, /low-cost smoke profile is fixed to <code>t3a\.xlarge<\/code>\. Not eligible for official production ranking\./, 'architecture.html must fix the alpha smoke profile and separate it from ranked production');
+    assert.match(requirements, /one On-Demand `m7a\.2xlarge` worker for each database system\./, 'requirements must fix the production instance type');
+    assert.match(requirements, /dedicated 200 GiB `gp3` data volume/, 'requirements must fix the production data volume');
+    assert.match(arch, /Maintainers merge at most one benchmark submission at a time\. There is no local, workflow, S3, or lease lock\./, 'architecture.html must state the no-lock merge assumption');
     const svgBodies = [...arch.matchAll(/<svg\s+class="arch-svg"[\s\S]*?<\/svg>/g)].map(([s]) => s);
     assert.equal(svgBodies.length, 4, 'architecture.html must render pipeline, lifecycle, repository, and submission SVG diagrams');
     const decodeEntities = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
@@ -1163,6 +1164,7 @@ const submission = submissionScaffold('AcmeDB', 'acmedb', false, 'dev-box', null
 assert.ok(submission.indexOf('dblib/acmedb.py') < submission.indexOf('leaderboard/systems/acmedb/system.json'), 'Database authors implement the engine before leaderboard registration');
 assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*published engine Git SHA[\s\S]*uv sync --frozen/);
 assert.doesNotMatch(submission, /leaderboard\/systems\/acmedb\/(?:adapter|connector)\.py/, 'The leaderboard must not duplicate provider code');
+assert.match(submission, /Maintainers merge at most one benchmark submission at a time\.[\s\S]*There is no local, workflow, S3, or lease lock\./, 'The contribution scaffold states the no-lock merge assumption');
 assert.match(submission, /engine-pin-only update needs manual workflow dispatch/);
 assert.doesNotMatch(submissionScaffold('HostedDB', 'hosteddb', true, 'dev-box', {preset: 'mini'}), /^python -m leaderboard\.run(?:_macro)? /m, 'Hosted contributions require a separately configured run');
 assert.throws(() => submissionScaffold('AcmeDB', 'bad-slug!', false, 'dev-box', null), /adapter ID/);

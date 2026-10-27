@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from google.protobuf import text_format
+
 from leaderboard import build_macro, run_macro
 from leaderboard import run as micro
 from leaderboard.connector import load_system, system_dir, system_identity
@@ -27,6 +29,7 @@ from leaderboard.validate_macro import (
     validate_campaign,
     workload_digest,
 )
+from macrobench import task_pb2 as tp
 
 CHILD = {"exit_code": 0, "ended": "exited", "error": None, "deadline_sec": 60, "log_tail": ""}
 SOURCE = {"commit": "0" * 40, "dirty": False, "changed_during_run": False, "source_sha256": "1" * 64}
@@ -608,7 +611,11 @@ class Runner(unittest.TestCase):
         self.assertFalse({"run_id", "backend", "database_setup"} & set(first))
         with tempfile.TemporaryDirectory() as folder:
             legacy = Path(folder) / "legacy.textproto"
-            legacy.write_text('backend: DOLT database_setup { db_name: "x" cleanup: true } ' + base.read_text())
+            legacy_config = tp.MacroBenchConfig()
+            text_format.Parse(base.read_text(), legacy_config)
+            legacy_config.backend = tp.Backend.NEON
+            legacy_config.database_setup.db_name = "x"
+            legacy.write_text(text_format.MessageToString(legacy_config))
             cfg, legacy_identity = run_macro.effective_config(legacy, "bb_00000003")
         self.assertEqual(workload_digest(legacy_identity), workload_digest(first), "deprecated fields never reach the identity")
         self.assertFalse(cfg.HasField("database_setup"))

@@ -1,7 +1,8 @@
 name: Alpha benchmark after maintainer merge
 
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches: [main]
     paths:
       - 'leaderboard/systems/**'
@@ -10,20 +11,16 @@ on:
   workflow_dispatch:
     inputs:
       system:
-        description: Self-hosted database system to benchmark
+        description: Self-hosted system; dispatch only when no alpha run is active
         required: true
         type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: branchbench-alpha-benchmark
-  queue: max
-
 jobs:
   benchmark:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: [self-hosted, branchbench-controller]
     timeout-minutes: 350
     defaults:
@@ -42,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A queued run must not publish an older system catalog over newer results.
+          # A delayed run must not publish an older system catalog over newer results.
           ref: main
           fetch-depth: 0
           persist-credentials: false
@@ -60,7 +57,7 @@ jobs:
       - name: Select the submitted system
         id: selection
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha }}
           AFTER: ${{ github.sha }}
           SYSTEM: ${{ inputs.system }}
           EVENT_NAME: ${{ github.event_name }}

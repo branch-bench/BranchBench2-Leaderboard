@@ -8,9 +8,9 @@ Validation comes first: the runner refuses to start, and writes nothing, unless 
 sources are committed and the machine, system, tools and port are fit to run. A
 campaign always runs all six workflows.
 
-The parent owns the per-system lock, the server it starts (never one that already
-answers on the port or whose pid file names a live process), a durable recovery
-journal written before the child can create anything, the child's deadline, its
+The parent owns the server it starts (never one that already answers on the port
+or whose pid file names a live process), a durable recovery journal written
+before the child can create anything, the child's deadline, its
 termination, the deletion of the run database and the proof that it is gone, and
 atomic publication. The child (leaderboard.child, running the engine's
 macrobench.runner) provisions a unique bb_<id> database, owns its content
@@ -795,10 +795,9 @@ def main() -> int:
                         help="run with DBFORK_NATIVE_ONLY=1 to benchmark native verb support without emulation fallbacks")
     args = parser.parse_args()
     try:
-        with micro.exclusive(args.system):
-            return run(args.system, args.preset, list(SCENARIOS), args.machine, args.out,
-                       args.deadline_min or DEADLINES[args.preset],
-                       allow_hosted=args.allow_hosted, native_only=args.native_only)
+        return run(args.system, args.preset, list(SCENARIOS), args.machine, args.out,
+                   args.deadline_min or DEADLINES[args.preset],
+                   allow_hosted=args.allow_hosted, native_only=args.native_only)
     except RunError as e:
         print(f"run failed: {e}", file=sys.stderr)
         return 1

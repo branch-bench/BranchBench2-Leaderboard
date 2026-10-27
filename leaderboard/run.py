@@ -3,8 +3,8 @@
 From the repository root:
     python -m leaderboard.run <system> --machine <label>
 
-<system> names registered metadata and a connector supplied by the engine, so the
-runner only loads code that lives in this repository. The result lands in
+<system> names registered metadata and a connector supplied by the pinned engine
+revision. The result lands in
 <out>/<system>/results/<YYYYMMDD>/<machine>.json only after cleanup succeeded.
 From the server start on, a failure publishes
 {"error": ...} in its place, so a stale success never stays current. A preflight
@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import fcntl
 import hashlib
 import importlib.metadata
 import json
@@ -172,18 +171,6 @@ def catch_sigterm():
         yield
     finally:
         signal.signal(signal.SIGTERM, previous)
-
-
-@contextmanager
-def exclusive(system: str):
-    """Prevent concurrent runs of one system from sharing a journal or server."""
-    RUNS.mkdir(parents=True, exist_ok=True)
-    with (RUNS / f"{system}.lock").open("a+", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RunError(f"another run of {system} is in progress") from None
-        yield
 
 
 def journal(system: str) -> Path:
@@ -584,9 +571,8 @@ def main() -> int:
                         help="bound startup through measurement; cleanup has a separate deadline")
     args = parser.parse_args()
     try:
-        with exclusive(args.system):
-            path = run(args.system, args.machine, args.out, args.max_batch, args.allow_dirty, args.deadline_min,
-                       args.client_location)
+        path = run(args.system, args.machine, args.out, args.max_batch, args.allow_dirty, args.deadline_min,
+                   args.client_location)
     except RunError as e:
         print(f"run failed: {e}", file=sys.stderr)
         return 1

@@ -91,5 +91,14 @@ class MergeSelection(unittest.TestCase):
                 select_system(self.repo, system="local_db")
 
 
+class WorkflowTrigger(unittest.TestCase):
+    def test_automatic_run_requires_a_merged_pull_request(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
+        self.assertIn("pull_request:\n    types: [closed]", workflow)
+        self.assertNotIn("\n  push:", workflow)
+        self.assertIn("github.event.pull_request.merged == true", workflow)
+        self.assertIn("BEFORE: ${{ github.event.pull_request.base.sha }}", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

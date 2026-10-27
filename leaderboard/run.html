@@ -168,6 +168,8 @@ function submissionScaffold(name, slug, hosted, machine, macro) {
         `python -m leaderboard.site --phase local`,
         `# Open the leaderboard PR with the engine pin, metadata, and server scripts.`,
         `# One self-hosted system change can trigger alpha after maintainer merge.`,
+        `# Maintainers merge at most one benchmark submission at a time.`,
+        `# There is no local, workflow, S3, or lease lock.`,
         `# An engine-pin-only update needs manual workflow dispatch for the system.`,
     ].join('\n');
 }
