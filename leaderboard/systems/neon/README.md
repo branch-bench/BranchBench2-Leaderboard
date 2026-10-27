@@ -3,7 +3,7 @@
 Adapter notes moved from the benchmark engine repository. The adapter lives in `adapter.py` next to this file; `connector.py` wires it into the leaderboard.
 
 Runs against Neon's API (`console.neon.tech/api/v2`) with `NEON_API_KEY_ORG`
-from `.env`. Each run creates a project of its own (`project_<db_name>`,
+from the process environment. Each run creates a project of its own (`project_<db_name>`,
 region `NEON_REGION`, default `aws-us-east-1`, Postgres `NEON_PG_VERSION`
 17, a 2-day history window `NEON_HISTORY_RETENTION_SEC`) and deletes it
 afterwards; stale benchmark projects left by interrupted runs are deleted

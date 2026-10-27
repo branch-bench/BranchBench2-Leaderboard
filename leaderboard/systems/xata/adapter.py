@@ -10,7 +10,6 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Tuple
-from dotenv import load_dotenv
 import psycopg2
 import requests
 
@@ -18,7 +17,6 @@ from psycopg2.extensions import connection as _pgconn
 from dblib.db_api import DBToolSuite, Ref
 import dblib.result_collector as rc
 
-load_dotenv()
 API_KEY = os.environ.get("XATA_API_KEY", "")
 
 # Everything runs in one pre-created organization.

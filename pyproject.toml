@@ -16,7 +16,6 @@ dependencies = [
     "psycopg2-binary",  # Postgres-protocol connectors and adapters
     "pyarrow>=22,<23",  # run_macro reads the child's parquet evidence
     "pymysql",  # MySQL-protocol adapters
-    "python-dotenv",  # Adapters read a local .env
     "requests",  # neon, xata and terminusdb adapters
     "sqlglot>=30.22.0",  # bauplan and terminusdb adapters
 ]

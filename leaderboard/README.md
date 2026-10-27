@@ -204,7 +204,7 @@ Managed cloud database folders (`"hosted": "yes"`, such as `leaderboard/systems/
 
 ### Environment variables
 
-A connector declares the prefixes of the variables its scripts and adapter read (`Connector.environment`, such as `("DOLT_",)`). A child process or lifecycle script receives only `HOME`, `LANG`, `LOGNAME`, `PATH`, `SHELL`, `TMPDIR`, `TZ` and `USER`, the libpq `PG*` and leaderboard `DBFORK_*` settings, the credentials its `system.json` declares, and the variables under its declared prefixes. Nothing else of the parent's environment is forwarded (`leaderboard.connector.child_environment`). Adapters also read a `.env` file in the repository root through python-dotenv. Each `leaderboard/systems/<system>/README.md` lists that system's variables.
+A connector declares the prefixes of the variables its scripts and adapter read (`Connector.environment`, such as `("DOLT_",)`). A child process or lifecycle script receives only `HOME`, `LANG`, `LOGNAME`, `PATH`, `SHELL`, `TMPDIR`, `TZ` and `USER`, the libpq `PG*` and leaderboard `DBFORK_*` settings, the credentials its `system.json` declares, and the variables under its declared prefixes. Nothing else of the parent's environment is forwarded (`leaderboard.connector.child_environment`). Credentials and settings are plain process environment variables; nothing reads a `.env` file. Each `leaderboard/systems/<system>/README.md` lists that system's variables.
 
 ### What each adapter supports
 
