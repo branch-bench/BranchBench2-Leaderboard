@@ -316,11 +316,12 @@ The **Macrobench (`Agent workflows`)** lane (`leaderboard/macro_suite.json`) run
 5. **Recover from a bad deployment (`ops_agent`)**: Investigation branches inspect a faulty rollout while `production` resets to the last known-good commit checkpoint.
 6. **Ingest and merge data (`data_agent`)**: An ingestion batch branch rewinds and retries a failed validation step, rebases onto `warehouse`, and fast-forward merges.
 
-**Outcomes & Ranking**: Every scenario attempt is classified from its execution evidence and teardown check into one of four outcomes:
+**Outcomes & Ranking**: Every scenario attempt is classified from its execution evidence and teardown check into one of five outcomes:
 
 - **`verified`**: All expected work units succeeded, all applicable correctness invariants passed, and temporary databases were deleted. Only `verified` attempts have a **Completion time**.
-- **`incomplete`**: Work units were skipped because the backend reported one or more branching verbs as unsupported (`NotImplementedError`).
+- **`incomplete`**: The adapter reported a branching verb as unsupported (`dblib.db_api.UnsupportedOperation`) and the scenario stopped there, work units were skipped, or an operation stalled and was cancelled.
 - **`failed`**: A work unit, setup step, cleanup verification, or correctness invariant failed.
 - **`timed_out`**: The scenario subprocess exceeded its deadline before completing.
+- **`unverified`**: The evidence cannot be classified: the child could not be started, the parent was interrupted, the child left no readable result, or the result is malformed.
 
 Systems are ranked by one selected workflow's completion time at a time (`verified` attempts first, fastest first). There is no composite score across workflows.
