@@ -25,7 +25,7 @@ from leaderboard import run_macro
 from leaderboard.child import run_engine
 from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_dir
 from leaderboard.run import RunError, scrub
-from leaderboard.validate import BOARD, MACHINE_RE, parse_day
+from leaderboard.validate import BOARD, MACHINE_RE, engine_problems, parse_day
 from leaderboard.validate_macro import ATTEMPT_RE as RUN_ID_RE, ExecutionProfile, EXECUTION_PROFILES, HEX, SECRET_KEY, SECRET_VALUE
 from microbench.verbs.grid import AXES, BASE, VERBS, points_for_run
 import math
@@ -488,6 +488,7 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
         or not SHA64_RE.fullmatch(data["lock_sha256"])
     ):
         problems.append("source provenance must be clean and unchanged during the run")
+    problems += engine_problems(data.get("engine"))
     verbs_sel = data.get("verbs")
     axes_sel = data.get("axes")
     valid_axes = {a.name for a in AXES} | {a.key for a in AXES}
@@ -590,6 +591,10 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
             "warmup": int(data["warmup"]),
             "machine": data["machine"],
             "execution_profile": str(data.get("execution_profile") or "local_single_host"),
+            "commit": data["source"]["commit"],
+            "lock_sha256": data["lock_sha256"],
+            "python": data["python"],
+            "engine_commit": data["engine"]["commit"],
             "date": data["date"],
             "started": data.get("started"),
             "version": data["version"],

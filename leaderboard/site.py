@@ -143,6 +143,9 @@ def published_verbs(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
     if not selected:
         return [], []
     entries, excluded = verbs_lane.build_verbs(board, sources=set(selected))
+    for field in ("commit", "lock_sha256", "python", "engine_commit"):
+        if len({e[field] for e in entries}) > 1:
+            raise SiteError(f"publish.json: verbs records mix different {field} values; official verbs results must share one revision and runtime")
     if len({e.get("execution_profile", "local_single_host") for e in entries}) > 1:
         raise SiteError(
             "publish.json: verbs records mix different execution_profile values; official verbs results must share one execution profile"
