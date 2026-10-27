@@ -217,9 +217,9 @@ class Launcher(unittest.TestCase):
                 local = phase == "local"
                 non_prod = phase != "prod"
                 self.assertEqual(request("/run.html")[0], 200 if local else 404, "the wizard exists only in local development")
-                self.assertEqual(request("/architecture.html")[0], 200 if non_prod else 404)
+                self.assertEqual(request("/architecture.html")[0], 200, "the architecture page is bundled in every phase")
                 self.assertEqual(request("/README.md")[0], 200, "the README is bundled in every phase")
-                self.assertEqual(request("/requirements/README.md")[0], 200 if non_prod else 404)
+                self.assertEqual(request("/requirements/README.md")[0], 200, "the hardware requirements are bundled in every phase")
                 self.assertEqual(request("/mock/tiger.json")[0], 404, "a mock file is not a record and is never served")
                 self.assertEqual(request(f"/{board.smoke}")[0], 200 if non_prod else 404, "a smoke campaign is never served by production")
                 self.assertEqual(request(f"/{board.smoke_attempt}")[0], 200 if non_prod else 404)

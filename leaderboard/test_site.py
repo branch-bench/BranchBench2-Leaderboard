@@ -145,7 +145,7 @@ class Local(Board):
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
         self.assertEqual((data["data"], data["excluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
-        self.assertEqual(self.files(prod), sorted(["data.js", "index.html", "macro-data.js", "README.md", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, hardware requirements, mock or raw record")
+        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "README.md", "requirements/README.md", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock or raw record")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["local", "prod"], "the two phases are isolated directories")
         self.assertTrue((local / "run.html").exists(), "building prod did not touch local")
         alpha = self.assemble("alpha")
@@ -364,7 +364,7 @@ class Manifest(Board):
         data = self.read(self.assemble("prod"))
         self.assertEqual([e["source"] for e in data["data"]], [official])
         self.assertTrue(all("source" in e for e in data["data"]), "no mock row stands in for an unpublished system")
-        self.assertEqual(self.files(self.site / "prod"), sorted(["data.js", official, "index.html", "macro-data.js", "README.md", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]))
+        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "README.md", "requirements/README.md", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]))
         for newer in ({"error": "newer unpublished failure"}, self.payload(date="2026-10-01")):
             self.write(newer, day_dir="20261001")
             data = self.read(self.assemble("prod"))
