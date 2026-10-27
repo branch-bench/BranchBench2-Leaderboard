@@ -553,7 +553,7 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
     assert.match(arch, /--daplab-account-id &lt;account&gt;/, 'architecture.html must require the expected DAPLab account ID');
     assert.match(arch, /\{project\}-\{owner\}-\{purpose\}/, 'architecture.html must document DAPLab resource naming');
     assert.match(arch, /On-Demand t3a\.xlarge/, 'architecture.html must label the default alpha worker as On-Demand');
-    assert.match(arch, /low-cost smoke profile is fixed to <code>t3a\.xlarge<\/code>; not rankable/, 'architecture.html must lock the alpha smoke profile and separate it from ranked production');
+    assert.match(arch, /low-cost smoke profile is fixed to <code>t3a\.xlarge<\/code>\. Not eligible for official production ranking\./, 'architecture.html must lock the alpha smoke profile and separate it from ranked production');
     assert.match(requirements, /one On-Demand `m7a\.2xlarge` worker for each database system\./, 'requirements must lock the production instance type');
     assert.match(requirements, /dedicated 200 GiB `gp3` data volume/, 'requirements must lock the production data volume');
     const svgBodies = [...arch.matchAll(/<svg\s+class="arch-svg"[\s\S]*?<\/svg>/g)].map(([s]) => s);
@@ -832,7 +832,7 @@ assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag =
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
-for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'DB maker', 'Pull request', 'Maintainer review', 'production: manual', 'Ephemeral worker', 'alpha: merge trigger. production: manual launch']) {
+for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'DB maker', 'Maintainer review', 'Trusted controller', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
     assert.ok(archHtml.includes(token), `architecture.html diagram includes ${token}`);
 }
 const prodEmpty = mount([], [{system: 'Old', machine: 'box', source: 'dolt/results/20261001/box.json', reason: 'server did not start'}], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'prod');
