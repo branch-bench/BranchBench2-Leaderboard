@@ -351,6 +351,15 @@ class AwsWorker(unittest.TestCase):
             "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]],
         }
 
+    def test_default_systems_come_from_the_runnable_catalog(self) -> None:
+        """A newly merged runnable connector joins the default batch without a worker edit."""
+        known = {"dolt": {"hosted": "no"}, "newdb": {"hosted": "no"}, "neon": {"hosted": "yes"}, "tiger": {"hosted": "yes"}}
+        self.assertEqual(aws_worker.resolve_systems("", "all", "", known), ["dolt", "newdb"])
+        self.assertEqual(aws_worker.resolve_systems("", "all", "US East", known), ["dolt", "newdb", "neon", "tiger"])
+        self.assertEqual(aws_worker.resolve_systems("neon, dolt", "micro", "US East", known), ["neon", "dolt"])
+        with self.assertRaisesRegex(RuntimeError, "require --client-location"):
+            aws_worker.resolve_systems("neon", "all", "", known)
+
     def test_duplicate_worker_lock_failure_never_triggers_poweroff(self) -> None:
         cmds: list[list[str]] = []
 

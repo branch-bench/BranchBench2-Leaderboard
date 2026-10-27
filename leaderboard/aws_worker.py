@@ -35,8 +35,6 @@ from leaderboard.validate_macro import (
 )
 
 
-DEFAULT_LOCAL_SYSTEMS = ("dolt", "dolt_mysql", "matrixone", "seekdb", "file_copy", "chronos")
-DEFAULT_HOSTED_SYSTEMS = ("neon", "xata")
 DEFAULT_BATCH_DEADLINE_MIN = 720.0
 POWEROFF_TIMEOUT_SEC = 60.0
 INTERRUPT_EXIT_CODES = {130, 137, 143}
@@ -81,12 +79,12 @@ def resolve_systems(
     if systems_arg.strip():
         selected = parse_systems_arg(systems_arg)
     else:
-        selected = [s for s in DEFAULT_LOCAL_SYSTEMS if s in known]
+        # Every runnable system in the catalog, self-hosted first. Hosted systems
+        # join only when the caller says where this client runs; the macro lane
+        # itself skips the hosted systems it cannot run.
+        selected = [s for s, meta in known.items() if meta.get("hosted") != "yes"]
         if client_location.strip():
-            if lane == "macro":
-                selected.extend(s for s in ("neon",) if s in known and s not in selected)
-            else:
-                selected.extend(s for s in DEFAULT_HOSTED_SYSTEMS if s in known and s not in selected)
+            selected.extend(s for s, meta in known.items() if meta.get("hosted") == "yes")
     if not selected:
         raise RuntimeError("no systems selected")
     unknown = [s for s in selected if s not in known]
