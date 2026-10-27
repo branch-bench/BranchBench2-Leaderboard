@@ -32,4 +32,5 @@ jobs:
         run: |
           find /var/www/html -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
           cp -a leaderboard/.site/alpha/. /var/www/html/
+          chmod 755 /var/www/html
           curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1/
