@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     # The benchmark engine, pinned to one immutable Git revision. Published
     # results record this revision; an editable or path install is rejected.
-    "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@fc89bd0d1cea6a152431f4666fe8d50fb77a259d",
+    "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@6a6f6b3ef4e05cae091ed55de10abc0155304116",
     "aiomysql",  # Async exec on the MySQL-protocol adapters (dolt_mysql, matrixone, seekdb)
     "protobuf>=6.31.1,<7",  # Effective workload configs are textprotos
     "psycopg[binary]>=3.0",  # chronos adapter
