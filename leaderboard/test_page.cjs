@@ -1124,8 +1124,8 @@ assert.match(mixedCommands, /^python -m leaderboard.run dolt --machine 'bench-01
 assert.doesNotMatch(mixedCommands, /--client-location|leaderboard\.validate/, 'Local runs need no location; build validates and excludes incompatible history');
 assert.deepEqual(Object.keys(systemMetadata).sort(), runnable, 'Wizard metadata must match runnable leaderboard connectors');
 assert.doesNotMatch(wizardHtml, /dolt_mysql:\s*\{/, 'The wizard must not duplicate the system registry');
-assert.match(wizardHtml, /uv sync --frozen\nuv run --frozen python build_protos\.py/);
-assert.match(wizardHtml, /Install uv, protoc/);
+assert.match(wizardHtml, /uv sync --frozen\nsource \.venv\/bin\/activate/, "The first-run setup is one frozen sync; the engine builds its own protobuf modules");
+assert.match(wizardHtml, /Install uv and the database tools/);
 assert.doesNotMatch(wizardHtml, /requirements\.lock/);
 const macroCommands = commandsFor(['dolt'], 'bench-01', '', {preset: 'mini'});
 assert.match(macroCommands, /^status=0\nkeep\(\) \{ \[ "\$status" -ne 0 \] \|\| status=\$1; \}\npython -m leaderboard.run_macro dolt --preset mini --machine 'bench-01' \|\| keep \$\?\npython -m leaderboard.site --phase local \|\| keep \$\?\nexit "\$status"$/, 'All six workflows, no way around validation, the build runs after a failure and the first status survives');

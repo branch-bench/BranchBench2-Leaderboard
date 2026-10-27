@@ -4,13 +4,12 @@ This document explains how to integrate a database system into the BranchBench l
 
 ---
 
-## Core Isolation Rule
+## Two Repositories
 
-All leaderboard code, database lifecycle scripts, and connector adapters must live inside **`leaderboard/`**.
+- **This repository (`db-branch-leaderboard`)** owns the leaderboard application: the runners, validators, publication, the site, the AWS alpha deployment, and every database system integration under `leaderboard/systems/<system>/` (its `connector.py`, its `DBToolSuite` adapter in `adapter.py`, lifecycle scripts, `system.json` and setup notes in `README.md`). Shared adapter helpers live in `leaderboard/systems/_shared/`.
+- **The benchmark engine (`db-fork`)** holds the git-like database API (`dblib.db_api.DBToolSuite`), the microbenchmark runners and the S1-S6 agent-workflow scenarios, and knows no concrete database system. `pyproject.toml` pins it to one immutable Git revision and `uv.lock` records that pin. Every published record carries the engine's revision as `engine`, and the runners refuse an engine installed as an editable or path dependency.
 
-- **Never modify files outside `leaderboard/`** (`dblib/`, `microbench/`, `macrobench/`, `util/`, `tests/` are upstream read-only packages).
-- If an upstream adapter in `dblib/` needs leaderboard-specific wiring or a compatibility wrapper, place that logic inside `leaderboard/systems/<system>/connector.py`.
-- The automated test `Connectors.test_no_files_outside_leaderboard_differ_from_main_merge_base` in `leaderboard/test_leaderboard.py` fails if any file outside `leaderboard/` differs from `origin/main`.
+Database makers work only in this repository. Nothing a submission needs lives in the engine.
 
 ---
 
@@ -24,6 +23,8 @@ An integration directory contains:
 leaderboard/systems/<system>/
 ├── system.json      # System metadata, dialect, hosting mode, capability tags
 ├── connector.py     # Exports CONNECTOR (subclass of leaderboard.connector.Connector)
+├── adapter.py       # The system's dblib.db_api.DBToolSuite subclass (the git-like verbs)
+├── README.md        # Setup notes: server, environment variables, known behaviour
 ├── install          # Executable: installs binaries/containers (required when hosted="no")
 ├── start            # Executable: starts local server on 127.0.0.1 (required when hosted="no")
 ├── check            # Executable: exits 0 when ready for SQL (required when hosted="no")
@@ -67,9 +68,13 @@ Self-hosted systems (`"hosted": "no"`) must provide executable lifecycle scripts
 
 See `leaderboard/systems/dolt/` (`Doltgres`), `leaderboard/systems/dolt_mysql/` (`Dolt`), `leaderboard/systems/matrixone/`, `leaderboard/systems/seekdb/`, or `leaderboard/systems/file_copy/` for working reference scripts.
 
-### Step 3: Implement `leaderboard/systems/<system>/connector.py`
+### Step 3: Implement `leaderboard/systems/<system>/adapter.py`
 
-Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `leaderboard.connector.Connector`:
+The adapter is the system's subclass of `dblib.db_api.DBToolSuite`, the engine's one extension point. It overrides the protected hooks the system supports (`_branch_impl`, `_commit_impl`, `_merge_impl`, ..., `_storage_bytes`, `_connect_impl`, and `_flush_impl` when the engine needs its own checkpoint before storage is measured) and declares in `IMPLEMENTATION` which verbs are simulated rather than native. The public verbs, timing, storage measurement and result recording come from the base class. By convention the adapter has an `init_for_bench(result_collector, db_name, initial_ref, measure_storage)` classmethod that opens one instance for one worker; `leaderboard/systems/_shared/` holds the MySQL-protocol and Postgres three-way-merge helpers the existing adapters share, and each `leaderboard/systems/<system>/README.md` documents that system's behaviour.
+
+### Step 4: Implement `leaderboard/systems/<system>/connector.py`
+
+Create `leaderboard/systems/<system>/connector.py` exporting a module-level `CONNECTOR` instance that subclasses `leaderboard.connector.Connector`. The connector owns the database lifecycle and builds the engine's `PreparedTarget` from the adapter:
 
 ```python
 from __future__ import annotations
@@ -80,16 +85,16 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.acmedb.adapter import AcmeToolSuite
 from util.import_db import load_sql_file
 
 
 class AcmeConnector(Connector):
-    backend = tp.Backend.DOLT
     needs_psql = True
     version_sql = "SELECT version()"
+    environment = ("ACMEDB_",)  # prefixes of the variables the scripts and adapter read
     data_dir = Path("~/acmedb/data").expanduser()
 
     def scope(self) -> dict:
@@ -100,13 +105,20 @@ class AcmeConnector(Connector):
         conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
         return conn
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         with closing(self._admin()) as conn, conn.cursor() as cur:
             cur.execute(f'CREATE DATABASE "{db}"')
-        return BackendInfo(default_branch_name="main")
+        return DatabaseHandle(db, "main")  # the database and the ref a run starts on
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
-        load_sql_file(f"postgresql://postgres@127.0.0.1:5432/{db}", dump)
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
+        load_sql_file(f"postgresql://postgres@127.0.0.1:5432/{database.name}", dump)
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        def open_suite(request: SuiteRequest) -> AcmeToolSuite:
+            return AcmeToolSuite.init_for_bench(request.result_collector, database.name,
+                                                request.initial_ref, request.measure_storage)
+
+        return PreparedTarget(database.root_ref, AcmeToolSuite, open_suite)
 
     def delete(self, db: str) -> None:
         with closing(self._admin()) as conn, conn.cursor() as cur:
@@ -128,22 +140,23 @@ class AcmeConnector(Connector):
 CONNECTOR = AcmeConnector()
 ```
 
-#### Supporting Macrobench Agent Workflows
+#### How the runners use a connector
 
-Both `python -m leaderboard.run` (microbench) and `python -m leaderboard.run_macro` (macrobench) dispatch database operations using `CONNECTOR.backend` (an enum value from `microbench/task2_pb2.py` and `macrobench/task_pb2.py` backed by a `DBToolSuite` subclass in `dblib/`). For each scenario (`S1`–`S6`), `run_macro` records a recovery journal before spawning `python -m macrobench.runner` with a unique `bb_<id>` database and `cleanup: false`, then verifies database deletion through `CONNECTOR.delete(db)` and `CONNECTOR.exists(db)`. If a backend reports a branching verb as unsupported (`UnsupportedOperation`), the scenario stops cleanly with `status = "unsupported: <VERB>: <reason>"` and `validate_macro` classifies the attempt as `incomplete`.
+`python -m leaderboard.run` (microbench) and the child processes of `python -m leaderboard.run_macro` (agent workflows) and `python -m leaderboard.verbs` (verb scaling) are the composition roots: they load `CONNECTOR`, call `provision()` (and `load()` for the microbench dataset), hand `prepare_target()` to the engine, and delete the database afterwards. For each scenario (`S1`–`S6`), `run_macro` records a recovery journal before spawning the child (`leaderboard.child`) with a unique `bb_<id>` database and an explicit environment allowlist, and after the child exits it deletes by the journal and verifies absence through `CONNECTOR.delete(db)` and `CONNECTOR.exists(db)`, so a child that died still leaves nothing behind. If the adapter reports a branching verb as unsupported (`UnsupportedOperation`), the scenario stops cleanly with `status = "unsupported: <VERB>: <reason>"` and `validate_macro` classifies the attempt as `incomplete`.
 
 ---
 
 ## Quick start
 
-Run all commands from the repository root (`/path/to/db-fork`):
+Run all commands from the repository root (`/path/to/db-branch-leaderboard`):
 
-### 1. Install Dependencies & Build Protobufs
+### 1. Install Dependencies
 
 ```bash
 uv sync --frozen
-uv run --frozen python build_protos.py
 ```
+
+The first sync builds the pinned benchmark engine from its Git revision, so it needs `git` and network access; the engine compiles its protobuf modules during that build.
 
 ### 2. Run a Single Database Benchmark Locally
 
@@ -190,6 +203,24 @@ Managed cloud database folders (`"hosted": "yes"`, such as `leaderboard/systems/
 - Hosted connectors do **not** use local `install`, `start`, `check`, or `stop` scripts.
 - `leaderboard/systems/neon/system.json` declares `NEON_API_KEY_ORG`. `leaderboard/systems/xata/system.json` declares `XATA_API_KEY` and `XATA_ORGANIZATION_ID`. Their connectors read those variables at runtime, run `preflight()` before creating a project, require `--client-location <location>` for microbench, and record `region` and measured SQL `rtt_ms`.
 - If a hosted system folder has no `connector.py` yet (such as `leaderboard/systems/tiger/`) or has no result file on disk, illustrative reference rows are supplied in `--phase local` by `leaderboard/mock.py` (never included in `--phase prod`).
+
+### Environment variables
+
+A connector declares the prefixes of the variables its scripts and adapter read (`Connector.environment`, such as `("DOLT_",)`). A child process or lifecycle script receives only `HOME`, `LANG`, `LOGNAME`, `PATH`, `SHELL`, `TMPDIR`, `TZ` and `USER`, the libpq `PG*` and leaderboard `DBFORK_*` settings, the credentials its `system.json` declares, and the variables under its declared prefixes. Nothing else of the parent's environment is forwarded (`leaderboard.connector.child_environment`). Adapters also read a `.env` file in the repository root through python-dotenv. Each `leaderboard/systems/<system>/README.md` lists that system's variables.
+
+### What each adapter supports
+
+| System | branch | commit/diff/log | merge | rebase/revert | reset | delete | commit refs | multi-branch exec | exec_async |
+|---------|--------|-----------------|-------|---------------|-------|--------|-------------|-------------------|------------|
+| `dolt`, `dolt_mysql` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| `neon` | yes | yes (LSN + log table) | yes (SQL three-way over postgres_fdw) | yes | yes (restore to LSN) | yes | yes | per-ref fallback | yes |
+| `xata` | yes | | | | | yes | | | yes |
+| `seekdb` | yes | yes (SCN snapshots) | yes (SQL three-way) | yes | yes | yes | yes | yes | yes |
+| `matrixone` | yes | yes (snapshots) | yes (DATA BRANCH MERGE) | yes | yes (diff-driven) | yes | yes | yes | yes |
+| `bauplan` (adapter only, no connector yet) | yes | yes (tags) | yes (native; row-level on conflict) | yes | yes (branch from tag) | yes | yes | | |
+| `file_copy` | yes (CREATE DATABASE clone) | yes (clone per commit + log table) | yes (SQL three-way over postgres_fdw) | yes | yes (drop + clone from the snapshot) | yes | yes | yes (postgres_fdw) | yes |
+| `chronos` | yes (interval fork, metadata only) | yes (checkpoint + log table) | yes (three-way over Chronos diffs) | yes | yes (diff-driven) | yes (deferred while children live) | yes (checkpoints) | yes (interval views) | |
+| `terminusdb` (adapter only, no connector yet) | yes | commit: reads the head (every write commits); diff, log: yes | yes (`apply` of the diff since the common ancestor) | rebase: yes; revert: `apply` of the inverse diff | yes | yes | yes | | |
 
 ---
 
@@ -252,6 +283,8 @@ The production launcher will own EC2 placement. A later version can select an in
 ```
 
 4. Upload the validated artifacts before stopping or terminating each worker. Then list the validated result and campaign paths in `leaderboard/publish.json`, build the static production bundle with `uv run --frozen python -m leaderboard.site --phase prod`, and sync `leaderboard/.site/prod/` to S3 and CloudFront or GitHub Pages.
+
+Every published record names what produced it: the leaderboard commit and dirty state (and, for campaigns, a digest of the exact sources), the `uv.lock` digest, the engine distribution with its Git commit (`engine`), the workload digest (`suite_sha256` and `dataset_sha256` for the microbench, `base_config_sha256` and `config_sha256` for a scenario), and the machine. The validators reject a record whose engine is not one full Git revision.
 
 ---
 
