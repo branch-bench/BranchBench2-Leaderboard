@@ -30,11 +30,7 @@ jobs:
       DAPLAB_PROJECT: ${{ vars.DAPLAB_PROJECT }}
       DAPLAB_OWNER: ${{ vars.DAPLAB_OWNER }}
       DAPLAB_ACCOUNT_ID: ${{ vars.DAPLAB_ACCOUNT_ID }}
-      AWS_ACCESS_KEY_ID_ITEM: ${{ vars.AWS_ACCESS_KEY_ID_ITEM }}
-      AWS_SECRET_ACCESS_KEY_ITEM: ${{ vars.AWS_SECRET_ACCESS_KEY_ITEM }}
       AWS_REGION: us-east-1
-      AWS_CONFIG_FILE: /dev/null
-      AWS_SHARED_CREDENTIALS_FILE: /dev/null
       AWS_EC2_METADATA_DISABLED: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,9 +45,8 @@ jobs:
           : "${DAPLAB_PROJECT:?Set the registered DAPLab project tag}"
           : "${DAPLAB_OWNER:?Set the DAPLab IAM username}"
           : "${DAPLAB_ACCOUNT_ID:?Set the DAPLab account ID}"
-          : "${AWS_ACCESS_KEY_ID_ITEM:?Set the Bitwarden access-key item name}"
-          : "${AWS_SECRET_ACCESS_KEY_ITEM:?Set the Bitwarden secret-key item name}"
-          for tool in bw-load aws uv ssh rsync; do command -v "$tool"; done
+          for tool in aws uv ssh rsync; do command -v "$tool"; done
+          aws sts get-caller-identity
           uv sync --frozen
 
       - name: Select the submitted system
@@ -75,8 +70,6 @@ jobs:
         env:
           SYSTEM: ${{ steps.selection.outputs.system }}
         run: |
-          unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-          eval "$(bw-load AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID_ITEM" AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY_ITEM")" || exit 1
           identity=(--daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID")
           ./leaderboard/aws_alpha.sh collapse "${identity[@]}" --keep-bucket
           ./leaderboard/aws_alpha.sh run "${identity[@]}" --systems "$SYSTEM" --preset mini --batch-deadline-min 270
@@ -85,6 +78,4 @@ jobs:
         if: always() && steps.benchmark.outcome != 'skipped'
         timeout-minutes: 20
         run: |
-          unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
-          eval "$(bw-load AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID_ITEM" AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY_ITEM")" || exit 1
           ./leaderboard/aws_alpha.sh collapse --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --keep-bucket --keep-local-site

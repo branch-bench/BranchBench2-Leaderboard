@@ -213,9 +213,9 @@ The run restores previous validated records, publishes the private S3 site, and 
 
 Unlike a manual run, the final cleanup removes a worker after an artifact-download failure. Rerun that campaign if recovery failed.
 
-The controller does not run benchmarks itself. Use a dedicated, owner-controlled GitHub Actions runner with the `branchbench-controller` label. Install a current Actions runner, Python 3.13 or newer, `uv`, AWS CLI, SSH, rsync, and the existing `bw-load` helper.
+The controller does not run benchmarks itself. Use a dedicated, owner-controlled GitHub Actions runner with the `branchbench-controller` label. Install a current Actions runner, Python 3.13 or newer, `uv`, AWS CLI, SSH, and rsync.
 
-Restrict this runner to trusted `main` workflows. Do not run pull-request code on a controller that can unlock the owner's vault. A runner label routes jobs but does not enforce access control.
+Restrict this runner to trusted `main` workflows. Do not run pull-request code on a controller that has the owner's AWS access. A runner label routes jobs but does not enforce access control.
 
 Set these repository Actions **variables**, not secrets:
 
@@ -224,10 +224,8 @@ Set these repository Actions **variables**, not secrets:
 | `DAPLAB_PROJECT` | The exact project tag registered in DAPLab member information |
 | `DAPLAB_OWNER` | The operator's IAM username and `billing-tag1` value |
 | `DAPLAB_ACCOUNT_ID` | The 12-digit DAPLab AWS account ID |
-| `AWS_ACCESS_KEY_ID_ITEM` | The Bitwarden item name containing the IAM user's access key ID |
-| `AWS_SECRET_ACCESS_KEY_ITEM` | The Bitwarden item name containing that user's secret access key |
 
-The workflow fetches both values through `bw-load` at point of use. It keeps them in the command environment. It does not put AWS keys in GitHub secrets, files, artifacts, or the EC2 worker.
+Configure the DAPLab IAM user through the standard AWS CLI credential chain on the controller host before registering the runner. The workflow inherits that runner-local configuration. Do not put AWS keys in this repository, repository variables, workflow definitions, artifacts, or the EC2 worker.
 
 The workflow preserves the exact account and IAM-user checks without using an assumed role. This follows the DAPLab AWS user guide's IAM-user requirement. The existing provisioner enforces mandatory billing tags, resource naming, `us-east-1`, encrypted storage, and private S3 access.
 

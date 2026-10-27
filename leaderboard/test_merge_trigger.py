@@ -98,6 +98,9 @@ class WorkflowTrigger(unittest.TestCase):
         self.assertNotIn("\n  push:", workflow)
         self.assertIn("github.event.pull_request.merged == true", workflow)
         self.assertIn("BEFORE: ${{ github.event.pull_request.base.sha }}", workflow)
+        self.assertIn("aws sts get-caller-identity", workflow)
+        self.assertNotIn("AWS_CONFIG_FILE", workflow)
+        self.assertNotIn("AWS_SHARED_CREDENTIALS_FILE", workflow)
 
 
 if __name__ == "__main__":

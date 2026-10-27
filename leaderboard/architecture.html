@@ -187,7 +187,7 @@
                         <rect class="node-warn" x="900" y="300" width="200" height="110" rx="8"/>
                         <text class="node-title" x="914" y="326">Trusted controller</text>
                         <text class="node-mono" x="914" y="350">branchbench-controller</text>
-                        <text class="node-sub" x="914" y="374">Bitwarden + owner IAM user</text>
+                        <text class="node-sub" x="914" y="374">AWS CLI credential chain</text>
                         <text class="node-sub" x="914" y="396">Creates EC2, never benchmarks</text>
                         <path class="edge-accent" d="M 900 355 H 884" marker-end="url(#mk-submit-accent)"/>
                         <rect class="node-code" x="680" y="300" width="200" height="110" rx="8"/>
@@ -226,7 +226,7 @@
                 </div>
                 <dl class="rule-list">
                     <div><dt>Engine updates</dt><dd>An engine PR does not trigger this workflow. Register its published revision in the leaderboard. A pin-only update needs manual dispatch with a system key.</dd></div>
-                    <div><dt>Controller boundary</dt><dd>The controller uses the owner's IAM-user credentials from Bitwarden. The workflow does not use an assumed role or store AWS keys in GitHub.</dd></div>
+                    <div><dt>Controller boundary</dt><dd>The controller uses the runner's standard AWS CLI credential chain for the owner's IAM user. The workflow does not use an assumed role or store AWS keys in GitHub.</dd></div>
                     <div><dt>DAPLab resource policy</dt><dd>Use <code>us-east-1</code>, exact <code>project</code> and <code>billing-tag1</code> tags, names in <code>{project}-{owner}-{purpose}</code> form, encrypted storage, and private S3.</dd></div>
                     <div><dt>Run assumption</dt><dd>S3 retains the alpha bundle, including ranked entries and bundled raw records, across worker replacement. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.</dd></div>
                     <div><dt>Failure limit</dt><dd>Final workflow cleanup removes compute even if artifact retrieval failed. That campaign may need a rerun. The EC2 shutdown timer still applies if the controller disappears.</dd></div>
