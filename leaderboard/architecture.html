@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#eceff1">
+<meta name="description" content="End-to-end technical architecture of BranchBench from CLI, HTTP, and AWS entrypoints to validated static leaderboard result generation.">
+<title>Technical architecture · BranchBench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="site-header shell">
+    <a class="brand" href="index.html" aria-label="BranchBench home">
+        <svg class="brand-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="currentColor"/><path d="M12 9v20m0-10h7q7 0 7-7V9"/><g><circle cx="12" cy="9" r="3"/><circle cx="12" cy="29" r="3"/><circle cx="26" cy="9" r="3"/></g></svg>
+        <span class="brand-name">BranchBench<span class="brand-period">.</span></span>
+    </a>
+    <nav class="header-nav" aria-label="Main navigation">
+        <a class="nav-link" href="index.html#agent-workflows">Leaderboard</a>
+        <a class="nav-link" href="#system-diagram">Pipeline</a>
+        <a class="nav-link" href="#lifecycle-diagram">Lifecycle</a>
+        <a class="nav-link" href="#what-we-test">Suites</a>
+        <a class="nav-link" href="#prod-vs-local">Phases</a>
+        <a class="nav-link" href="README.md">DB developer guide <span aria-hidden="true">↗</span></a>
+    </nav>
+    <div class="header-actions"><a class="button" href="index.html">Back to leaderboard</a></div>
+</header>
+
+<main class="shell" id="main-content">
+    <section aria-labelledby="arch-title">
+        <h1 class="page-title" id="arch-title" tabindex="-1">System Architecture</h1>
+        <p class="section-description">A five-stage pipeline from local and collapsible AWS Alpha entrypoints to validated static bundles, plus the fixed-hardware production target.</p>
+
+        <div class="arch-grid">
+            <section class="panel" id="system-diagram">
+                <div class="panel-head">
+                    <h2>1. Interactive End-to-End Pipeline</h2>
+                    <span class="count-badge">5 stages · 3 phases</span>
+                </div>
+                <p class="panel-note">Filter by deployment phase or click any stage to inspect its input/output contract, CLI entrypoints, and fail-closed invariants.</p>
+
+                <div class="arch-workbench" id="arch-workbench" data-active-path="all" data-active-stage="1">
+                    <div class="arch-toolbar">
+                        <div class="arch-filter-group" role="radiogroup" aria-label="Filter architecture path by phase">
+                            <label class="arch-pill is-active"><input type="radio" name="arch-path" id="path-all" checked>All paths</label>
+                            <label class="arch-pill"><input type="radio" name="arch-path" id="path-local"><span class="arch-pill-dot" aria-hidden="true"></span>Local dev</label>
+                            <label class="arch-pill"><input type="radio" name="arch-path" id="path-alpha"><span class="arch-pill-dot arch-pill-dot-warn" aria-hidden="true"></span>AWS Alpha</label>
+                            <label class="arch-pill"><input type="radio" name="arch-path" id="path-prod"><span class="arch-pill-dot arch-pill-dot-ink" aria-hidden="true"></span>Official Prod</label>
+                        </div>
+                        <p class="arch-toolbar-hint">Select any stage tab below to inspect details</p>
+                    </div>
+
+                    <div class="arch-diagram-frame" role="region" aria-label="End-to-end technical architecture diagram">
+                        <svg class="arch-svg" viewBox="0 0 1120 364" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
+                            <title id="arch-svg-title">BranchBench Five-Stage Architecture Pipeline</title>
+                            <desc id="arch-svg-desc">Left-to-right five-column pipeline: Stage 1 Entrypoints and the planned fixed m7a.2xlarge production target with 200 GiB gp3 storage per self-hosted database; Stage 2 Lock and Lease Gate; Stage 3 Suite Lanes; Stage 4 System Integrations and compute placement; and Stage 5 Validation and Static Site Assembly.</desc>
+                            <defs>
+                                <marker id="mk-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                                </marker>
+                                <marker id="mk-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                                </marker>
+                                <marker id="mk-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path class="arrow-bad" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
+                                </marker>
+                            </defs>
+
+                            <!-- Column Backgrounds -->
+                            <rect class="lane-bg arch-col-1" x="16" y="16" width="192" height="332" rx="12"/>
+                            <text class="lane-kicker" x="30" y="40">STAGE 1 · ENTRYPOINTS</text>
+
+                            <rect class="lane-bg arch-col-2" x="240" y="16" width="192" height="332" rx="12"/>
+                            <text class="lane-kicker" x="254" y="40">STAGE 2 · LOCK &amp; LEASE</text>
+
+                            <rect class="lane-bg-tint arch-col-3" x="464" y="16" width="192" height="332" rx="12"/>
+                            <text class="lane-kicker" x="478" y="40">STAGE 3 · SUITE LANES</text>
+
+                            <rect class="lane-bg arch-col-4" x="688" y="16" width="192" height="332" rx="12"/>
+                            <text class="lane-kicker" x="702" y="40">STAGE 4 · DB SYSTEMS</text>
+
+                            <rect class="lane-bg arch-col-5" x="912" y="16" width="192" height="332" rx="12"/>
+                            <text class="lane-kicker" x="926" y="40">STAGE 5 · SITE PUBLISH</text>
+
+                            <!-- STAGE 1 NODES -->
+                            <g class="arch-node" data-stage="1" data-path="local">
+                                <rect class="node-card" x="28" y="58" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="40" y="82">Local Dev</text>
+                                <text class="node-mono" x="40" y="102">serve.py · run.html</text>
+                                <text class="node-sub" x="40" y="120">phase=local · mint</text>
+                            </g>
+                            <g class="arch-node" data-stage="1" data-path="alpha">
+                                <rect class="node-warn" x="28" y="152" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="40" y="176">AWS Alpha</text>
+                                <text class="node-warn-ink" x="40" y="196">aws_alpha.sh</text>
+                                <text class="node-sub" x="40" y="214">On-Demand t3a.xlarge</text>
+                            </g>
+                            <g class="arch-node" data-stage="1" data-path="prod">
+                                <rect class="node-accent" x="28" y="246" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="40" y="270">Prod Target</text>
+                                <text class="node-mono" x="40" y="290">m7a.2xlarge</text>
+                                <text class="node-sub" x="40" y="308">1 DB/VM · gp3 200 GiB</text>
+                            </g>
+
+                            <!-- Edges 1 -> 2 -->
+                            <path class="edge" data-path="local" d="M 196 97 H 252" marker-end="url(#mk-ink)"/>
+                            <path class="edge" data-path="alpha" d="M 196 191 H 252" marker-end="url(#mk-ink)"/>
+                            <path class="edge" data-path="prod" d="M 196 285 H 252" marker-end="url(#mk-ink)"/>
+
+                            <!-- STAGE 2 NODES -->
+                            <g class="arch-node" data-stage="2" data-path="local alpha prod">
+                                <rect class="node-card" x="252" y="58" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="264" y="82">Exclusive Locks</text>
+                                <text class="node-mono" x="264" y="102">batch &amp; run.lock</text>
+                                <text class="node-sub" x="264" y="120">alpha.owner lease</text>
+                            </g>
+                            <g class="arch-node" data-stage="2" data-path="local alpha prod">
+                                <rect class="node-card" x="252" y="152" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="264" y="176">Crash Journals</text>
+                                <text class="node-mono" x="264" y="196">*.journal.json</text>
+                                <text class="node-sub" x="264" y="214">Replays stop &amp; drop</text>
+                            </g>
+                            <g class="arch-node" data-stage="2" data-path="local alpha prod">
+                                <rect class="node-card" x="252" y="246" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="264" y="270">Provenance Gate</text>
+                                <text class="node-mono" x="264" y="290">source_snapshot()</text>
+                                <text class="node-sub" x="264" y="308">execution_profile</text>
+                            </g>
+
+                            <!-- Edges 2 -> 3 -->
+                            <path class="edge-accent" d="M 420 97 H 476" marker-end="url(#mk-accent)"/>
+                            <path class="edge-accent" d="M 420 191 H 476" marker-end="url(#mk-accent)"/>
+                            <path class="edge-accent" d="M 420 285 H 476" marker-end="url(#mk-accent)"/>
+
+                            <!-- STAGE 3 NODES -->
+                            <g class="arch-node" data-stage="3" data-path="local alpha prod">
+                                <rect class="node-card" x="476" y="58" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="488" y="82">3A · Microbench</text>
+                                <text class="node-mono" x="488" y="102">leaderboard.run</text>
+                                <text class="node-sub" x="488" y="120">8 ops × 3 tries</text>
+                            </g>
+                            <g class="arch-node" data-stage="3" data-path="local alpha prod">
+                                <rect class="node-card" x="476" y="152" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="488" y="176">3B · Macrobench</text>
+                                <text class="node-mono" x="488" y="196">run_macro (S1-S6)</text>
+                                <text class="node-sub" x="488" y="214">6 agent workflows</text>
+                            </g>
+                            <g class="arch-node" data-stage="3" data-path="local alpha prod">
+                                <rect class="node-card" x="476" y="246" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="488" y="270">3C · Verb Scaling</text>
+                                <text class="node-mono" x="488" y="290">verbs.py (S0)</text>
+                                <text class="node-sub" x="488" y="308">4 scaling axes</text>
+                            </g>
+
+                            <!-- Edges 3 -> 4 -->
+                            <path class="edge" d="M 644 97 C 668 97, 668 118, 700 118" marker-end="url(#mk-ink)"/>
+                            <path class="edge" d="M 644 191 C 668 191, 668 148, 700 148" marker-end="url(#mk-ink)"/>
+                            <path class="edge" d="M 644 285 C 668 285, 668 264, 700 264" marker-end="url(#mk-ink)"/>
+
+                            <!-- STAGE 4 NODES -->
+                            <g class="arch-node" data-stage="4" data-path="local alpha prod">
+                                <rect class="node-code" x="700" y="58" width="168" height="122" rx="8"/>
+                                <text class="node-title-inv" x="712" y="84">Self-Hosted DBs</text>
+                                <text class="node-mono-inv" x="712" y="106">Dolt · MO · SeekDB</text>
+                                <text class="node-mono-inv" x="712" y="126">FILE_COPY · Chronos</text>
+                                <text class="node-sub-inv" x="712" y="148">systems/&lt;key&gt;/ hooks</text>
+                            </g>
+                            <g class="arch-node" data-stage="4" data-path="local alpha prod">
+                                <rect class="node-code" x="700" y="202" width="168" height="122" rx="8"/>
+                                <text class="node-title-inv" x="712" y="228">Managed Cloud</text>
+                                <text class="node-mono-inv" x="712" y="250">Neon · Tiger · Xata</text>
+                                <text class="node-sub-inv" x="712" y="272">system.json + connector</text>
+                                <text class="node-sub-inv" x="712" y="292">SQL rtt_ms probe</text>
+                            </g>
+
+                            <!-- Edges 4 -> 5 -->
+                            <path class="edge-accent" d="M 868 118 C 892 118, 892 97, 924 97" marker-end="url(#mk-accent)"/>
+                            <path class="edge-accent" d="M 868 264 C 892 264, 892 191, 924 191" marker-end="url(#mk-accent)"/>
+
+                            <!-- STAGE 5 NODES -->
+                            <g class="arch-node" data-stage="5" data-path="local alpha prod">
+                                <rect class="node-card" x="924" y="58" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="936" y="82">Fail-Closed Check</text>
+                                <text class="node-mono" x="936" y="102">validate*.py</text>
+                                <text class="node-sub" x="936" y="120">Schema &amp; SHA-256</text>
+                            </g>
+                            <g class="arch-node" data-stage="5" data-path="local alpha prod">
+                                <rect class="node-card" x="924" y="152" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="936" y="176">Profile Cohorts</text>
+                                <text class="node-mono" x="936" y="196">build*.py</text>
+                                <text class="node-sub" x="936" y="214">Per-profile tables</text>
+                            </g>
+                            <g class="arch-node" data-stage="5" data-path="local alpha prod">
+                                <rect class="node-accent" x="924" y="246" width="168" height="78" rx="8"/>
+                                <text class="node-title" x="936" y="270">Static Bundle</text>
+                                <text class="node-mono" x="936" y="290">site.py → .site/</text>
+                                <text class="node-sub" x="936" y="308">local · alpha · prod</text>
+                            </g>
+                        </svg>
+                    </div>
+
+                    <div class="arch-stepper" role="radiogroup" aria-label="Inspect pipeline stages">
+                        <label class="arch-step-tab is-active">
+                            <input type="radio" name="arch-stage" id="stage-1" checked>
+                            <span class="arch-step-kicker">Stage 01</span>
+                            <span class="arch-step-name">Entrypoints</span>
+                            <span class="arch-step-meta">CLI, local wizard, or AWS</span>
+                        </label>
+                        <label class="arch-step-tab">
+                            <input type="radio" name="arch-stage" id="stage-2">
+                            <span class="arch-step-kicker">Stage 02</span>
+                            <span class="arch-step-name">Lock &amp; Lease</span>
+                            <span class="arch-step-meta">Hardware &amp; crash isolation</span>
+                        </label>
+                        <label class="arch-step-tab">
+                            <input type="radio" name="arch-stage" id="stage-3">
+                            <span class="arch-step-kicker">Stage 03</span>
+                            <span class="arch-step-name">Suite Lanes</span>
+                            <span class="arch-step-meta">Micro, Macro, &amp; Verbs</span>
+                        </label>
+                        <label class="arch-step-tab">
+                            <input type="radio" name="arch-stage" id="stage-4">
+                            <span class="arch-step-kicker">Stage 04</span>
+                            <span class="arch-step-name">DB Systems</span>
+                            <span class="arch-step-meta">Validated integration catalog</span>
+                        </label>
+                        <label class="arch-step-tab">
+                            <input type="radio" name="arch-stage" id="stage-5">
+                            <span class="arch-step-kicker">Stage 05</span>
+                            <span class="arch-step-name">Site Publish</span>
+                            <span class="arch-step-meta">Validate, group, &amp; emit</span>
+                        </label>
+                    </div>
+
+                    <div class="arch-detail-deck" aria-live="polite">
+                        <article class="arch-detail-card is-active" data-stage="1">
+                            <div class="arch-detail-head">
+                                <h3>Stage 01 · Entrypoints &amp; Phase Triggers</h3>
+                                <span class="count-badge">serve.py · aws_alpha.py · aws_worker.py</span>
+                            </div>
+                            <div class="arch-detail-cols">
+                                <div class="arch-detail-box">
+                                    <h4>Local Workstation (<code>local</code>)</h4>
+                                    <p>Loopback dev server (<code>127.0.0.1:8765</code>) with the <code>run.html</code> Terminal launcher and mint <code>LOCAL</code> header badge.</p>
+                                    <code class="arch-code-pill">python -m leaderboard.serve --phase local</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>DAPLab AWS Staging (<code>alpha</code>)</h4>
+                                    <p>Uses one fixed-size <code>t3a.xlarge</code> in <code>us-east-1</code>. It defaults to On-Demand capacity, a 64 GiB encrypted root disk, and private S3. The CLI verifies the shared account ID and IAM username. Alpha timings are not ranked.</p>
+                                    <code class="arch-code-pill">aws_alpha.sh run --daplab-project &lt;project&gt; --owner &lt;uni&gt; --daplab-account-id &lt;account&gt; --collapse-after</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Official Cloud Target (<code>prod</code>)</h4>
+                                    <p>The planned launcher assigns one On-Demand <code>m7a.2xlarge</code> to each self-hosted database. Each worker has a dedicated 200 GiB <code>gp3</code> data volume. Workers may run concurrently. Each worker runs Microbench and Macrobench sequentially.</p>
+                                    <code class="arch-code-pill">worker command: aws_worker.sh --systems &lt;db&gt; --machine &lt;id&gt; --preset full</code>
+                                </div>
+                            </div>
+                        </article>
+
+                        <article class="arch-detail-card" data-stage="2">
+                            <div class="arch-detail-head">
+                                <h3>Stage 02 · Mutual Exclusion, Alpha Lease &amp; Provenance Snapshot</h3>
+                                <span class="count-badge">leaderboard/.runs/</span>
+                            </div>
+                            <div class="arch-detail-cols">
+                                <div class="arch-detail-box">
+                                    <h4>Hardware &amp; Lease Locks</h4>
+                                    <p>Acquires non-blocking <code>flock</code> on <code>batch.lock</code> and <code>run.lock</code> and verifies <code>alpha.owner</code> so two runs never share CPU, RAM, or NVMe.</p>
+                                    <code class="arch-code-pill">leaderboard/.runs/{alpha,batch,run}.lock</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Crash-Recovery Journals</h4>
+                                    <p>Persists active DB names before server start. If a run is killed by <code>SIGKILL</code>, the next invocation replays teardown before starting.</p>
+                                    <code class="arch-code-pill">leaderboard/.runs/&lt;system&gt;.{journal,active}.json</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Git &amp; Execution Profile</h4>
+                                    <p>Captures <code>source_snapshot(CODE_PATHS)</code>, <code>suite_sha256</code>, and <code>execution_profile</code> (<code>local_single_host</code>, <code>economic_single_vm</code>, or <code>paper_separated_vms</code>).</p>
+                                    <code class="arch-code-pill">source_snapshot() · execution_profile</code>
+                                </div>
+                            </div>
+                        </article>
+
+                        <article class="arch-detail-card" data-stage="3">
+                            <div class="arch-detail-head">
+                                <h3>Stage 03 · Three Benchmark Execution Lanes</h3>
+                                <span class="count-badge">run.py · run_macro.py · verbs.py</span>
+                            </div>
+                            <div class="arch-detail-cols">
+                                <div class="arch-detail-box">
+                                    <h4>3A · MICROBENCH LANE</h4>
+                                    <p>Seeds the CH-benCHmark dataset and times 8 isolated operations across 3 independent tries on fresh <code>bb_&lt;id&gt;</code> databases.</p>
+                                    <code class="arch-code-pill">python -m leaderboard.run &lt;system&gt; --machine &lt;id&gt;</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>3B · MACROBENCH LANE (S1–S6)</h4>
+                                    <p>Executes 6 stateful agent workflows in isolated subprocesses, supporting both Full-suite and <code>--native-only</code> campaign modes.</p>
+                                    <code class="arch-code-pill">python -m leaderboard.run_macro &lt;system&gt; --preset full --machine &lt;id&gt;</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>3C · VERB SCALING LANE (S0_verbs)</h4>
+                                    <p>Sweeps <code>fanout</code>, <code>depth</code>, <code>mutation_scale</code>, and <code>concurrency</code> in isolated process groups with verified cleanup.</p>
+                                    <code class="arch-code-pill">python -m leaderboard.verbs &lt;system&gt; --machine &lt;id&gt;</code>
+                                </div>
+                            </div>
+                        </article>
+
+                        <article class="arch-detail-card" data-stage="4">
+                            <div class="arch-detail-head">
+                                <h3>Stage 04 · System Integrations &amp; dblib Connectors</h3>
+                                <span class="count-badge">leaderboard/systems/&lt;system&gt;/</span>
+                            </div>
+                            <div class="arch-detail-cols">
+                                <div class="arch-detail-box">
+                                    <h4>Self-Hosted Engines</h4>
+                                    <p>Dolt, Doltgres, MatrixOne, SeekDB, PostgreSQL <code>FILE_COPY</code>, and Chronos keep metadata, connector code, and executable lifecycle hooks inside <code>leaderboard/systems/&lt;system&gt;/</code>.</p>
+                                    <code class="arch-code-pill">install → start → check → CONNECTOR → stop</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Managed Cloud Services</h4>
+                                    <p>Each hosted manifest declares public credential variable names. The runnable Neon and Xata connectors call <code>preflight()</code> and record SQL round-trip latency (<code>rtt_ms</code>). Tiger Cloud remains metadata-only.</p>
+                                    <code class="arch-code-pill">--client-location &lt;loc&gt; · rtt_ms probe</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Production Compute Placement</h4>
+                                    <p>The current policy assigns <code>m7a.2xlarge</code> and the same <code>gp3</code> profile to every database. A future per-database map may override it. Different profiles must use separate hardware cohorts.</p>
+                                    <code class="arch-code-pill">current: m7a.2xlarge + gp3 · future key: database</code>
+                                </div>
+                            </div>
+                        </article>
+
+                        <article class="arch-detail-card" data-stage="5">
+                            <div class="arch-detail-head">
+                                <h3>Stage 05 · Fail-Closed Validation, Cohort Grouping &amp; Static Assembly</h3>
+                                <span class="count-badge">validate*.py · build*.py · site.py</span>
+                            </div>
+                            <div class="arch-detail-cols">
+                                <div class="arch-detail-box">
+                                    <h4>Schema &amp; Provenance Validators</h4>
+                                    <p>Verifies <code>schema_version</code>, <code>suite_sha256</code>, <code>dataset_sha256</code>, clean teardown, and <code>execution_profile</code> before any record can rank.</p>
+                                    <code class="arch-code-pill">validate.py · validate_macro.py · verbs.py</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Profile &amp; Mode Cohort Builders</h4>
+                                    <p>Partitions tables by <code>execution_profile</code> and <code>native_only</code> so single-VM, separated-VM, and local runs never mix in one ranking.</p>
+                                    <code class="arch-code-pill">build.py · build_macro.py</code>
+                                </div>
+                                <div class="arch-detail-box">
+                                    <h4>Atomic Phase Bundle Swap</h4>
+                                    <p>Builds into a staging directory and atomically swaps into <code>leaderboard/.site/{local,alpha,prod}/</code>.</p>
+                                    <code class="arch-code-pill">python -m leaderboard.site --phase {local|alpha|prod}</code>
+                                </div>
+                            </div>
+                        </article>
+                    </div>
+
+                    <ul class="arch-legend" aria-label="Diagram key">
+                        <li><span class="arch-swatch"></span> Standard pipeline stage</li>
+                        <li><span class="arch-swatch arch-swatch-accent"></span> Official / primary data path</li>
+                        <li><span class="arch-swatch arch-swatch-warn"></span> DAPLab AWS Alpha staging path</li>
+                        <li><span class="arch-swatch arch-swatch-code"></span> Pluggable DB adapter boundary</li>
+                    </ul>
+                </div>
+            </section>
+
+            <section class="panel" id="lifecycle-diagram">
+                <div class="panel-head">
+                    <h2>2. Single-Run Lifecycle &amp; Fail-Closed Teardown</h2>
+                    <span class="count-badge">Zero leftover servers</span>
+                </div>
+                <p class="panel-note">Every run acquires an exclusive lock, replays any interrupted journal, and refuses to publish timings if database deletion or server shutdown fails.</p>
+
+                <div class="arch-diagram-frame" role="region" aria-label="Single-run lifecycle and crash recovery diagram">
+                    <svg class="arch-svg" viewBox="0 0 1120 228" role="img" aria-labelledby="life-svg-title life-svg-desc">
+                        <title id="life-svg-title">Single-Run Execution Lifecycle and Fail-Closed Recovery Bus</title>
+                        <desc id="life-svg-desc">Five sequential steps (Lock and Recover, Journal and Start, Execute Suite, Verify Teardown, Emit Valid Record) above a fail-closed error and cleanup bus.</desc>
+
+                        <rect class="node-card" x="20" y="20" width="192" height="76" rx="8"/>
+                        <text class="node-title" x="34" y="46">01 · Lock &amp; Recover</text>
+                        <text class="node-mono" x="34" y="68">flock .runs/run.lock</text>
+                        <text class="node-sub" x="34" y="84">Replay stale journal</text>
+
+                        <path class="edge" d="M 212 58 H 242" marker-end="url(#mk-ink)"/>
+
+                        <rect class="node-card" x="242" y="20" width="192" height="76" rx="8"/>
+                        <text class="node-title" x="256" y="46">02 · Journal &amp; Start</text>
+                        <text class="node-mono" x="256" y="68">write *.journal.json</text>
+                        <text class="node-sub" x="256" y="84">install → start → check</text>
+
+                        <path class="edge" d="M 434 58 H 464" marker-end="url(#mk-ink)"/>
+
+                        <rect class="node-accent" x="464" y="20" width="192" height="76" rx="8"/>
+                        <text class="node-title" x="478" y="46">03 · Execute Suite</text>
+                        <text class="node-mono" x="478" y="68">CONNECTOR + bb_&lt;id&gt;</text>
+                        <text class="node-sub" x="478" y="84">Micro, Macro, or Verbs</text>
+
+                        <path class="edge" d="M 656 58 H 686" marker-end="url(#mk-ink)"/>
+
+                        <rect class="node-card" x="686" y="20" width="192" height="76" rx="8"/>
+                        <text class="node-title" x="700" y="46">04 · Verify Clean</text>
+                        <text class="node-mono" x="700" y="68">verified_cleanup()</text>
+                        <text class="node-sub" x="700" y="84">Delete DB &amp; stop server</text>
+
+                        <path class="edge-accent" d="M 878 58 H 908" marker-end="url(#mk-accent)"/>
+
+                        <rect class="node-accent" x="908" y="20" width="192" height="76" rx="8"/>
+                        <text class="node-title" x="922" y="46">05 · Emit Record</text>
+                        <text class="node-mono" x="922" y="68">validate() &amp; publish</text>
+                        <text class="node-sub" x="922" y="84">Unlink journal &amp; unlock</text>
+
+                        <path class="edge-bad" d="M 338 96 V 126 H 782 M 560 96 V 146 M 782 96 V 126" marker-end="url(#mk-bad)"/>
+
+                        <rect class="node-bad" x="210" y="146" width="700" height="64" rx="8"/>
+                        <text class="node-bad-ink" x="228" y="172">Fail-Closed Teardown Bus (timeout, SQL error, dirty cleanup, or signal)</text>
+                        <text class="node-mono" x="228" y="194">Kills child process group · runs delete() + stop · records error</text>
+                    </svg>
+                </div>
+
+                <ul class="arch-legend" aria-label="Lifecycle diagram key">
+                    <li><span class="arch-swatch arch-swatch-accent"></span> Verified execution flow</li>
+                    <li><span class="arch-swatch arch-swatch-bad"></span> Fail-closed exception, timeout, or dirty-teardown path</li>
+                </ul>
+            </section>
+
+            <section class="panel" id="what-we-test">
+                <h2>3. Benchmark Suites &amp; Cohort Separation</h2>
+                <p class="panel-note">BranchBench evaluates database branching across three complementary suites while strictly isolating hardware and campaign cohorts.</p>
+                <dl class="rule-list">
+                    <div>
+                        <dt>Agent Workflows (<code>S1–S6</code>)</dt>
+                        <dd>Six stateful AI agent scenarios (<code>rl_env</code>, <code>context_mgmt</code>, <code>multi_agent</code>, <code>dev_agent</code>, <code>ops_agent</code>, <code>data_agent</code>) exercising nine Git-like verbs alongside concurrent SQL queries. Supports both Full-suite and <code>--native-only</code> campaign modes.</dd>
+                    </div>
+                    <div>
+                        <dt>Operations (<code>Micro</code>)</dt>
+                        <dd>Eight isolated operations (<code>time_to_first_query</code>, <code>branch_create</code>, <code>branch_connect</code>, <code>read</code>, <code>range_read</code>, <code>insert</code>, <code>update</code>, <code>range_update</code>) plus <code>load_time</code> and <code>provision_time</code> on a deterministic CH-benCHmark seed (<code>leaderboard/suite.json</code>).</dd>
+                    </div>
+                    <div>
+                        <dt>Verb Scaling (<code>S0_verbs</code>)</dt>
+                        <dd>Controlled micro-suite sweeping <code>fanout</code>, <code>depth</code>, <code>mutation_scale</code>, and <code>concurrency</code> via <code>python -m leaderboard.verbs &lt;system&gt; --machine &lt;id&gt;</code>.</dd>
+                    </div>
+                    <div>
+                        <dt>Hardware Cohorts</dt>
+                        <dd>Every artifact records <code>execution_profile</code> and only competes inside its matching profile group. The production target uses one fixed compute and storage profile. Per-database profiles require instance and volume provenance plus separate ranking groups before activation.</dd>
+                    </div>
+                </dl>
+            </section>
+
+            <section class="panel" id="local-architecture">
+                <h2>4. Phase Guide: <code>local</code> · <code>alpha</code> · <code>prod</code></h2>
+                <p class="panel-note">All three phases run the exact same runners and validators; the phase controls only hardware target, record selection, and UI affordances.</p>
+                <dl class="rule-list" id="alpha-architecture">
+                    <div>
+                        <dt>Local Dev (<code>local</code>)</dt>
+                        <dd><code>python -m leaderboard.serve --phase local</code> serves <code>http://127.0.0.1:8765/</code> with the <code>run.html</code> launcher and mint <code>LOCAL</code> badge, combining local runs with <code>leaderboard.mock</code> reference rows.</dd>
+                    </div>
+                    <div>
+                        <dt>AWS Alpha (<code>alpha</code>)</dt>
+                        <dd><code>./leaderboard/aws_alpha.sh {up,run,deploy-site,status,collapse}</code> requires the registered <code>project</code> tag, owner <code>billing-tag1</code>, and expected DAPLab account ID. The alpha environment is locked to <code>us-east-1</code>. Resource names follow <code>{project}-{owner}-{purpose}</code>. The worker stages git-tracked sources, retains lease ownership through artifact download, and tears down only resources with matching ownership tags.</dd>
+                    </div>
+                    <div id="submission-flow">
+                        <dt>Official Cloud (<code>prod</code>)</dt>
+                        <dd>The production site already publishes only allowlisted records that pass full validation and belong to a homogeneous cohort. The planned fleet launcher will run each self-hosted database on its own On-Demand <code>m7a.2xlarge</code> with a 200 GiB <code>gp3</code> data volume.</dd>
+                    </div>
+                </dl>
+            </section>
+
+            <section class="panel" id="prod-vs-local">
+                <h2>5. Phase Comparison Matrix</h2>
+                <div class="scroll">
+                    <table class="detail-table" aria-label="Comparison between Official Cloud prod, DAPLab AWS alpha, and Local Dev local phases">
+                        <thead>
+                            <tr>
+                                <th scope="col">Dimension</th>
+                                <th scope="col">Official Cloud (<code>prod</code>)</th>
+                                <th scope="col">DAPLab AWS Staging (<code>alpha</code>)</th>
+                                <th scope="col">Local Developer Mode (<code>local</code>)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">Build Command</th>
+                                <td><code>python -m leaderboard.site</code></td>
+                                <td><code>python -m leaderboard.site --phase alpha</code></td>
+                                <td><code>python -m leaderboard.site --phase local</code></td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Output Directory</th>
+                                <td><code>leaderboard/.site/prod/</code></td>
+                                <td><code>leaderboard/.site/alpha/</code></td>
+                                <td><code>leaderboard/.site/local/</code></td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Header Phase Badge</th>
+                                <td><strong>None</strong> (omitted from DOM)</td>
+                                <td>Compact amber <code>ALPHA</code> badge</td>
+                                <td>Compact mint <code>LOCAL</code> badge</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Record Selection</th>
+                                <td>Allowlisted in <code>publish.json</code>; clean git tree; <code>full</code> macro only</td>
+                                <td>All validated runs in <code>results/</code> and <code>macro/</code>; no mocks</td>
+                                <td>All validated runs plus <code>leaderboard.mock</code> reference rows</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Compute Placement</th>
+                                <td>Planned: one On-Demand <code>m7a.2xlarge</code> plus 200 GiB <code>gp3</code> per self-hosted database; fixed within one cohort</td>
+                                <td>One DAPLab EC2 worker; low-cost smoke profile is fixed to <code>t3a.xlarge</code>; not rankable</td>
+                                <td>Developer workstation</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">Published Pages</th>
+                                <td><code>index.html</code> only</td>
+                                <td><code>index.html</code>, <code>architecture.html</code>, <code>README.md</code></td>
+                                <td><code>index.html</code>, <code>run.html</code>, <code>architecture.html</code>, <code>README.md</code></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </section>
+</main>
+<footer class="site-footer shell"><span>BranchBench <span aria-hidden="true">·</span> Open benchmarks, every attempt published.</span><a href="index.html">Back to leaderboard</a></footer>
+<script>
+(() => {
+    const wb = document.getElementById('arch-workbench');
+    if (!wb) return;
+    const syncFallback = () => {
+        const activePath = wb.querySelector('input[name="arch-path"]:checked');
+        const activeStage = wb.querySelector('input[name="arch-stage"]:checked');
+        if (activePath) wb.dataset.activePath = activePath.id.replace('path-', '');
+        if (activeStage) wb.dataset.activeStage = activeStage.id.replace('stage-', '');
+        for (const el of wb.querySelectorAll('.arch-pill, .arch-step-tab')) {
+            const inp = el.querySelector('input');
+            el.classList.toggle('is-active', Boolean(inp && inp.checked));
+        }
+        for (const card of wb.querySelectorAll('.arch-detail-card')) {
+            const st = wb.querySelector(`#stage-${card.dataset.stage}`);
+            card.classList.toggle('is-active', Boolean(st && st.checked));
+        }
+    };
+    wb.addEventListener('change', syncFallback);
+    syncFallback();
+})();
+</script>
+</body>
+</html>

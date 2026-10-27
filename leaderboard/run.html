@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#eceff1">
+<title>Run a benchmark — BranchBench</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#wizard">Skip to benchmark setup</a>
+<header class="site-header shell">
+    <a class="brand" href="index.html" aria-label="BranchBench home"><svg class="brand-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="currentColor"/><path d="M12 9v20m0-10h7q7 0 7-7V9"/><g><circle cx="12" cy="9" r="3"/><circle cx="12" cy="29" r="3"/><circle cx="26" cy="9" r="3"/></g></svg><span class="brand-name">BranchBench<span class="brand-period">.</span></span><span class="phase-badge" data-phase="local">local</span></a>
+    <nav class="header-nav" aria-label="Main navigation"><a class="nav-link" href="index.html">Leaderboard</a><a class="nav-link" href="README.md">Methodology <span aria-hidden="true">↗</span></a></nav>
+    <div class="header-actions"><a class="button" href="https://github.com/elaineang/db-fork">GitHub <span aria-hidden="true">↗</span></a><a class="button button-primary" aria-current="page" href="run.html">Run a benchmark</a></div>
+</header>
+<main class="shell" id="wizard">
+    <h1 class="page-title">Run a benchmark</h1>
+    <p class="section-description">Run a single database in isolation on this machine, or scaffold a new database submission for the official <code>1 DB = 1 VM</code> leaderboard.</p>
+    <p class="run-dataset"><span id="run-dataset"></span> <a class="text-link" id="run-dataset-link" href="index.html#dataset">Dataset and operations</a> · <a class="text-link" href="architecture.html">1 DB = 1 VM architecture</a></p>
+    <form id="run-form" class="wizard-layout">
+        <fieldset id="run-config" class="wizard-card wizard-config">
+            <legend class="sr-only">Benchmark configuration</legend>
+            <section class="wizard-section" aria-labelledby="mode-title">
+                <h2 id="mode-title">Workflow</h2>
+                <fieldset class="option-grid"><legend class="sr-only">Workflow</legend>
+                    <label class="option-card"><input id="mode-existing" type="radio" name="wizard-mode" value="existing" checked><strong>Run an integrated DB</strong><span>Benchmark 1 database in isolation on this machine.</span></label>
+                    <label class="option-card"><input id="mode-submit" type="radio" name="wizard-mode" value="submit"><strong>Submit your own DB</strong><span>Generate <code>system.json</code>, adapter hooks, and PR steps for <code>1 DB = 1 VM</code>.</span></label>
+                </fieldset>
+            </section>
+            <section class="wizard-section" aria-labelledby="suite-title">
+                <h2 id="suite-title">Suite</h2>
+                <fieldset class="option-grid"><legend class="sr-only">Suite</legend>
+                    <label class="option-card"><input id="suite-macro" type="radio" name="suite" value="macro"><strong>Macrobench</strong><span>6 agent workflows on generated data, one attempt each.</span></label>
+                    <label class="option-card"><input id="suite-micro" type="radio" name="suite" value="micro" checked><strong>Microbench</strong><span>8 branch, read and write operations on one shared dataset, 3 tries each.</span></label>
+                </fieldset>
+            </section>
+            <section class="wizard-section" id="existing-db-section" aria-labelledby="databases-title">
+                <h2 id="databases-title">Database (1 per run)</h2><p class="wizard-description">Select one database to benchmark in isolation. Running one database at a time prevents thermal throttling and shared page-cache interference.</p>
+                <fieldset id="database-options" class="option-grid" aria-describedby="database-selection"><legend class="sr-only">Databases</legend></fieldset>
+                <p id="database-selection" class="database-selection" role="status">1 database selected</p>
+            </section>
+            <section class="wizard-section" id="custom-db-section" aria-labelledby="custom-db-title" hidden>
+                <h2 id="custom-db-title">Your database metadata</h2>
+                <p class="wizard-description">Database authors submit <code>system.json</code> and adapter code in a Pull Request — never local timing JSONs. A merged PR registers the integration. The production target assigns each self-hosted system to its own dedicated cloud VM (<code>1 DB = 1 VM</code>), but the fleet launcher is not implemented yet.</p>
+                <div class="wizard-fields">
+                    <label for="custom-name">Display name<input id="custom-name" name="custom-name" maxlength="64" value="MyForkDB" placeholder="e.g. MyForkDB" autocomplete="off"><span>Shown on the leaderboard table and charts.</span></label>
+                    <label for="custom-slug">Folder / adapter ID<input id="custom-slug" name="custom-slug" maxlength="40" pattern="[a-z][a-z0-9_]{1,39}" value="myforkdb" placeholder="e.g. myforkdb" autocomplete="off" spellcheck="false"><span>Start with a lowercase letter. Then use lowercase letters, digits, or underscores (<code>leaderboard/systems/&lt;id&gt;/</code>).</span></label>
+                </div>
+                <fieldset class="option-grid"><legend class="sr-only">Hosting model</legend>
+                    <label class="option-card"><input id="custom-hosted-no" type="radio" name="custom-hosted" value="no" checked><strong>Self-hosted</strong><span>Targets 1 dedicated reference VM for a production run.</span></label>
+                    <label class="option-card"><input id="custom-hosted-yes" type="radio" name="custom-hosted" value="yes"><strong>Managed service</strong><span>Cloud service benchmarked with region &amp; RTT badge.</span></label>
+                </fieldset>
+            </section>
+            <section class="wizard-section" id="macro-section" aria-labelledby="macro-title" hidden>
+                <h2 id="macro-title">Workload size</h2><p class="wizard-description">Every run covers all six workflows and starts only from committed sources. Use Quick locally to verify your adapter. A publishable Full run targets an isolated reference VM.</p>
+                <fieldset class="option-grid"><legend class="sr-only">Workload size</legend>
+                    <label class="option-card"><input id="preset-mini" type="radio" name="preset" value="mini" checked><strong>Quick</strong><span>Small workloads in minutes for local verification.</span></label>
+                    <label class="option-card"><input id="preset-full" type="radio" name="preset" value="full"><strong>Full</strong><span>Paper-size workload required for publication. Target: 1 dedicated VM per database.</span></label>
+                </fieldset>
+                <p id="macro-selection" class="database-selection" role="status"></p>
+            </section>
+            <section class="wizard-section" aria-labelledby="environment-title">
+                <h2 id="environment-title">Environment</h2><p class="wizard-description">Name this local machine for local runs, or preview the verification script for your database.</p>
+                <div class="wizard-fields"><label for="machine">Machine name<input id="machine" name="machine" required maxlength="64" pattern="[a-z0-9][a-z0-9._\-]{0,63}" placeholder="e.g. workstation-01" autocomplete="off" spellcheck="false" aria-describedby="machine-hint"><span id="machine-hint">Lowercase letters, numbers, dots, underscores, and hyphens.</span></label>
+                <label id="client-field" for="client-location" hidden>Client location<input id="client-location" name="client-location" maxlength="120" placeholder="e.g. US East" autocomplete="off"><span>Where the benchmark machine runs, not the database region.</span></label></div>
+                <details class="inline-more"><summary>Tools &amp; credentials</summary><ul id="database-requirements" class="database-requirements"></ul><div id="credential-requirements" hidden><p>Set these variables in Terminal, or enter them when prompted. <a class="text-link" href="README.md#hosted-connectors-not-implemented">Credential setup <span aria-hidden="true">↗</span></a></p></div></details>
+                <details class="inline-more"><summary>First run? Set up the runner</summary><p>Install uv, protoc, and the database tools listed above.</p><pre tabindex="0" aria-label="Runner setup commands"><code>uv sync --frozen
+uv run --frozen python build_protos.py
+source .venv/bin/activate</code></pre><p>On macOS, libpq’s tools may need adding to your PATH. <a class="text-link" href="README.md#quick-start">Full setup instructions <span aria-hidden="true">↗</span></a></p></details>
+            </section>
+        </fieldset>
+        <section class="wizard-card" aria-labelledby="script-title">
+            <div class="wizard-section">
+                <h2 id="script-title">Review &amp; run</h2><p class="wizard-description">The script updates as you change the settings. Nothing runs until you choose Run in Terminal.</p>
+                <div class="command-card"><div><span>Bash · runs each database, then rebuilds this machine’s leaderboard</span><button id="copy-command" type="button" disabled>Copy script</button></div><pre tabindex="0" role="region" aria-label="Benchmark script"><code id="run-command"># Enter your machine name to preview the script.</code></pre></div>
+                <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+                <p id="launch-status" class="launch-status" role="status" aria-live="polite"></p>
+                <details id="launcher-setup" class="inline-more" open hidden><summary>Enable one-click runs</summary><p>Start the local server once from the repository root, then open this page from it. The published site has no launcher.</p><pre tabindex="0" aria-label="Command that starts the local launcher"><code>python -m leaderboard.serve --phase local</code></pre><p>A page opened as a file can show the script but cannot open Terminal.</p></details>
+                <p class="wizard-run-note" id="run-note"></p>
+            </div>
+            <footer class="wizard-actions"><a class="text-link" href="index.html">View leaderboard</a><button id="run-benchmark" class="button button-primary" type="button" disabled>Run in Terminal<span aria-hidden="true"> ↗</span></button></footer>
+        </section>
+    </form>
+    <section class="wizard-workflow" aria-labelledby="workflow-title">
+        <h2 id="workflow-title">How a run works</h2>
+        <p class="wizard-description" id="run-shape"></p>
+        <ol class="run-steps" id="steps-macro" hidden>
+            <li><strong>Validate.</strong> Check for committed sources, all six workflows, a runnable system and a free port. Nothing runs if a check fails.</li>
+            <li><strong>Run each workflow.</strong> Seed the workflow’s own database, run its steps and record the completion time.</li>
+            <li><strong>Verify and clean up.</strong> Check the workflow’s results, delete its database and save the attempt’s evidence as JSON.</li>
+            <li><strong>Rebuild.</strong> Rebuild the leaderboard. A run that fails validation is listed below the board with its reason.</li>
+        </ol>
+        <ol class="run-steps" id="steps-micro">
+            <li><strong>Prepare and load.</strong> Create a temporary database and load the shared dataset.</li>
+            <li><strong>Measure.</strong> Time branch, read and write operations with identical settings.</li>
+            <li><strong>Clean up and save.</strong> Remove the run’s resources and save timings and run details as JSON.</li>
+            <li><strong>Rebuild.</strong> Rebuild the leaderboard from valid results. Incompatible history is listed with its reason.</li>
+        </ol>
+        <details class="inline-more"><summary>How results reach the leaderboard</summary><p>The runner saves a JSON result for each database: timing attempts, load and setup times, and environment details. <code>python -m leaderboard.site --phase local</code> validates every result on this machine, lists incompatible or failed runs with their reasons, and builds this machine’s site under <code>leaderboard/.site/local/</code>. Historical result files are kept.</p><p>Results stay on your machine. The published site is assembled separately from the records named in <code>leaderboard/publish.json</code>; nothing run from this page is published by it.</p></details>
+    </section>
+</main>
+<footer class="site-footer shell"><span>BranchBench <span aria-hidden="true">·</span> Open benchmarks, every attempt published.</span><a href="README.md#what-is-measured">How we measure <span aria-hidden="true">↗</span></a></footer>
+<script src="data.js"></script>
+<script>
+const SYSTEMS = systems;
+const SCENARIOS = ['rl_env', 'context_mgmt', 'multi_agent', 'dev_agent', 'ops_agent', 'data_agent'];
+function shellQuote(value) { return "'" + value.replaceAll("'", "'\\''") + "'"; }
+function commandsFor(systems, machine, location, macro = null) {
+    if (!systems.length || systems.some(system => !Object.hasOwn(SYSTEMS, system))) throw new Error('Choose at least one supported database.');
+    if (!machine) throw new Error('Enter a machine name to preview the script.');
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(machine)) throw new Error('Use a valid machine name.');
+    const hosted = systems.some(system => SYSTEMS[system].hosted === 'yes');
+    if (macro) {
+        if (hosted) throw new Error('Macrobench runs only on local databases.');
+        if (!['mini', 'full'].includes(macro.preset)) throw new Error('Choose the Quick or Full workload.');
+        // A failed run still rebuilds the development site; the script keeps the FIRST failure's exit status, a build failure only when every run passed.
+        const runs = systems.map(system => `python -m leaderboard.run_macro ${system} --preset ${macro.preset} --machine ${shellQuote(machine)} || keep $?`);
+        return ['status=0', 'keep() { [ "$status" -ne 0 ] || status=$1; }', ...runs, 'python -m leaderboard.site --phase local || keep $?', 'exit "$status"'].join('\n');
+    }
+    if (hosted && (!location.trim() || location.length > 120 || /[\x00-\x1f\x7f]/.test(location))) throw new Error('Enter a valid client location for managed databases.');
+    const commands = systems.map(system => `python -m leaderboard.run ${system} --machine ${shellQuote(machine)}${SYSTEMS[system].hosted === 'yes' ? ` --client-location ${shellQuote(location.trim())}` : ''}`);
+    return [...commands, 'python -m leaderboard.site --phase local'].join(' &&\n');
+}
+function submissionScaffold(name, slug, hosted, machine, macro) {
+    const cleanName = (name || '').trim() || 'MyForkDB';
+    const cleanSlug = (slug || '').trim();
+    if (!/^[a-z][a-z0-9_]{1,39}$/.test(cleanSlug)) throw new Error('Use a valid folder/adapter ID that starts with a lowercase letter.');
+    const hostVal = hosted ? 'yes' : 'no';
+    const sysJson = JSON.stringify({system: cleanName, proprietary: 'no', hosted: hostVal, tuned: 'no', tags: ['SQL', 'copy-on-write', 'branching'], requirements: 'Add the database client and required tools to PATH.', credentials: hosted ? [`${cleanSlug.toUpperCase()}_API_KEY`] : []}, null, 2);
+    const localMachine = /^[a-z0-9][a-z0-9._-]{0,63}$/.test(machine || '') ? machine : 'local-dev';
+    const runCmd = macro
+        ? `python -m leaderboard.run_macro ${cleanSlug} --preset mini --machine ${shellQuote(localMachine)}`
+        : `python -m leaderboard.run ${cleanSlug} --machine ${shellQuote(localMachine)}`;
+    const lifecycleLines = hosted
+        ? [`# 2. Implement hosted Connector contract in leaderboard/systems/${cleanSlug}/connector.py:`,
+           `#    - Export CONNECTOR = YourConnector() (subclassing leaderboard.connector.Connector)`,
+           `#    - Declare credential variable names in system.json, then implement region, service, scope(), preflight(), provision(), load(), delete(), exists(), version()`]
+        : [`# 2. Add executable VM lifecycle scripts in leaderboard/systems/${cleanSlug}/:`,
+           `#    - leaderboard/systems/${cleanSlug}/install  (optional: install binary/package inside the VM)`,
+           `#    - leaderboard/systems/${cleanSlug}/start    (start server daemon and write leaderboard/.runs/${cleanSlug}.pid)`,
+           `#    - leaderboard/systems/${cleanSlug}/check    (exit 0 once server accepts connections)`,
+           `#    - leaderboard/systems/${cleanSlug}/stop     (stop server daemon cleanly)`,
+           `chmod +x leaderboard/systems/${cleanSlug}/start leaderboard/systems/${cleanSlug}/check leaderboard/systems/${cleanSlug}/stop`,
+           ``,
+           `# 3. Implement Connector contract in leaderboard/systems/${cleanSlug}/connector.py:`,
+           `#    - Export CONNECTOR = YourConnector() (subclassing leaderboard.connector.Connector)`];
+    const stepNum = hosted ? 3 : 4;
+    return [
+        `# 1. Create the system integration folder and metadata:`,
+        `mkdir -p leaderboard/systems/${cleanSlug}`,
+        `cat <<'EOF' > leaderboard/systems/${cleanSlug}/system.json`,
+        sysJson,
+        `EOF`,
+        ``,
+        ...lifecycleLines,
+        ``,
+        `# ${stepNum}. Verify locally on 1 database in isolation, then open a PR. A merged PR registers the integration:`,
+        runCmd,
+        `python -m leaderboard.site --phase local`,
+    ].join('\n');
+}
+const systemDisplaySlug = system => system.system.toLowerCase().replace(/\s+/g, '-');
+const form = document.getElementById('run-form');
+const el = id => document.getElementById(id);
+function renderSystems() {
+    const choices = Object.entries(SYSTEMS).sort(([, a], [, b]) => (a.hosted === 'yes') - (b.hosted === 'yes') || a.system.localeCompare(b.system));
+    const preferred = Object.hasOwn(SYSTEMS, 'dolt_mysql') ? 'dolt_mysql' : choices[0]?.[0];
+    el('database-options').append(...choices.map(([key, system]) => {
+        const label = document.createElement('label'); label.className = 'option-card';
+        const input = document.createElement('input'); input.type = 'radio'; input.name = 'database'; input.value = key;
+        input.id = `database-${key.replaceAll('_', '-')}`; input.checked = key === preferred;
+        const icon = document.createElement('span'); icon.className = 'system-icon'; icon.dataset.system = systemDisplaySlug(system); icon.textContent = system.system[0];
+        const name = document.createElement('strong'); name.textContent = system.system;
+        const protocol = document.createElement('span'); protocol.textContent = system.tags.find(tag => tag.endsWith(' protocol')) || system.tags[0];
+        const hosting = document.createElement('small'); hosting.textContent = system.hosted === 'yes' ? 'Managed service' : 'Self-hosted';
+        label.append(input, icon, name, protocol, hosting);
+        return label;
+    }));
+}
+renderSystems();
+// A status region is announced only when its text actually changes, not on every keystroke that rewrites the same words.
+const say = (id, text) => { if (el(id).textContent !== text) el(id).textContent = text; };
+// The launch button's label; the arrow that marks it as leaving the page is drawn, not read aloud.
+function runLabel(text, leaves = false) {
+    el('run-benchmark').textContent = text;
+    if (leaves) { const arrow = document.createElement('span'); arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = ' ↗'; el('run-benchmark').append(arrow); }
+}
+const localLauncher = location.protocol === 'http:' && location.hostname === '127.0.0.1';
+let previewVersion = 0, previewTimer, preparedRun = null, launching = false;
+function refreshPreview() {
+    if (launching) return;
+    clearTimeout(previewTimer);
+    const version = ++previewVersion;
+    preparedRun = null;
+    const submitMode = el('mode-submit') && el('mode-submit').checked;
+    el('existing-db-section').hidden = submitMode;
+    el('custom-db-section').hidden = !submitMode;
+    const systems = [...form.querySelectorAll('input[name="database"]:checked')].map(input => input.value);
+    const selected = systems.map(system => SYSTEMS[system]), hosted = submitMode ? el('custom-hosted-yes').checked : selected.some(system => system.hosted === 'yes');
+    const macro = el('suite-macro').checked ? {preset: el('preset-full').checked ? 'full' : 'mini'} : null;
+    el('macro-section').hidden = !macro;
+    for (const input of form.querySelectorAll('input[name="preset"]')) input.disabled = !macro;
+    describeSuite(macro);
+    if (submitMode) {
+        el('client-field').hidden = true; el('client-location').required = false; el('client-location').disabled = true;
+        el('credential-requirements').hidden = true;
+        say('copy-status', ''); el('copy-command').textContent = 'Copy script';
+        el('run-benchmark').disabled = true; runLabel('Run in Terminal', true);
+        el('launcher-setup').hidden = true;
+        try {
+            el('run-command').textContent = submissionScaffold(el('custom-name').value, el('custom-slug').value, hosted, el('machine').value, macro);
+            el('copy-command').disabled = false;
+            say('launch-status', 'Copy the scaffold above to register your database, test locally, and submit a PR for 1 DB = 1 VM execution.');
+        } catch (error) {
+            el('run-command').textContent = `# ${error.message}`;
+            el('copy-command').disabled = true;
+            say('launch-status', error.message);
+        }
+        return;
+    }
+    const selectionError = systems.length ? '' : 'Select at least one database.';
+    const firstDatabase = form.querySelector('input[name="database"]');
+    if (firstDatabase) firstDatabase.setCustomValidity(selectionError);
+    say('database-selection', selectionError || `${systems.length} database${systems.length === 1 ? '' : 's'} selected`);
+    el('client-field').hidden = !hosted; el('client-location').required = hosted; el('client-location').disabled = !hosted;
+    el('database-requirements').replaceChildren(...selected.map(system => {
+        const item = document.createElement('li'), name = document.createElement('strong'), detail = document.createElement('div'), description = document.createElement('p');
+        name.textContent = system.system; description.textContent = system.requirements; detail.append(description);
+        if (system.credentials.length) {
+            const keys = document.createElement('div'); keys.className = 'credential-names';
+            keys.append(...system.credentials.map(key => { const code = document.createElement('code'); code.textContent = key; return code; }));
+            detail.append(keys);
+        }
+        item.append(name, detail); return item;
+    }));
+    el('credential-requirements').hidden = !hosted;
+    say('copy-status', ''); el('copy-command').textContent = 'Copy script'; el('copy-command').disabled = true;
+    el('run-benchmark').disabled = true; runLabel('Run in Terminal', true);
+    el('launcher-setup').hidden = localLauncher;
+    const config = {systems, machine: el('machine').value, location: hosted ? el('client-location').value.trim() : '',
+        ...(macro ? {suite: 'macro', preset: macro.preset} : {})};
+    try {
+        el('run-command').textContent = commandsFor(systems, config.machine, config.location, macro);
+    } catch (error) {
+        el('run-command').textContent = `# ${error.message}`;
+        say('launch-status', error.message);
+        return;
+    }
+    el('copy-command').disabled = false;
+    say('launch-status', localLauncher ? 'Updating the script for this machine…' : 'Start the local launcher below to enable Run in Terminal.');
+    if (localLauncher) previewTimer = setTimeout(() => prepareRun(config, version), 200);
+}
+function describeSuite(macro) {
+    const preset = macro && (macro.preset === 'full' ? 'Full' : 'Quick'), rows = Object.values(suite.dataset.row_counts);
+    el('run-shape').textContent = macro ? `The selected database runs all ${SCENARIOS.length} workflows, one attempt each, in an isolated run.` : `The selected database runs ${suite.rows.length} operations, ${suite.tries} tries each, in an isolated run.`;
+    el('steps-macro').hidden = !macro; el('steps-micro').hidden = Boolean(macro);
+    el('run-dataset-link').href = macro ? 'index.html#workflows' : 'index.html#dataset';
+    el('run-dataset-link').textContent = macro ? 'Workflow definitions' : 'Dataset and operations';
+    el('run-dataset').textContent = macro
+        ? `${preset} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${macro.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
+        : `The CH-benCHmark seed, identical for every database: ${rows.reduce((total, count) => total + count, 0).toLocaleString('en-US')} rows across ${rows.length} tables. Reads and writes target ${suite.table}, initially ${suite.dataset.row_counts[suite.table].toLocaleString('en-US')} rows.`;
+    el('run-note').textContent = macro
+        ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. A merged PR registers the adapter. Production execution remains a separate maintainer step until fleet automation exists.'
+        : 'Commit source changes first. Terminal prompts for missing service credentials with input hidden. A merged PR registers the connector. Production execution remains a separate maintainer step until fleet automation exists.';
+    say('macro-selection', macro ? `All ${SCENARIOS.length} workflows · ${preset} workloads` : '');
+}
+form.addEventListener('submit', event => event.preventDefault());
+form.addEventListener('input', refreshPreview);
+if (location.hash === '#agent-workflows') el('suite-macro').checked = true;
+async function prepareRun(config, version) {
+    try {
+        const response = await fetch('/api/preview', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(config), signal: AbortSignal.timeout(5000)});
+        const result = await response.json();
+        if (version !== previewVersion) return;
+        if (!response.ok) { say('launch-status', result.error || 'Unable to prepare this run.'); return; }
+        if (typeof result.script !== 'string') throw new Error('Launcher unavailable.');
+        preparedRun = {...config, script: result.script};
+        el('run-command').textContent = result.script;
+        el('run-benchmark').disabled = !result.can_launch;
+        el('launcher-setup').hidden = true;
+        say('launch-status', result.can_launch ? 'Ready to open a new Terminal window.' : 'One-click launch requires macOS. You can copy the script instead.');
+    } catch {
+        if (version === previewVersion) {
+            say('launch-status', 'Local launcher unavailable. Start it below to enable Run in Terminal.');
+            el('launcher-setup').hidden = false;
+        }
+    }
+}
+el('run-benchmark').addEventListener('click', async () => {
+    if (!preparedRun || launching || !form.reportValidity()) return;
+    launching = true;
+    el('run-benchmark').disabled = true; el('run-config').disabled = true;
+    runLabel('Opening Terminal…'); say('launch-status', 'Opening your reviewed script in Terminal…');
+    try {
+        const response = await fetch('/api/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(preparedRun), signal: AbortSignal.timeout(25000)});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not open Terminal.');
+        runLabel('Opened in Terminal');
+        say('launch-status', result.message);
+    } catch (error) {
+        el('run-benchmark').disabled = false; runLabel('Run in Terminal', true);
+        say('launch-status', error.name === 'TypeError' || error.name === 'TimeoutError' ? 'Could not confirm launch. Check Terminal before retrying, or copy the script.' : error.message);
+    } finally {
+        launching = false; el('run-config').disabled = false;
+    }
+});
+el('copy-command').addEventListener('click', async () => {
+    try {
+        await navigator.clipboard.writeText(el('run-command').textContent);
+        el('copy-command').textContent = 'Copied'; say('copy-status', 'Script copied.');
+    } catch {
+        const range = document.createRange(); range.selectNodeContents(el('run-command'));
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        say('copy-status', 'Commands selected. Press Ctrl+C or ⌘C to copy.');
+    }
+});
+refreshPreview();
+</script>
+</body>
+</html>
