@@ -6,9 +6,9 @@ From the repository root:
     python -m leaderboard.serve --phase local   # development preview with the Terminal launcher
 
 All assemble the phase's site first (leaderboard.site), then serve only that
-directory. Production serves index.html, styles.css, the two data files, the six
-workflow diagram PNGs and the published raw records. It has no wizard, launcher routes,
-README or hardware requirements. Alpha serves all validated records, architecture.html,
+directory. Production serves index.html, styles.css, README.md, the two data files, the
+six workflow diagram PNGs and the published raw records. It has no wizard, launcher routes
+or hardware requirements. Alpha serves all validated records, architecture.html,
 README.md and the hardware requirements without mock rows or launcher routes.
 """
 

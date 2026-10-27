@@ -196,7 +196,7 @@ assert.equal(mount(data, [], null, '#dataset?operation=nope').run('state.op'), '
 
 // Header, tabs and production framing.
 assert.equal(elements.get('nav-board').href, '#microbench'); assert.equal(elements.get('nav-workflows').href, '#workflows?workflow=rl_env'); assert.equal(elements.get('nav-operations').href, '#dataset?operation=read');
-assert.equal(elements.get('doc-nav').href, 'README.md', 'Local serves its own README');
+assert.equal(elements.get('doc-nav').getAttribute('href'), 'README.md', 'Local serves its own README');
 assert.equal(elements.get('nav-run').removed, undefined, 'The local phase links its run wizard from the header');
 assert.doesNotMatch(html, /dev-banner|Development preview|Development diagnostics|Illustrative previews|popover|class="eyebrow"/, 'No preview or development framing, no popovers, no kicker labels');
 const tabs = elements.get('selectors-suite').children;
@@ -215,7 +215,7 @@ assert.ok(at('id="macro-view"') < at('id="micro-view"'), 'The macrobench comes f
 assert.ok(at('id="selectors-suite"') < at('id="macro-groups"'), 'Tabs, then the table, in one card');
 assert.ok(at('id="selectors-mode"') < at('id="chip-hosted"') && at('id="chip-tag"') < at('id="groups"'), 'Every microbench filter sits in the toolbar above its tables');
 assert.doesNotMatch(html, /<select|Rank by/, 'Sorting is the column headers\' job, as in any data table; there is no separate rank control');
-assert.match(html, /<div class="header-actions"><a class="button" href="https:\/\/github\.com\/elaineang\/db-fork">GitHub[^<]*<span aria-hidden="true">↗<\/span><\/a><a class="button button-primary" id="nav-run" href="run\.html">Run a benchmark<\/a><\/div>/, 'Run a benchmark is the header\'s call to action');
+assert.match(html, /<div class="header-actions"><a class="button" href="https:\/\/github\.com\/branch-bench\/BranchBench2">Engine source[^<]*<span aria-hidden="true">↗<\/span><\/a><a class="button button-primary" id="nav-run" href="run\.html">Run a benchmark<\/a><\/div>/, 'Run a benchmark is the header\'s call to action');
 assert.ok(at('id="macro-groups"') < at('id="macro-breakdowns"') && at('id="macro-breakdowns"') < at('id="workflows"') && at('id="workflows"') < at('id="macro-guide"'), 'The board, its evidence, then the definitions of its columns, then the methodology');
 assert.ok(at('id="groups"') < at('id="breakdowns"') && at('id="breakdowns"') < at('id="dataset"') && at('id="dataset"') < at('id="methodology"'), 'Microbench results, their breakdown, then what is measured');
 
@@ -807,7 +807,7 @@ assert.equal(many.observers.intersection.length, 0, 'Nothing is animated for an 
 assert.equal(headRow(boards(many)[0]).length, 11, 'Nine workflow columns between system and completion');
 assert.equal(classNodes(many.elements.get('macro-groups'), 'done-count')[0].textContent, '9 / 9');
 
-// Production and alpha: the same page with no developer wizard affordances; alpha still links bundled README and excluded records.
+// Production and alpha: the same page with no developer wizard affordances; both link the bundled README, alpha also its excluded records.
 // Phase badge: shown in local ('local') and alpha ('alpha'), completely removed from the DOM in prod.
 assert.equal(macroEl('phase-badge').removed, undefined);
 assert.equal(macroEl('phase-badge').hidden, false);
@@ -816,8 +816,8 @@ assert.equal(macroEl('phase-badge').getAttribute('data-phase'), 'local');
 const prod = mount(data, [], macroData, '#agent-workflows', 'prod');
 assert.equal(prod.elements.get('nav-run').removed, true, 'The run wizard is not in the production page');
 assert.equal(prod.elements.get('phase-badge').removed, true, 'Production removes the phase badge completely');
-assert.equal(prod.elements.get('doc-nav').href, 'https://github.com/elaineang/db-fork/blob/main/leaderboard/README.md');
-assert.equal(prod.elements.get('doc-macro').href, 'https://github.com/elaineang/db-fork/blob/main/leaderboard/README.md#agent-workflows');
+assert.equal(prod.elements.get('doc-nav').getAttribute('href'), 'README.md', 'Production serves its bundled README');
+assert.equal(prod.elements.get('doc-macro').getAttribute('href'), 'README.md#agent-workflows');
 assert.equal(rowsOf(prod).length, 3);
 prod.document.getElementById('rank-data_agent-abc123def456').click();
 assert.equal(prod.run('window.location.hash'), '#agent-workflows?workflow=data_agent');
@@ -830,7 +830,7 @@ assert.equal(alpha.elements.get('phase-badge').removed, undefined, 'Alpha keeps 
 assert.equal(alpha.elements.get('phase-badge').hidden, false);
 assert.equal(alpha.elements.get('phase-badge').textContent, 'alpha');
 assert.equal(alpha.elements.get('phase-badge').getAttribute('data-phase'), 'alpha');
-assert.equal(alpha.elements.get('doc-nav').href, 'README.md', 'Alpha serves its bundled README');
+assert.equal(alpha.elements.get('doc-nav').getAttribute('href'), 'README.md', 'Alpha serves its bundled README');
 assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag === 'a').href, 'dolt/macro/20261010/campaign_deadbeef.json', 'Alpha links bundled excluded records');
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');

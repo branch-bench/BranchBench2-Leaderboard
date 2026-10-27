@@ -1,7 +1,6 @@
 /* Boot, state, routing and render. The phase is build configuration written into data.js; nothing in the URL can change it. */
 const PHASE = typeof site === 'undefined' ? 'prod' : site.phase;
 const PROD = PHASE !== 'local';
-const DOCS = PHASE === 'prod' ? 'https://github.com/elaineang/db-fork/blob/main/leaderboard/README.md' : 'README.md';
 const allOn = values => Object.fromEntries(values.map(v => [v, true]));
 // The page opens on the agent workflows whenever their data is built. Each suite keeps its own selections.
 const state = {
@@ -96,7 +95,6 @@ function render() {
     syncScrollHints();
 }
 
-for (const id of ['doc-nav', 'doc-scoring', 'doc-macro', 'doc-footer']) el(id).href = el(id).getAttribute('href').replace(/^README\.md/, DOCS);
 if (PROD) el('nav-run').remove();  // production has no run wizard
 if (PHASE === 'prod') el('phase-badge').remove();
 else {
