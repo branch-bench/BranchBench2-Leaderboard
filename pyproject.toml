@@ -8,16 +8,14 @@ dependencies = [
     # results record this revision; an editable or path install is rejected.
     "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@2006244acc336387d9f547301265c17815c70d33",
     "aiomysql",  # Async exec on the MySQL-protocol adapters (dolt_mysql, matrixone, seekdb)
-    "bauplan>=0.3.4",  # bauplan adapter
-    "duckdb>=1.5.6,<2",  # bauplan adapter; duckdb 2 dropped fetch_arrow_table
     "protobuf>=6.31.1,<7",  # Effective workload configs are textprotos
     "psycopg[binary]>=3.0",  # chronos adapter
     "psycopg-pool",  # Async exec on the Postgres-protocol adapters
     "psycopg2-binary",  # Postgres-protocol connectors and adapters
     "pyarrow>=22,<23",  # run_macro reads the child's parquet evidence
     "pymysql",  # MySQL-protocol adapters
-    "requests",  # neon, xata and terminusdb adapters
-    "sqlglot>=30.22.0",  # bauplan and terminusdb adapters
+    "requests",  # neon and xata adapters
+    "sqlglot>=30.22.0",  # chronos adapter
 ]
 
 [project.optional-dependencies]
