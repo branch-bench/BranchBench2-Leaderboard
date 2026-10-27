@@ -31,7 +31,9 @@ from leaderboard.validate_macro import (
 CHILD = {"exit_code": 0, "ended": "exited", "error": None, "deadline_sec": 60, "log_tail": ""}
 SOURCE = {"commit": "0" * 40, "dirty": False, "changed_during_run": False, "source_sha256": "1" * 64}
 ENV = {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30}
-PROVENANCE = {"source": SOURCE, "lock_sha256": "4" * 64, "python": "3.13.14", "platform": "Darwin 27.0.0 arm64", "environment": ENV}
+ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/ElaineAng/db-fork.git", "commit": "2" * 40}
+PROVENANCE = {"source": SOURCE, "lock_sha256": "4" * 64, "engine": ENGINE, "python": "3.13.14", "platform": "Darwin 27.0.0 arm64",
+              "environment": ENV}
 CAMPAIGN = {"id": "89abcdef", "preset": "mini", "scenarios": list(SCENARIOS), "machine": "box", "started": "2026-10-10T10:00:00+00:00"}
 
 
@@ -56,7 +58,7 @@ def invariants(**changes) -> dict:
 
 def config_block(scenario: str = "rl_env", preset: str = "mini") -> dict:
     base = config_path(scenario, preset)
-    _, effective = run_macro.effective_config(base, 7, "bb_00000000")
+    _, effective = run_macro.effective_config(base, "bb_00000000")
     return {"preset": preset, "base_config_sha256": sha256(base), "config_sha256": workload_digest(effective), "effective": effective}
 
 
@@ -216,7 +218,7 @@ def attempt_payload(**changes) -> dict:
     attempt_id, scenario = changes.get("attempt_id", "bb_0123abcd"), changes.get("scenario", "rl_env")
     campaign = changes.get("campaign", CAMPAIGN)
     return {
-        "schema_version": 2, "suite": "macro-1", "attempt_id": attempt_id, "campaign": copy.deepcopy(campaign), **meta,
+        "schema_version": 3, "suite": "macro-1", "attempt_id": attempt_id, "campaign": copy.deepcopy(campaign), **meta,
         "scenario": scenario, "date": "2026-10-10", "machine": "box", "version": "1.81.2",
         "outcome": {"status": "verified", "reasons": [], "elapsed_sec": 12.5, "setup_sec": 1.5, "completion_sec": 12.5},
         "cleanup": {"status": "verified", "detail": f"{attempt_id} deleted and absent"},
@@ -230,7 +232,7 @@ def attempt_payload(**changes) -> dict:
 
 def campaign_record(**changes) -> dict:
     meta = load_system("dolt_mysql")
-    return {"schema_version": 2, "suite": "macro-1", "record": "campaign", **CAMPAIGN, "system": meta["system"],
+    return {"schema_version": 3, "suite": "macro-1", "record": "campaign", **CAMPAIGN, "system": meta["system"],
             "finished": "2026-10-10T11:00:00+00:00", "aborted": None, "server": {"started_here": True, "stop": "stopped"},
             "attempts": {}, "version": "1.81.2", **copy.deepcopy(PROVENANCE), **changes}
 
@@ -485,18 +487,18 @@ class Runner(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "fixture")
         self.out = self.board  # generated attempts under the board must not count as source changes
-        self.server = mock.Mock(needs_psql=False, backend=7)
+        self.server = mock.Mock(needs_psql=False, environment=())
         self.server.scope.return_value = {"host": "127.0.0.1", "port": 1}
         self.server.exists.return_value = False
         self.server.version.return_value = "1.81.2"
         self.runs = self.board / ".runs"
         self.pid = self.runs / "dolt_mysql.pid"
 
-        def start(sysdir):  # like the start scripts: the pid file is the evidence of what was launched
+        def start(sysdir, env):  # like the start scripts: the pid file is the evidence of what was launched
             self.runs.mkdir(exist_ok=True)
             self.pid.write_text(f"{os.getpid()}\n")
 
-        def lifecycle(sysdir, step):  # like the stop scripts: a successful stop removes the pid file
+        def lifecycle(sysdir, step, env):  # like the stop scripts: a successful stop removes the pid file
             if step == "stop" and self.stop_ok:
                 self.pid.unlink(missing_ok=True)
             return self.stop_ok
@@ -512,10 +514,13 @@ class Runner(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.children = []
+        self.child_envs = []
         self.evidence = lambda run_id, key: good_evidence(run_id=run_id, scenario=key)
         self.child = {**CHILD}
 
-        def fake_child(config, outdir, deadline_sec):
+        def fake_child(system, config, outdir, deadline_sec, env):
+            self.assertEqual(system, "dolt_mysql")
+            self.child_envs.append(env)
             self.children.append(config.read_text())
             run_id = outdir.name
             key = next((k for k in SCENARIOS if f"{k} {{" in self.children[-1]), "rl_env")
@@ -543,7 +548,7 @@ class Runner(unittest.TestCase):
         return json.loads(path.read_text())
 
     def stopped(self) -> None:
-        micro.lifecycle.assert_called_once_with(self.sysdir, "stop")
+        micro.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
 
     def test_verified_attempt_is_published_with_provenance_and_clean_state(self):
         self.assertEqual(self.campaign(), 0)
@@ -561,13 +566,15 @@ class Runner(unittest.TestCase):
         self.server.delete.assert_called_once_with(a["attempt_id"])
         self.stopped()
         config = self.children[0]
-        self.assertIn(f'db_name: "{a["attempt_id"]}"', config)
-        self.assertNotIn("cleanup: true", config)
-        self.assertIn("backend: DOLT_MYSQL", config)
-        self.assertNotIn("existing_db", config)
+        self.assertIn(f'run_id: "{a["attempt_id"]}"', config)
+        self.assertNotIn("database_setup", config)
+        self.assertNotIn("backend:", config)
         self.assertEqual(a["config"]["preset"], "mini")
         self.assertEqual(a["config"]["effective"]["workload"]["rl_env"]["tasks"], 2, "the complete normalized workload is stored")
         self.assertNotIn("run_id", a["config"]["effective"])
+        self.assertEqual(a["engine"]["name"], "db-fork")
+        self.assertEqual(self.child_envs[0]["PYTHON"], sys.executable)
+        self.assertNotIn("DBFORK_NATIVE_ONLY", self.child_envs[0])
         record = self.record()
         self.assertEqual(validate_campaign(path.parent / f"campaign_{record['id']}.json", self.board), [])
         self.assertEqual(record["attempts"], {"rl_env": a["attempt_id"]})
@@ -579,14 +586,20 @@ class Runner(unittest.TestCase):
         self.assertEqual((campaigns, [x["reason"] for x in excluded]), ([], ["failed validation: subset run: 1 of 6 workflows selected"]),
                          "a one-workflow test campaign fails only the all-six check")
 
-    def test_workload_identity_ignores_run_ids_and_backend_only(self):
+    def test_workload_identity_ignores_run_ids_and_deprecated_fields(self):
         base = config_path("rl_env", "mini")
-        _, dolt = run_macro.effective_config(base, 1, "bb_00000001")
-        _, dolt_mysql = run_macro.effective_config(base, 7, "bb_00000002")
-        _, full = run_macro.effective_config(config_path("rl_env", "full"), 1, "bb_00000001")
-        self.assertEqual(workload_digest(dolt), workload_digest(dolt_mysql))
-        self.assertNotEqual(workload_digest(dolt), workload_digest(full))
-        self.assertEqual(dolt["database_setup"], {"generated": {}})
+        _, first = run_macro.effective_config(base, "bb_00000001")
+        _, second = run_macro.effective_config(base, "bb_00000002")
+        _, full = run_macro.effective_config(config_path("rl_env", "full"), "bb_00000001")
+        self.assertEqual(workload_digest(first), workload_digest(second))
+        self.assertNotEqual(workload_digest(first), workload_digest(full))
+        self.assertFalse({"run_id", "backend", "database_setup"} & set(first))
+        with tempfile.TemporaryDirectory() as folder:
+            legacy = Path(folder) / "legacy.textproto"
+            legacy.write_text('backend: DOLT database_setup { db_name: "x" cleanup: true } ' + base.read_text())
+            cfg, legacy_identity = run_macro.effective_config(legacy, "bb_00000003")
+        self.assertEqual(workload_digest(legacy_identity), workload_digest(first), "deprecated fields never reach the identity")
+        self.assertFalse(cfg.HasField("database_setup"))
 
     def test_each_failure_shape_is_published_and_cleaned_up(self):
         shapes = {
@@ -754,7 +767,7 @@ class Runner(unittest.TestCase):
         micro.lifecycle.assert_not_called()
 
     def test_server_started_but_never_ready_is_still_stopped(self):
-        def start(sysdir):
+        def start(sysdir, env):
             self.runs.mkdir(exist_ok=True)
             self.pid.write_text(f"{os.getpid()}\n")
             raise micro.RunError("dolt_mysql: server failed its check for 60 s")
@@ -810,7 +823,7 @@ class ChildProcess(unittest.TestCase):
 
             with mock.patch.object(run_macro, "GRACE", 0), mock.patch.object(run_macro.subprocess, "run") as spawn:
                 spawn.side_effect = run_with_check
-                child = run_macro.launch_child(outdir / "config.textproto", outdir, 1)
+                child = run_macro.launch_child("dolt_mysql", outdir / "config.textproto", outdir, 1, {"PATH": os.environ["PATH"]})
             self.assertEqual(log_during_child, [False], "raw child output must stays in memory until scrubbed")
             self.assertEqual(child["ended"], "killed")
             self.assertIsNone(child["exit_code"])
@@ -832,19 +845,18 @@ class ChildProcess(unittest.TestCase):
         from dblib.result_collector import ResultCollector
         import dblib.result_pb2 as rslt
         from leaderboard import validate_macro
-        from macrobench import task_pb2 as tp
 
         with tempfile.TemporaryDirectory() as folder:
             outdir = Path(folder)
             run_id = "bb_12345678"
             cfg_file = outdir / "config.textproto"
-            cfg, _ = run_macro.effective_config(run_macro.config_path("rl_env", "mini"), tp.Backend.DOLT, run_id)
+            cfg, _ = run_macro.effective_config(run_macro.config_path("rl_env", "mini"), run_id)
             from google.protobuf import text_format
             cfg_file.write_text(text_format.MessageToString(cfg))
 
             collector = ResultCollector(run_id=run_id, output_dir=str(outdir))
             collector.set_context(table_name="macrobench", table_schema="rl_env", initial_db_size=0, seed=42)
-            expected = run_macro.expected_work_units(cfg)
+            expected = cfg.workload.rl_env.tasks * (1 + cfg.workload.rl_env.group_size)  # the engine's rl_env total_units
             self.assertGreater(expected, 0)
             for i in range(expected):
                 collector.emit(rslt.OpType.BRANCH, status=rslt.OpStatus.OK, latency=0.01, start_time=1.0, end_time=1.01)
@@ -880,6 +892,8 @@ class ChildProcess(unittest.TestCase):
                     "results": [{"name": "trajectory_determinism", "passed": True, "detail": "deterministic"}],
                 },
                 "metrics": {"rollouts_completed": expected},
+                "work": {"expected": expected, "succeeded": expected, "failed": 0, "skipped": 0},
+                "worker_errors": [],
                 "backend_observations": {"isolation": "clean snapshot visibility"},
                 "storage_before_bytes": 1024 * 1024,
                 "storage_after_bytes": 2 * 1024 * 1024,
@@ -891,20 +905,14 @@ class ChildProcess(unittest.TestCase):
                         "after_setup": 1024 * 1024,
                         "after_workflow": 2 * 1024 * 1024,
                         "after_gc": 1536 * 1024,
-                        "after_cleanup": 1024 * 1024,
                     },
                 },
             }
             e2e.update(collector.support_summary())
             (outdir / f"{run_id}_e2e_stats.json").write_text(json.dumps(e2e))
-            (outdir / f"{run_id}_runtime.json").write_text(
-                json.dumps({"expected": expected, "succeeded": expected, "failed": 0, "skipped": 0, "worker_errors": []})
-            )
-            (outdir / "runner.log").write_text("[rl_env] Task 0 rollout 0 done\n")
 
             raw_before = json.loads((outdir / f"{run_id}_e2e_stats.json").read_text())
-            self.assertNotIn("work", raw_before, "upstream ResultCollector does not emit work directly")
-            self.assertNotIn("ok_seconds", raw_before["op_status_counts"]["BRANCH"], "upstream ResultCollector does not emit ok_seconds directly")
+            self.assertNotIn("ok_seconds", raw_before["op_status_counts"]["BRANCH"], "the engine's ResultCollector does not emit ok_seconds directly")
 
             evidence, problems = run_macro.read_evidence(outdir, run_id)
             self.assertEqual(problems, [])
@@ -916,23 +924,16 @@ class ChildProcess(unittest.TestCase):
             self.assertIn("worker_time", evidence)
             self.assertGreater(evidence["worker_time"]["total_sec"], 0.0)
             self.assertEqual(evidence["storage"]["points"]["after_setup"], 1024 * 1024)
-            self.assertEqual(evidence["storage"]["points"]["before_cleanup"], 1024 * 1024)
-            self.assertNotIn("after_cleanup", evidence["storage"]["points"])
+            self.assertEqual(set(evidence["storage"]["points"]), {"after_setup", "after_workflow", "after_gc"})
             self.assertEqual(evidence["backend_observations"], {"isolation": "clean snapshot visibility"})
 
-            # 1. Missing Parquet or zero recorded successes must be unverified, never fabricated as 8/8 succeeded.
-            (outdir / f"{run_id}_runtime.json").write_text(
-                json.dumps({"expected": expected, "succeeded": 0, "failed": 0, "skipped": 0, "worker_errors": []})
-            )
+            # 1. Missing Parquet must be unverified: the engine's own work counters are not taken on trust.
             (outdir / f"{run_id}.parquet").unlink()
             ev_missing, _ = run_macro.read_evidence(outdir, run_id)
             st_missing, _ = validate_macro.classify(ev_missing, CHILD)
             self.assertEqual(st_missing, "unverified")
 
             # 2. Corrupt Parquet must be unverified.
-            (outdir / f"{run_id}_runtime.json").write_text(
-                json.dumps({"expected": expected, "succeeded": expected, "failed": 0, "skipped": 0, "worker_errors": []})
-            )
             (outdir / f"{run_id}.parquet").write_bytes(b"corrupt-parquet-bytes")
             ev_corrupt, _ = run_macro.read_evidence(outdir, run_id)
             st_corrupt, _ = validate_macro.classify(ev_corrupt, CHILD)
@@ -1154,21 +1155,20 @@ class ChildProcess(unittest.TestCase):
             e2e_s6["scenario"] = "data_agent"
             e2e_s6["workload"] = {"dataAgent": {"batches": 4, "stepsPerBatch": 3, "resetsPerBatch": 1}}
             e2e_s6["metrics"] = {"merges_three_way": 3, "merges_fast_forward": 1, "resets": 4}
+            e2e_s6["work"] = {"expected": 12, "succeeded": 12, "failed": 0, "skipped": 0}
             e2e_s6.update(c_s6.support_summary())
             (outdir / f"{run_id}_e2e_stats.json").write_text(json.dumps(e2e_s6))
-            (outdir / f"{run_id}_runtime.json").write_text(
-                json.dumps({"expected": 12, "succeeded": 9, "failed": 0, "skipped": 0, "worker_errors": []})
-            )
             ev_s6, _ = run_macro.read_evidence(outdir, run_id)
             self.assertEqual(ev_s6["work"], {"expected": 12, "succeeded": 12, "failed": 0, "skipped": 0})
             self.assertEqual(validate_macro.classify(ev_s6, CHILD), ("verified", []))
 
-            # S6 negative: Parquet only has 1 batch_merge OK vs 4 claimed in metrics -> keeps 9/12 and fails
+            # S6 negative: the engine counted 9 of 12 steps; nothing in the metrics bumps that, so the attempt fails.
             c_s6_bad = ResultCollector(run_id=run_id, output_dir=str(outdir))
             c_s6_bad.set_context(table_name="macrobench", table_schema="data_agent", initial_db_size=0, seed=42)
             c_s6_bad.emit(rslt.OpType.MERGE, status=rslt.OpStatus.OK, latency=0.02, label="batch_merge", start_time=1.0, end_time=1.02)
             c_s6_bad.write_to_parquet(append=False)
             e2e_s6_bad = dict(e2e_s6)
+            e2e_s6_bad["work"] = {"expected": 12, "succeeded": 9, "failed": 0, "skipped": 0}
             e2e_s6_bad.update(c_s6_bad.support_summary())
             (outdir / f"{run_id}_e2e_stats.json").write_text(json.dumps(e2e_s6_bad))
             ev_s6_bad, _ = run_macro.read_evidence(outdir, run_id)

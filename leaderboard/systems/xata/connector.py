@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
@@ -8,18 +9,23 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib import xata
-from dblib.xata import XataToolSuite
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.xata import adapter as xata
+from leaderboard.systems.xata.adapter import XataToolSuite
 from util.import_db import load_sql_file
+
+
+@dataclass(frozen=True)
+class XataState:
+    project_id: str
+    branch_id: str
 
 
 class Xata(Connector):
     """Xata branching Postgres: backend xata."""
 
-    backend = tp.Backend.XATA
+    environment = ("XATA_",)
     needs_psql = True
     version_sql = "SELECT current_setting('server_version')"
     region = "us-east-1"
@@ -46,7 +52,7 @@ class Xata(Connector):
         self._sync_env()
         XataToolSuite._request("GET", "projects")
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         self._sync_env()
         project_id, branch_id, branch_name, default_uri = XataToolSuite.create_xata_project(f"project_{db}")
         conn = psycopg2.connect(default_uri)
@@ -54,18 +60,30 @@ class Xata(Connector):
         with closing(conn), conn.cursor() as cur:
             cur.execute(f'DROP DATABASE IF EXISTS "{db}"')
             cur.execute(f'CREATE DATABASE "{db}"')
-        return BackendInfo(
-            default_uri=default_uri,
-            default_branch_id=branch_id,
-            default_branch_name=branch_name,
-            root_branch_name=branch_name,
-            xata_project_id=project_id,
-        )
+        return DatabaseHandle(db, branch_name, XataState(project_id, branch_id))
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
         self._sync_env()
-        uri = XataToolSuite._get_xata_connection_uri(info.xata_project_id, info.default_branch_id, db)
+        state = database.state
+        uri = XataToolSuite._get_xata_connection_uri(
+            state.project_id, state.branch_id, database.name
+        )
         load_sql_file(uri, dump)
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        state = database.state
+
+        def open_suite(request: SuiteRequest):
+            return XataToolSuite.init_for_bench(
+                request.result_collector,
+                state.project_id,
+                state.branch_id,
+                request.initial_ref,
+                database.name,
+                request.measure_storage,
+            )
+
+        return PreparedTarget(database.root_ref, XataToolSuite, open_suite)
 
     def delete(self, db: str) -> None:
         self._sync_env()

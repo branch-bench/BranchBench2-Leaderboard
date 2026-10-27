@@ -7,12 +7,11 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib import file_copy
-from dblib.file_copy import FileCopyToolSuite
+from dblib.target import PreparedTarget, SuiteRequest
 from leaderboard import run as micro
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.file_copy import adapter as file_copy
+from leaderboard.systems.file_copy.adapter import FileCopyToolSuite
 from util.import_db import load_sql_file
 
 
@@ -23,7 +22,7 @@ def _quote(ident: str) -> str:
 class FileCopy(Connector):
     """PostgreSQL CREATE DATABASE ... STRATEGY = FILE_COPY: backend file_copy."""
 
-    backend = tp.Backend.FILE_COPY
+    environment = ("FILE_COPY_",)
     needs_psql = True
     version_sql = "SELECT current_setting('server_version')"
     data_dir = Path(file_copy.PGSQL_DATA_DIR or "~/pg_file_copy/data").expanduser()
@@ -91,21 +90,31 @@ class FileCopy(Connector):
                 raise RuntimeError("SHOW file_copy_method returned no value")
             self._record_prev_method(row[0])
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         self.capture_prev_method()
+        # Switches the server to file_copy_method = clone for the run; delete restores it.
         info = FileCopyToolSuite.FileCopyInfo(db)
         with closing(self._admin()) as conn, conn.cursor() as cur:
             cur.execute(f"CREATE DATABASE {_quote(db)}")
-        return BackendInfo(
-            default_uri=FileCopyToolSuite.get_default_connection_uri(),
-            default_branch_name=db,
-            root_branch_name=db,
-            file_copy_info=info,
-        )
+        return DatabaseHandle(db, db, info)
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
-        uri = FileCopyToolSuite.get_initial_connection_uri(db)
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
+        uri = FileCopyToolSuite.get_initial_connection_uri(database.name)
         load_sql_file(uri, dump)
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        def open_suite(request: SuiteRequest):
+            suite = FileCopyToolSuite.init_for_bench(
+                request.result_collector,
+                database.name,
+                request.initial_ref,
+                measure_storage=request.measure_storage,
+            )
+            if request.worker_index > 0 and request.setup_refs:
+                suite.exec([], refs=[request.setup_refs[0]], timed=False)[0].raise_for_status()
+            return suite
+
+        return PreparedTarget(database.root_ref, FileCopyToolSuite, open_suite)
 
     def delete(self, db: str) -> None:
         prev = self._read_prev_method()

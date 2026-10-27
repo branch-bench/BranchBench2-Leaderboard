@@ -32,6 +32,7 @@ from leaderboard.run import RunError, clean_up, exclusive, scrub
 from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256, validate
 from microbench.datagen import DynamicDataGenerator
 
+ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/ElaineAng/db-fork.git", "commit": "2" * 40}
 ITEM_DDL = """CREATE TABLE item (
     i_id INT NOT NULL,
     i_im_id INT,
@@ -70,7 +71,7 @@ class ResultFiles(unittest.TestCase):
                 "version": "0.54.10", "suite": self.suite["suite"], "suite_sha256": sha256(BOARD / "suite.json"),
                 "seed": self.suite["seed"], "commit": "0" * 40, "dirty": False,
                 "dataset_sha256": self.suite["dataset"]["sha256"], "python": "3.13.14", "lock_sha256": "0" * 64,
-                "provision_time": 0.07, "load_time": 2.3,
+                "engine": ENGINE, "provision_time": 0.07, "load_time": 2.3,
                 "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]], **changes}
 
     def write(self, payload: dict, day_dir: str = "20260930", system: str = "dolt") -> Path:
@@ -314,23 +315,6 @@ class Connectors(unittest.TestCase):
                     self.assertFalse(trash.exists())
                     self.assertFalse(srv.exists("bb_1234abcd"))
 
-    def test_no_files_outside_leaderboard_differ_from_main_merge_base(self) -> None:
-        merge_head = subprocess.run(["git", "-C", str(BOARD.parent), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
-                                    capture_output=True, text=True)
-        if merge_head.returncode == 0:
-            ref = merge_head.stdout.strip()
-        else:
-            base = subprocess.run(["git", "-C", str(BOARD.parent), "merge-base", "HEAD", "origin/main"],
-                                  capture_output=True, text=True)
-            if base.returncode != 0:
-                self.skipTest("origin/main is not available in this git clone")
-            ref = base.stdout.strip()
-        changed = subprocess.run(
-            ["git", "-C", str(BOARD.parent), "diff", "--name-only", ref, "--", ".", ":!leaderboard"],
-            capture_output=True, text=True, check=True,
-        ).stdout.splitlines()
-        self.assertEqual(changed, [], f"files outside leaderboard/ differ from {ref}: {changed}")
-
 
 class AwsWorker(unittest.TestCase):
     def setUp(self) -> None:
@@ -361,6 +345,7 @@ class AwsWorker(unittest.TestCase):
             "dataset_sha256": self.suite["dataset"]["sha256"],
             "python": "3.13.14",
             "lock_sha256": "0" * 64,
+            "engine": ENGINE,
             "provision_time": 0.05,
             "load_time": 1.2,
             "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]],

@@ -6,33 +6,53 @@ still show it from mock data (leaderboard.mock). The runner imports nothing but
 these connector.py files, so it only loads code that lives in this repository.
 Each defines CONNECTOR, an instance of a Connector.
 
-main's microbench/runner2.py builds the database adapter from `backend`, so a
-connector can only use a backend that main's WorkerContext already supports.
+The connector owns the database lifecycle: it provisions a database, loads the
+dataset, creates the engine's prepared target, and deletes everything named
+after the database. The engine (the db-fork package) never selects a system.
 """
 
 from __future__ import annotations
 
 import importlib
 import json
+import os
 import re
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget
 
 BOARD = Path(__file__).resolve().parent
 SYSTEM_KEY_RE = re.compile(r"[a-z][a-z0-9_]*")
 ENV_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]*")
 IDENTITY_FIELDS = ("system", "proprietary", "hosted", "tuned", "tags")
 SYSTEM_FIELDS = (*IDENTITY_FIELDS, "requirements", "credentials")
+# A child process or lifecycle script receives these variables, the libpq (PG*)
+# and leaderboard (DBFORK_*) settings, the system's declared credentials and the
+# prefixes its connector declares. Nothing else of the parent's environment.
+CHILD_ENV_NAMES = ("HOME", "LANG", "LOGNAME", "PATH", "SHELL", "TMPDIR", "TZ", "USER")
+CHILD_ENV_PREFIXES = ("DBFORK_", "LC_", "PG")
+
+
+@dataclass(frozen=True)
+class DatabaseHandle:
+    """One provisioned database: its name, the ref a run starts on, and whatever
+    the connector needs to find it again (a hosted project id, for instance)."""
+
+    name: str
+    root_ref: str
+    state: object = None
 
 
 class Connector(ABC):
     """One system's lifecycle. Everything provision creates is named after db, so delete can find it."""
 
-    backend: int  # a microbench task2_pb2.Backend value
     needs_psql: bool
     version_sql: str
+    # Prefixes of the environment variables the system's lifecycle scripts,
+    # adapter and connector read: host, port, user, data directory, tuning knobs.
+    environment: tuple[str, ...] = ()
     # A hosted connector also sets region and service, and overrides preflight.
 
     @abstractmethod
@@ -40,12 +60,17 @@ class Connector(ABC):
         """The deletion target, without secrets. Cleanup refuses a journal from another scope."""
 
     @abstractmethod
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         """Create an empty database named db."""
 
     @abstractmethod
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
         """Load the dataset into it."""
+
+    @abstractmethod
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        """The engine's view of the database: its root ref, the adapter class, and
+        how to open one adapter instance per worker."""
 
     @abstractmethod
     def delete(self, db: str) -> None:
@@ -61,6 +86,16 @@ class Connector(ABC):
 
     def preflight(self) -> None:
         """A hosted connector checks account access before anything is created."""
+
+
+def child_environment(meta: dict, server: Connector, **extra: str) -> dict[str, str]:
+    """The explicit allowlist of variables a child process or lifecycle script of
+    one system receives, never the whole parent environment."""
+    names = {*CHILD_ENV_NAMES, *meta["credentials"]}
+    prefixes = (*CHILD_ENV_PREFIXES, *server.environment)
+    env = {key: value for key, value in os.environ.items() if key in names or key.startswith(prefixes)}
+    env.update(extra)
+    return env
 
 
 def system_dir(name: str, board: Path = BOARD) -> Path:

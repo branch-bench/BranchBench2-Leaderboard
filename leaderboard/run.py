@@ -22,6 +22,7 @@ import argparse
 import datetime as dt
 import fcntl
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -36,13 +37,15 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from importlib.resources import files
 from pathlib import Path
 
 import psycopg2
 
 import dblib.result_collector as rc
 from dblib import result_pb2 as rslt
-from leaderboard.connector import Connector, connector_names, load_connector, parse_system, system_dir
+from dblib.target import ExecutionState, PreparedTarget
+from leaderboard.connector import Connector, child_environment, connector_names, load_connector, parse_system, system_dir
 from leaderboard.validate import BOARD, MACHINE_RE, SCHEMA_VERSION, sha256
 from microbench import task2_pb2 as tp
 from microbench.operations.crud import (
@@ -53,7 +56,6 @@ from microbench.operations.crud import (
     UpdateOperation,
 )
 from microbench.runner2 import (
-    BackendInfo,
     BenchmarkConfig,
     SharedBranchManager,
     WorkerContext,
@@ -63,12 +65,14 @@ from microbench.runner2 import (
 ROOT = BOARD.parent
 RUNS = BOARD / ".runs"
 # What a run imports or reads. A change here, tracked or not, makes the run dirty.
-# Results, macro attempts, the generated site, the legacy generated data files and
-# the publication manifest are outputs or website configuration that no run reads,
-# so none of them ever does.
-CODE_PATHS = ["dblib", "microbench", "util", "leaderboard", "db_setup", "pyproject.toml", "uv.lock", "build_protos.py",
+# The engine comes from uv.lock, so its revision is covered by the lock digest and
+# recorded separately (engine_provenance). Results, macro attempts, the generated
+# site, the legacy generated data files and the publication manifest are outputs
+# or website configuration that no run reads, so none of them ever does.
+CODE_PATHS = ["leaderboard", "pyproject.toml", "uv.lock",
               ":!leaderboard/*/results/*", ":!leaderboard/*/macro/*", ":!leaderboard/*/verbs/*", ":!leaderboard/.site/*", ":!leaderboard/publish.json",
               ":!leaderboard/data.js", ":!leaderboard/macro-data.js"]
+ENGINE = "db-fork"
 POINT_OPS = {"read": ReadOperation, "insert": InsertOperation, "update": UpdateOperation}
 RANGE_OPS = {"range_read": RangeReadOperation, "range_update": RangeUpdateOperation}
 SCRIPT_TIMEOUT = 900  # seconds for an install, start, or check script
@@ -82,6 +86,25 @@ class RunError(Exception):
 
 class DeadlineExpired(BaseException):
     """Abort the run, bypassing handlers that turn operation failures into null cells."""
+
+
+def engine_provenance() -> dict:
+    """The installed engine: its distribution, version and the immutable Git commit it
+    was built from. An editable or path install has no such commit, so its results
+    could not be reproduced; the run refuses it."""
+    dist = importlib.metadata.distribution(ENGINE)
+    direct = json.loads(dist.read_text("direct_url.json") or "{}")
+    vcs = direct.get("vcs_info") or {}
+    if "dir_info" in direct or vcs.get("vcs") != "git" or not re.fullmatch(r"[0-9a-f]{40}", vcs.get("commit_id", "")):
+        raise RunError(f"{ENGINE} must be installed from an immutable Git revision, not an editable or path "
+                       "dependency; run uv sync --frozen")
+    return {"name": dist.metadata["Name"], "version": dist.version, "url": direct["url"], "commit": vcs["commit_id"]}
+
+
+def engine_resource(path: str) -> Path:
+    """A file the engine package ships, named <package>/<file> as suite.json does."""
+    package, name = path.split("/", 1)
+    return Path(str(files(package) / name))
 
 
 def wait_for_postgres(conn) -> None:
@@ -116,23 +139,23 @@ def bounded(seconds: float, label: str):
         psycopg2.extensions.set_wait_callback(previous_callback)
 
 
-def lifecycle(sysdir: Path, step: str) -> bool:
-    """Run a system's install, start, check, or stop script. Hosted systems have none."""
+def lifecycle(sysdir: Path, step: str, env: dict[str, str]) -> bool:
+    """Run a system's install, start, check, or stop script with the system's allowlisted
+    environment (child_environment). Hosted systems have none."""
     script = sysdir / step
     if not script.exists():
         return True
-    env = {**os.environ, "PYTHON": sys.executable}
     # check is polled while the server starts, so its failures stay quiet.
     out = subprocess.DEVNULL if step == "check" else None
     return subprocess.run([str(script)], env=env, stdout=out, stderr=out,
                           timeout=STOP_TIMEOUT if step == "stop" else SCRIPT_TIMEOUT).returncode == 0
 
 
-def start_server(sysdir: Path) -> None:
-    if not (lifecycle(sysdir, "install") and lifecycle(sysdir, "start")):
+def start_server(sysdir: Path, env: dict[str, str]) -> None:
+    if not (lifecycle(sysdir, "install", env) and lifecycle(sysdir, "start", env)):
         raise RunError(f"{sysdir.name}: install or start failed")
     deadline = time.monotonic() + 60
-    while not lifecycle(sysdir, "check"):
+    while not lifecycle(sysdir, "check", env):
         if time.monotonic() > deadline:
             raise RunError(f"{sysdir.name}: server failed its check for 60 s")
         time.sleep(0.5)
@@ -268,9 +291,8 @@ def scrub(text: str) -> str:
     return re.sub(r"(://[^:/@\s]+):[^@/\s]*@", r"\1:***@", text)
 
 
-def task_config(backend: int, db: str, suite: dict) -> BenchmarkConfig:
-    task = tp.TaskConfig(run_id=db, backend=backend, table_name=suite["table"], num_threads=1)
-    task.database_setup.db_name = db
+def task_config(db: str, suite: dict) -> BenchmarkConfig:
+    task = tp.TaskConfig(run_id=db, table_name=suite["table"], num_threads=1)
     # Validation wants one operation; every row brings its own operation and batch.
     task.operation_benchmark.operation = tp.OperationType.READ
     task.operation_benchmark.num_ops = 1
@@ -280,7 +302,7 @@ def task_config(backend: int, db: str, suite: dict) -> BenchmarkConfig:
 
 def root(ctx: WorkerContext) -> str:
     """The branch a run starts on: main or the backend's default branch."""
-    return ctx.backend_info.default_branch_name
+    return ctx.target.root_ref
 
 
 def count_rows(ctx: WorkerContext, tables: dict[str, int]) -> dict[str, int]:
@@ -419,14 +441,16 @@ def run_row(ctx: WorkerContext, row: dict, chain: list, suite: dict, max_batch: 
     return data_row(ctx, operation, f"row_{op}", tip_ref, batch, tries)
 
 
-def measure(server: Connector, info: BackendInfo, db: str, suite: dict, max_batch: int | None,
+def measure(server: Connector, target: PreparedTarget, db: str, suite: dict, max_batch: int | None,
             deadline: float) -> tuple[str, float, list]:
     """Verify the load, build the chain, and run every row.
     Returns the server version, the round-trip baseline in ms, and the cells."""
     register_all_operations()
     collector = rc.ResultCollector(run_id=db, output_dir=str(RUNS))
-    ctx = WorkerContext(task_config(server.backend, db, suite), info, 0, suite["seed"], collector,
-                        SharedBranchManager(), None, [])
+    ctx = WorkerContext(
+        task_config(db, suite), target, ExecutionState(target.root_ref), 0,
+        suite["seed"], collector, SharedBranchManager(), None, [],
+    )
     with ctx:
         tools = ctx.db_tools
         version = str(ctx.run_sql(server.version_sql, timed=False)[0][0])
@@ -501,7 +525,8 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
     suite_path = BOARD / "suite.json"
     suite_bytes = suite_path.read_bytes()
     suite = json.loads(suite_bytes)
-    dump = ROOT / suite["dataset"]["path"]
+    dump = engine_resource(suite["dataset"]["path"])
+    engine = engine_provenance()
     snapshot = source_snapshot(CODE_PATHS, dump)
     digests = snapshot["files"]
     if (digests[str(suite_path)] != hashlib.sha256(suite_bytes).hexdigest()
@@ -525,6 +550,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
     os.environ.setdefault("PGCONNECT_TIMEOUT", "10")
     if hosted:  # bound every statement, since a stalled network call would block the run forever
         os.environ["PGOPTIONS"] = os.environ.get("PGOPTIONS", "") + " -c statement_timeout=120s"
+    env = child_environment(meta, server, PYTHON=sys.executable)
 
     RUNS.mkdir(parents=True, exist_ok=True)
     run_id = secrets.token_hex(4)
@@ -534,7 +560,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
         try:
             deadline = time.monotonic() + deadline_min * 60
             with bounded(deadline_min * 60, "run"):
-                start_server(sysdir)
+                start_server(sysdir, env)
                 if leftover := clean_up(system, server):
                     raise RunError(f"cannot delete what an earlier run left behind: {leftover}")
                 # Private, scoped, and durable before any create; a killed run remains recoverable.
@@ -543,12 +569,13 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
                     record.flush()
                     os.fsync(record.fileno())
                 t0 = time.perf_counter()
-                info = server.provision(db)
+                database = server.provision(db)
                 provision_time = time.perf_counter() - t0
                 t0 = time.perf_counter()
-                server.load(info, db, dump)
+                server.load(database, dump)
                 load_time = time.perf_counter() - t0
-                version, rtt_ms, cells = measure(server, info, db, suite, max_batch, deadline)
+                target = server.prepare_target(database)
+                version, rtt_ms, cells = measure(server, target, db, suite, max_batch, deadline)
         except Exception as e:  # recorded below as the run's error, after cleanup
             failure = e
         finally:
@@ -561,7 +588,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
             finally:
                 try:
                     with bounded(STOP_TIMEOUT, "server stop"):
-                        if not lifecycle(sysdir, "stop"):
+                        if not lifecycle(sysdir, "stop", env):
                             raise RunError(f"{system}: the server did not stop")
                 except Exception as e:
                     failure = failure or e
@@ -605,6 +632,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
         "dataset_sha256": suite["dataset"]["sha256"],
         "python": platform.python_version(),
         "lock_sha256": digests[str(ROOT / "uv.lock")],
+        "engine": engine,
         "execution_profile": os.environ.get("DBFORK_EXECUTION_PROFILE") or "local_single_host",
         "provision_time": round(provision_time, 6),
         "load_time": round(load_time, 6),

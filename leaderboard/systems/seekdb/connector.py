@@ -3,16 +3,15 @@ from __future__ import annotations
 from contextlib import closing
 from pathlib import Path
 
-from dblib import seekdb
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.seekdb import adapter as seekdb
 
 
 class SeekDB(Connector):
     """SeekDB (OceanBase) over the MySQL protocol: backend seekdb."""
 
-    backend = tp.Backend.SEEKDB
+    environment = ("SEEKDB_",)
     needs_psql = False
     version_sql = "SELECT version()"
     data_dir = Path(seekdb.SEEKDB_DATA_DIR).expanduser()
@@ -21,13 +20,24 @@ class SeekDB(Connector):
         return {"host": seekdb.SEEKDB_HOST, "port": seekdb.SEEKDB_PORT,
                 "user": seekdb.SEEKDB_USER, "data_dir": str(self.data_dir.resolve())}
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         with closing(seekdb.connect()) as conn, conn.cursor() as cur:
             cur.execute(f"CREATE DATABASE {seekdb._quote(db)}")
-        return BackendInfo(default_branch_name=seekdb.MAIN_BRANCH, default_branch_id=db)
+        return DatabaseHandle(db, seekdb.MAIN_BRANCH)
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
-        seekdb.load_sql_dump(db, str(dump))
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
+        seekdb.load_sql_dump(database.name, str(dump))
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        def open_suite(request: SuiteRequest):
+            return seekdb.SeekDBToolSuite.init_for_bench(
+                request.result_collector,
+                database.name,
+                request.initial_ref,
+                request.measure_storage,
+            )
+
+        return PreparedTarget(database.root_ref, seekdb.SeekDBToolSuite, open_suite)
 
     def delete(self, db: str) -> None:
         seekdb.drop_database(db)

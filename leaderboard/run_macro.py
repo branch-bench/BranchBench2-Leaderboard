@@ -12,9 +12,10 @@ The parent owns the per-system lock, the server it starts (never one that alread
 answers on the port or whose pid file names a live process), a durable recovery
 journal written before the child can create anything, the child's deadline, its
 termination, the deletion of the run database and the proof that it is gone, and
-atomic publication. The child, main's macrobench.runner, owns the database
-content: schema, generated seed data and the workflow. It gets a unique bb_<id>
-database name with cleanup off, so only the parent deletes. A scenario's outcome
+atomic publication. The child (leaderboard.child, running the engine's
+macrobench.runner) provisions a unique bb_<id> database, owns its content
+(schema, generated seed data and the workflow) and deletes it; the parent deletes
+by the journal when the child cannot. A scenario's outcome
 is classified from the evidence the child wrote and how the child ended, never
 from its exit code; its cleanup verdict is recorded separately.
 
@@ -35,13 +36,11 @@ import json
 import math
 import os
 import platform
-import re
 import secrets
 import shutil
 import socket
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -49,8 +48,9 @@ from google.protobuf import text_format
 from google.protobuf.json_format import MessageToDict
 
 from leaderboard import run as micro
-from leaderboard.connector import Connector, connector_names, load_connector, load_system, system_dir, system_identity
-from leaderboard.run import RunError, scrub
+from leaderboard.child import run_engine
+from leaderboard.connector import Connector, child_environment, connector_names, load_connector, load_system, system_dir, system_identity
+from leaderboard.run import RunError, engine_provenance, scrub
 from leaderboard.validate import BOARD, MACHINE_RE, sha256
 from leaderboard.validate_macro import (
     ATTEMPT_RE,
@@ -66,37 +66,32 @@ from leaderboard.validate_macro import (
     workload_digest,
 )
 from macrobench import task_pb2 as tp
-from macrobench.intensity import apply_intensity
-from macrobench.scenarios.base import ScenarioStopped, is_retryable_error
+from macrobench.scenarios.base import is_retryable_error
 
 ROOT = micro.ROOT
-CODE_PATHS = [*micro.CODE_PATHS, "macrobench"]
+CODE_PATHS = micro.CODE_PATHS
 MACRO_RUNS = micro.RUNS / "macro"
 GRACE = 120  # seconds past its runtime cap the child gets to write its result and exit
 DEADLINES = {"mini": 30.0, "full": 360.0}  # minutes per scenario, setup included
 BRANCH_VERBS = ("BRANCH", "CONNECT", "DELETE", "COMMIT", "DIFF", "SCHEMA_DIFF", "MERGE", "REBASE", "RESET", "REVERT", "LOG")
 SPINE_LABELS = ("spine", "spine_update", "invariant")
-WORKER_LOG_RE = re.compile(r"^\[W(\d+)\]\s+(.+)$")
 
 
-def effective_config(base: Path, backend: int, run_id: str) -> tuple[tp.MacroBenchConfig, dict]:
-    """The upstream preset bound to this attempt, and the complete normalized workload
-    it describes: the same config with only the run id, backend selector and database
-    name cleared. Its digest identifies the workload across systems."""
+def effective_config(base: Path, run_id: str) -> tuple[tp.MacroBenchConfig, dict]:
+    """The engine's preset bound to this attempt, and the complete normalized workload
+    it describes: the same config with the run id cleared. The deprecated backend and
+    database_setup fields never reach the child or the identity, whose digest
+    identifies the workload across systems."""
     cfg = tp.MacroBenchConfig()
     text_format.Parse(base.read_text(), cfg)
-    if cfg.database_setup.WhichOneof("source") == "existing_db":
-        raise RunError(f"{base.name} reuses an existing database; the child must generate its own")
+    cfg.ClearField("backend")
+    cfg.ClearField("database_setup")
     cfg.run_id = run_id
-    cfg.backend = backend
-    cfg.database_setup.db_name = run_id
-    cfg.database_setup.cleanup = False
-    cfg.database_setup.generated.SetInParent()
     if not cfg.invariants.disabled:
         cfg.invariants.fail_fast = True
     identity = tp.MacroBenchConfig()
     identity.CopyFrom(cfg)
-    identity.run_id, identity.backend, identity.database_setup.db_name = "", 0, ""
+    identity.run_id = ""
     return cfg, MessageToDict(identity, preserving_proto_field_name=True)
 
 
@@ -154,92 +149,24 @@ def write_journal(system: str, record: dict) -> None:
         os.fsync(handle.fileno())
 
 
-def expected_work_units(scenario_key: str | tp.MacroBenchConfig, workload: dict | None = None, config_file: Path | None = None) -> int:
-    """Compute the scenario's planned logical work units (Scenario.total_units)."""
-    if isinstance(scenario_key, tp.MacroBenchConfig):
-        cfg_obj = tp.MacroBenchConfig()
-        cfg_obj.CopyFrom(scenario_key)
-        apply_intensity(cfg_obj.workload)
-        workload = MessageToDict(cfg_obj.workload, preserving_proto_field_name=True)
-        scenario_key = cfg_obj.workload.WhichOneof("scenario") or ""
-    elif config_file is not None and config_file.is_file():
-        try:
-            cfg = tp.MacroBenchConfig()
-            text_format.Parse(config_file.read_text(), cfg)
-            apply_intensity(cfg.workload)
-            workload = MessageToDict(cfg.workload, preserving_proto_field_name=True)
-        except Exception:
-            pass
-    w = (workload or {}).get(scenario_key) if isinstance(workload, dict) else {}
-    if not isinstance(w, dict):
-        w = {}
-    if scenario_key == "rl_env":
-        tasks = int(w.get("tasks") or 2)
-        group_size = int(w.get("group_size") or 3)
-        return max(1, tasks * (1 + group_size))
-    if scenario_key == "context_mgmt":
-        cycles = int(w.get("compaction_cycles") or 2)
-        interval = int(w.get("compaction_interval") or 2)
-        cpr = int(w.get("cycles_per_rejection") or cycles)
-        return max(1, cycles * (interval + 1) + -(-cycles // max(1, cpr)))
-    if scenario_key == "multi_agent":
-        rounds = int(w.get("rounds") or 2)
-        agents = int(w.get("agents") or 3)
-        return max(1, rounds * agents)
-    if scenario_key == "dev_agent":
-        branches = int(w.get("dev_branches") or 1)
-        dev_steps = int(w.get("dev_phase_steps") or 4)
-        rev_steps = int(w.get("review_phase_steps") or 2)
-        return max(1, branches * (dev_steps + rev_steps))
-    if scenario_key == "ops_agent":
-        spine_commits = int(w.get("spine_commits") or 6)
-        cpi = int(w.get("commits_per_incident") or spine_commits)
-        inv_branches = int(w.get("investigation_branches") or 2)
-        n = max(1, -(-spine_commits // max(1, cpi)))
-        per = max(1, inv_branches // n)
-        return max(1, spine_commits + n * per + n)
-    if scenario_key == "data_agent":
-        batches = int(w.get("batches") or 2)
-        steps = int(w.get("steps_per_batch") or 2)
-        return max(1, batches * steps)
-    return 1
-
-
-def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str, runtime: dict | None = None) -> dict:
-    """Bridge upstream macrobench.runner output (<run_id>_e2e_stats.json + <run_id>.parquet)
-    into the validator's full evidence contract without mutating synthetic unit-test fixtures."""
+def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
+    """Bridge the engine's output (<run_id>_e2e_stats.json + <run_id>.parquet) into the
+    validator's full evidence contract: the parquet rows are classified into expected
+    and unexpected failures, their OK seconds and the branch/data time split are
+    added, and the engine's own work counters are dropped unless the parquet agrees
+    with its status counts."""
     parquet_path = outdir / f"{run_id}.parquet"
-    runtime_path = outdir / f"{run_id}_runtime.json"
     validator_keys = ("work", "worker_errors", "failed_verbs", "commit_ref_fallbacks")
     raw_counts = raw.get("op_status_counts")
     has_ok_seconds = isinstance(raw_counts, dict) and all(
         isinstance(v, dict) and "ok_seconds" in v for v in raw_counts.values()
     )
-    if (
-        all(k in raw for k in validator_keys)
-        and has_ok_seconds
-        and runtime is None
-        and not parquet_path.is_file()
-        and not runtime_path.is_file()
-    ):
+    if all(k in raw for k in validator_keys) and has_ok_seconds and not parquet_path.is_file():
         return raw
 
     out = dict(raw)
-    if runtime is None and runtime_path.is_file():
-        try:
-            loaded_rt = json.loads(runtime_path.read_text())
-            if isinstance(loaded_rt, dict):
-                runtime = loaded_rt
-        except (OSError, ValueError):
-            runtime = None
-
     if isinstance(out.get("storage"), dict):
         st_copy = dict(out["storage"])
-        if isinstance(st_copy.get("points"), dict):
-            pts = dict(st_copy["points"])
-            if "after_cleanup" in pts and "before_cleanup" not in pts:
-                pts["before_cleanup"] = pts.pop("after_cleanup")
-            st_copy["points"] = pts
         if isinstance(st_copy.get("samples"), list) and len(st_copy["samples"]) > 400:
             samples = st_copy["samples"]
             st_copy["samples_total_count"] = len(samples)
@@ -562,173 +489,37 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str, runtime: dict | None 
     if "failed_verbs" not in out:
         out["failed_verbs"] = {"expected": expected_failed, "unexpected": unexpected_failed}
 
-    if "worker_errors" not in out:
-        w_errors: list[dict] = []
-        if runtime and isinstance(runtime.get("worker_errors"), list):
-            w_errors = list(runtime["worker_errors"])
-        elif (outdir / "runner.log").is_file():
-            try:
-                for line in (outdir / "runner.log").read_text(errors="replace").splitlines():
-                    m = WORKER_LOG_RE.match(line.strip())
-                    if m:
-                        w_errors.append({"worker": int(m.group(1)), "item": "worker", "error": scrub(m.group(2))[:240]})
-            except OSError:
-                pass
-        out["worker_errors"] = w_errors
-
-    if "work" not in out:
-        scenario_key = str(out.get("scenario") or "")
-        if runtime is not None and type(runtime.get("expected")) is int and runtime["expected"] > 0:
-            expected = int(runtime["expected"])
-            succeeded = min(expected, max(0, int(runtime.get("succeeded", 0))))
-            failed = min(expected - succeeded, max(0, int(runtime.get("failed", 0))))
-            skipped = min(expected - succeeded - failed, max(0, int(runtime.get("skipped", 0))))
-            if scenario_key == "data_agent" and failed == 0 and skipped == 0:
-                workload_dict = out.get("workload") if isinstance(out.get("workload"), dict) else {}
-                da_cfg = workload_dict.get("dataAgent") or workload_dict.get("data_agent") or {}
-                steps_per_batch = int(da_cfg.get("stepsPerBatch") or da_cfg.get("steps_per_batch") or 0) if isinstance(da_cfg, dict) else 0
-                completed_batches = int(metrics.get("merges_fast_forward", 0) or 0) + int(
-                    metrics.get("merges_three_way", 0) or 0
-                )
-                if (
-                    steps_per_batch > 0
-                    and completed_batches > 0
-                    and pq_batch_merges_ok == completed_batches
-                    and int(metrics.get("merges_failed", 0) or 0) == 0
-                ):
-                    succeeded = min(expected, max(succeeded, completed_batches * steps_per_batch))
-            out["work"] = {
-                "expected": int(expected),
-                "succeeded": int(succeeded),
-                "failed": int(failed),
-                "skipped": int(skipped),
-            }
-        elif is_setup_failed:
-            expected = expected_work_units(scenario_key, out.get("workload"), outdir / "config.textproto")
-            out["work"] = {"expected": int(expected), "succeeded": 0, "failed": 0, "skipped": 0}
-
     return out
 
 
 def run_child_runner(argv: list[str]) -> int:
-    """Child-process wrapper around macrobench.runner that records exact work-unit
-    outcomes and worker exceptions in memory, then enriches <run_id>_e2e_stats.json."""
-    from macrobench import runner as mr
-    from macrobench.scenarios import base as sb
+    """The child: provision the attempt's database, run the engine's scenario on it,
+    delete it. The parent reads the evidence the engine wrote."""
+    from macrobench import runner as engine
 
     parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--system", required=True)
     parser.add_argument("--config", required=True)
-    parser.add_argument("--outdir", default="/tmp/run_stats")
-    known, _ = parser.parse_known_args(argv)
-    outdir = Path(known.outdir)
-    config_file = Path(known.config)
-    run_id = ""
-    try:
-        cfg = tp.MacroBenchConfig()
-        text_format.Parse(config_file.read_text(), cfg)
-        run_id = cfg.run_id
-    except Exception:
-        pass
-
-    runtime: dict = {"expected": 0, "succeeded": 0, "failed": 0, "skipped": 0, "worker_errors": []}
-    lock = threading.Lock()
-    local_state = threading.local()
-
-    orig_create_scenario = mr.create_scenario
-    orig_note = sb.ScenarioContext.note
-    orig_tick = sb.ScenarioContext.tick
-    orig_run_workers = sb.ScenarioContext.run_workers
-
-    def hooked_create_scenario(ctx):
-        scenario = orig_create_scenario(ctx)
-        try:
-            runtime["expected"] = int(scenario.total_units())
-        except Exception:
-            pass
-        return scenario
-
-    def hooked_note(self, msg: str) -> None:
-        text = str(msg or "")
-        if ("not run:" in text) or ("UNSUPPORTED" in text and ("branch" in text or "candidate" in text)):
-            local_state.pending_disposition = "skipped"
-        elif "FAILED" in text and ("branch" in text or "candidate" in text):
-            local_state.pending_disposition = "failed"
-        return orig_note(self, msg)
-
-    def hooked_tick(self, n: int = 1) -> None:
-        disp = getattr(local_state, "pending_disposition", "succeeded")
-        local_state.pending_disposition = "succeeded"
-        local_state.worker_ticks = getattr(local_state, "worker_ticks", 0) + int(n)
-        with lock:
-            runtime[disp] = runtime.get(disp, 0) + int(n)
-        return orig_tick(self, n)
-
-    def hooked_run_workers(self, items: list, fn, threads: int = None, thread_base: int = 1) -> list:
-        def wrapped_fn(worker, item):
-            ticks_before = getattr(local_state, "worker_ticks", 0)
-            try:
-                res = fn(worker, item)
-                if isinstance(res, dict) and "batch" in res and "rows" in res:
-                    steps_per_batch = int(getattr(getattr(self.config.workload, "data_agent", None), "steps_per_batch", 0) or 0)
-                    ticks_done = getattr(local_state, "worker_ticks", 0) - ticks_before
-                    if steps_per_batch > ticks_done:
-                        missing = steps_per_batch - ticks_done
-                        local_state.worker_ticks = getattr(local_state, "worker_ticks", 0) + missing
-                        with lock:
-                            runtime["succeeded"] = runtime.get("succeeded", 0) + missing
-                return res
-            except ScenarioStopped:
-                raise
-            except Exception as e:
-                with lock:
-                    runtime["worker_errors"].append({
-                        "worker": int(getattr(worker, "id", 0)),
-                        "item": str(item)[:120],
-                        "error": f"{type(e).__name__}: {scrub(str(e))[:240]}",
-                    })
-                    runtime["failed"] = runtime.get("failed", 0) + 1
-                raise
-
-        return orig_run_workers(self, items, wrapped_fn, threads=threads, thread_base=thread_base)
-
-    mr.create_scenario = hooked_create_scenario
-    sb.ScenarioContext.note = hooked_note
-    sb.ScenarioContext.tick = hooked_tick
-    sb.ScenarioContext.run_workers = hooked_run_workers
-    rc = 0
-    try:
-        mr.main(argv)
-    except SystemExit as e:
-        rc = int(e.code) if isinstance(e.code, int) else (1 if e.code else 0)
-    finally:
-        if run_id:
-            try:
-                (outdir / f"{run_id}_runtime.json").write_text(json.dumps(runtime, indent=2, default=str) + "\n")
-            except Exception:
-                pass
-            e2e_path = outdir / f"{run_id}_e2e_stats.json"
-            if e2e_path.is_file():
-                try:
-                    raw = json.loads(e2e_path.read_text())
-                    if isinstance(raw, dict):
-                        enriched = enrich_e2e_stats(raw, outdir, run_id, runtime=runtime)
-                        e2e_path.write_text(json.dumps(enriched, indent=2, default=str) + "\n")
-                except Exception:
-                    pass
-    return rc
+    known, engine_argv = parser.parse_known_args(argv)
+    config = tp.MacroBenchConfig()
+    text_format.Parse(Path(known.config).read_text(), config)
+    run_engine(known.system, config.run_id,
+               lambda target, name: engine.main(["--config", known.config, *engine_argv], target=target, system_name=name))
+    return 0
 
 
-def launch_child(config: Path, outdir: Path, deadline_sec: int, *, env: dict | None = None) -> dict:
-    """Run main's runner with its runtime cap; scrub output in memory before writing to disk."""
+def launch_child(system: str, config: Path, outdir: Path, deadline_sec: int, env: dict[str, str]) -> dict:
+    """Run the child with its runtime cap and the system's allowlisted environment;
+    scrub its output in memory before writing it to disk."""
     log = outdir / "runner.log"
     raw = ""
-    run_kw = {" env": env} if env is not None else {}
     try:
         process = subprocess.run(
-            [sys.executable, "-m", "leaderboard.run_macro", "--child-runner", "--config", str(config),
+            [sys.executable, "-m", "leaderboard.run_macro", "--child-runner", "--system", system,
+             "--config", str(config),
              "--outdir", str(outdir), "--no-progress", "--max-runtime-sec", str(deadline_sec)],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-            timeout=deadline_sec + GRACE, **({} if env is None else {"env": env}))
+            timeout=deadline_sec + GRACE, env=env)
         raw = process.stdout or ""
         exit_code, ended = process.returncode, "exited"
     except subprocess.TimeoutExpired as e:
@@ -820,6 +611,7 @@ def provenance(snapshot: dict, env: dict) -> dict:
         "source": {"commit": snapshot["commit"], "dirty": bool(snapshot["status"].strip()),
                    "changed_during_run": micro.source_snapshot(CODE_PATHS) != snapshot, "source_sha256": source_digest(snapshot)},
         "lock_sha256": snapshot["files"][str(ROOT / "uv.lock")],
+        "engine": engine_provenance(),
         "python": platform.python_version(),
         "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
         "environment": env,
@@ -828,7 +620,7 @@ def provenance(snapshot: dict, env: dict) -> dict:
 
 
 def attempt(system: str, server: Connector, key: str, campaign: dict, snapshot: dict, env: dict, deadline_min: float,
-            out: Path, identity: dict, version: str, *, child_env: dict | None = None) -> tuple[Path, dict]:
+            out: Path, identity: dict, version: str, child_env: dict[str, str]) -> tuple[Path, dict]:
     """One scenario: journal, bounded child, evidence, verified cleanup, publication.
     Once the journal exists, cleanup runs and an attempt is published on every path,
     including a child that could not be started and an interruption."""
@@ -836,7 +628,7 @@ def attempt(system: str, server: Connector, key: str, campaign: dict, snapshot: 
     outdir = MACRO_RUNS / run_id
     outdir.mkdir(parents=True)
     base = config_path(key, campaign["preset"])
-    cfg, effective = effective_config(base, server.backend, run_id)
+    cfg, effective = effective_config(base, run_id)
     config_file = outdir / "config.textproto"
     config_file.write_text(text_format.MessageToString(cfg))
     if (leftover := verified_cleanup(system, server))["status"] != "verified":
@@ -849,8 +641,7 @@ def attempt(system: str, server: Connector, key: str, campaign: dict, snapshot: 
     print(f"{SCENARIOS[key]}: attempt {run_id}, deadline {deadline_min:g} min", flush=True)
     child, evidence, problems = None, None, []
     try:
-        child = (launch_child(config_file, outdir, deadline_sec)
-                 if child_env is None else launch_child(config_file, outdir, deadline_sec, env=child_env))
+        child = launch_child(system, config_file, outdir, deadline_sec, child_env)
         evidence, problems = read_evidence(outdir, run_id)
     except KeyboardInterrupt:  # recorded here; the campaign re-raises once the attempt is on file
         child = {"exit_code": None, "ended": "interrupted", "error": None, "deadline_sec": deadline_sec, "log_tail": log_tail(outdir)}
@@ -931,10 +722,7 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
               "attempts": {}, "version": None, **provenance(snapshot, env)}
     record_path = out / system / "macro" / started.strftime("%Y%m%d") / f"campaign_{campaign['id']}.json"
     identity = system_identity(meta)
-    child_env = None
-    if native_only:
-        child_env = dict(os.environ)
-        child_env["DBFORK_NATIVE_ONLY"] = "1"
+    child_env = child_environment(meta, server, PYTHON=sys.executable, **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}))
     published: list[dict] = []
     abort = None
     print(f"campaign {campaign['id']}: {preset} preset, {len(keys)} workflows on {meta['system']}", flush=True)
@@ -945,13 +733,13 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
                 server.preflight()
             else:
                 try:
-                    micro.start_server(sysdir)
+                    micro.start_server(sysdir, child_env)
                 finally:  # start may have launched the server and then failed its check
                     record["server"]["started_here"] = pid_file(system).exists()
             record["version"] = server.version()
             for key in keys:
                 _, payload = attempt(system, server, key, campaign, snapshot, env, deadline_min, out, identity,
-                                     record["version"], child_env=child_env)
+                                     record["version"], child_env)
                 published.append(payload)
                 record["attempts"][key] = payload["attempt_id"]
                 write_json(record_path, record)
@@ -969,7 +757,7 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
             if record["server"]["started_here"]:
                 try:
                     with micro.bounded(micro.STOP_TIMEOUT, "server stop"):
-                        if not micro.lifecycle(sysdir, "stop"):
+                        if not micro.lifecycle(sysdir, "stop", child_env):
                             raise RunError(f"{system}: the server did not stop")
                     record["server"]["stop"] = "stopped"
                 except Exception as e:

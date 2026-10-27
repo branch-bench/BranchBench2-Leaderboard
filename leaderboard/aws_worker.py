@@ -18,7 +18,7 @@ import threading
 import time
 from typing import Callable, Iterator
 
-from leaderboard.connector import load_connector, system_catalog
+from leaderboard.connector import child_environment, load_connector, system_catalog
 from leaderboard.run import (
     MACHINE_RE,
     RUNS,
@@ -740,15 +740,15 @@ def run_batch(
 
                 micro_artifacts: list[Path] = []
                 macro_artifacts: list[Path] = []
-                env = dict(os.environ)
-                env.pop("DBFORK_NATIVE_ONLY", None)
-                env["DBFORK_BATCH_TOKEN"] = batch_token
-                env["DBFORK_EXECUTION_PROFILE"] = "economic_single_vm"
 
                 try:
                     with catch_sigterm():
                         for sys_name in selected:
                             hosted = known[sys_name].get("hosted") == "yes"
+                            # Only this system's allowlisted variables reach its runs.
+                            env = child_environment(known[sys_name], connector_loader(sys_name),
+                                                    DBFORK_BATCH_TOKEN=batch_token,
+                                                    DBFORK_EXECUTION_PROFILE="economic_single_vm")
 
                             if lane in ("all", "micro"):
                                 remaining = deadline - clock()

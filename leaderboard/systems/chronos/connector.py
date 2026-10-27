@@ -9,10 +9,10 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib import chronos, file_copy
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.chronos import adapter as chronos
+from leaderboard.systems.file_copy import adapter as file_copy
 from util.import_db import load_sql_file
 
 
@@ -29,7 +29,7 @@ def _ensure_chronos_loaded() -> type:
 class Chronos(Connector):
     """Chronos bolt-on interval branching over PostgreSQL: backend chronos."""
 
-    backend = tp.Backend.CHRONOS
+    environment = ("CHRONOS_",)
     needs_psql = True
     version_sql = "SELECT current_setting('server_version')"
     data_dir = Path(os.environ.get("CHRONOS_DATA_DIR") or file_copy.PGSQL_DATA_DIR or "~/pg_chronos/data").expanduser()
@@ -43,20 +43,28 @@ class Chronos(Connector):
         conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
         return conn
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         suite_cls = _ensure_chronos_loaded()
         info = suite_cls.ChronosInfo(db)
-        return BackendInfo(
-            default_uri=suite_cls.get_default_connection_uri(),
-            default_branch_name=chronos.MAIN_BRANCH,
-            root_branch_name=chronos.MAIN_BRANCH,
-            chronos_info=info,
-        )
+        return DatabaseHandle(db, chronos.MAIN_BRANCH, info)
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
         suite_cls = _ensure_chronos_loaded()
-        uri = suite_cls.get_initial_connection_uri(db)
+        uri = suite_cls.get_initial_connection_uri(database.name)
         load_sql_file(uri, dump)
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        suite_cls = _ensure_chronos_loaded()
+
+        def open_suite(request: SuiteRequest):
+            return suite_cls.init_for_bench(
+                request.result_collector,
+                database.name,
+                request.initial_ref,
+                request.measure_storage,
+            )
+
+        return PreparedTarget(database.root_ref, suite_cls, open_suite)
 
     def delete(self, db: str) -> None:
         chronos.ChronosToolSuite.cleanup(type("_Info", (), {"db_name": db})())

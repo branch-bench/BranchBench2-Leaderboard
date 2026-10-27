@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
@@ -8,18 +9,23 @@ from pathlib import Path
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from dblib import neon
-from dblib.neon import NeonToolSuite
-from leaderboard.connector import Connector
-from microbench import task2_pb2 as tp
-from microbench.runner2 import BackendInfo
+from dblib.target import PreparedTarget, SuiteRequest
+from leaderboard.connector import Connector, DatabaseHandle
+from leaderboard.systems.neon import adapter as neon
+from leaderboard.systems.neon.adapter import NeonToolSuite
 from util.import_db import load_sql_file
+
+
+@dataclass(frozen=True)
+class NeonState:
+    project_id: str
+    branch_id: str
 
 
 class Neon(Connector):
     """Neon serverless Postgres: backend neon."""
 
-    backend = tp.Backend.NEON
+    environment = ("NEON_",)
     needs_psql = True
     version_sql = "SELECT current_setting('server_version')"
     region = neon.NEON_REGION
@@ -42,7 +48,7 @@ class Neon(Connector):
         self._sync_env()
         neon.api_request("GET", "projects?limit=1")
 
-    def provision(self, db: str) -> BackendInfo:
+    def provision(self, db: str) -> DatabaseHandle:
         self._sync_env()
         project = NeonToolSuite.create_neon_project(f"project_{db}")
         project_id = project["project"]["id"]
@@ -54,18 +60,30 @@ class Neon(Connector):
         with closing(conn), conn.cursor() as cur:
             cur.execute(f"DROP DATABASE IF EXISTS {neon._q(db)}")
             cur.execute(f"CREATE DATABASE {neon._q(db)}")
-        return BackendInfo(
-            default_uri=default_uri,
-            default_branch_id=branch_id,
-            default_branch_name=branch_name,
-            root_branch_name=branch_name,
-            neon_project_id=project_id,
-        )
+        return DatabaseHandle(db, branch_name, NeonState(project_id, branch_id))
 
-    def load(self, info: BackendInfo, db: str, dump: Path) -> None:
+    def load(self, database: DatabaseHandle, dump: Path) -> None:
         self._sync_env()
-        uri = NeonToolSuite._get_neon_connection_uri(info.neon_project_id, info.default_branch_id, db)
+        state = database.state
+        uri = NeonToolSuite._get_neon_connection_uri(
+            state.project_id, state.branch_id, database.name
+        )
         load_sql_file(uri, dump)
+
+    def prepare_target(self, database: DatabaseHandle) -> PreparedTarget:
+        state = database.state
+
+        def open_suite(request: SuiteRequest):
+            return NeonToolSuite.init_for_bench(
+                request.result_collector,
+                state.project_id,
+                state.branch_id,
+                request.initial_ref,
+                database.name,
+                request.measure_storage,
+            )
+
+        return PreparedTarget(database.root_ref, NeonToolSuite, open_suite)
 
     def delete(self, db: str) -> None:
         self._sync_env()
