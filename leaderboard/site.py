@@ -10,8 +10,8 @@ The phase is website configuration, never measurement provenance: it decides whi
 records the generated site carries, and nothing a browser sends can change it.
 
 prod  carries the micro results and the Full campaigns that publish.json names, the
-      raw JSON of those records, index.html, styles.css, the page scripts and the six
-      workflow diagram PNGs. No mock, quick, unvalidated or unselected record, no wizard, no README.
+      raw JSON of those records, index.html, styles.css, README.md, the page scripts and
+      the six workflow diagram PNGs. No mock, quick, unvalidated or unselected record, no wizard.
 alpha carries what build() and build_macro.build() find (every validated micro result
       and macro campaign on disk, including mini smoke campaigns), architecture.html,
       the README, the hardware requirements and all raw records, without mock rows or
@@ -49,7 +49,7 @@ SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
 SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "app"))
 PAGES = {
-    "prod": ("index.html", "styles.css", *SCRIPTS),
+    "prod": ("index.html", "styles.css", "README.md", *SCRIPTS),
     "alpha": ("index.html", "architecture.html", "styles.css", "README.md", "requirements/README.md", *SCRIPTS),
     "local": ("index.html", "run.html", "architecture.html", "styles.css", "README.md", "requirements/README.md", *SCRIPTS),
 }
