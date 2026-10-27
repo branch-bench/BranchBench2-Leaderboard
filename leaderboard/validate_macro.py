@@ -315,7 +315,7 @@ def classify(evidence: dict | None, child: dict, *, allow_native_only: bool = Fa
     done = work["succeeded"] + work["failed"] + work["skipped"]
     timed_out = evidence["timed_out"] or status == "interrupted" or ended == "killed"
     if done > work["expected"]:
-        return "unverified", [f"{done} work units finished but only {work['expected']} were expected"]
+        failed.append(f"{done} work units finished but only {work['expected']} were expected")
     if work["failed"]:
         failed.append(f"{work['failed']} of {work['expected']} work units failed")
     if work["skipped"]:
