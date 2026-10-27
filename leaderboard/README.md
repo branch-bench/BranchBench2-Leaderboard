@@ -261,13 +261,47 @@ Each run restores earlier raw records from the owned S3 bucket before benchmarki
 
 If artifact download fails, the command retains the worker and state instead of deleting the only artifact copy. The worker's dead-man shutdown remains armed. Recover the artifacts promptly before EC2 terminates the worker. A second `run` never reuses that worker.
 
+### Maintainer-merge trigger
+
+The [alpha workflow](../.github/workflows/alpha-benchmark.yml) runs after a maintainer merges a system change into `main`. It uses a `push` trigger, so a direct push to `main` also starts it. Opening or updating a pull request does not start it.
+
+Each submission must change exactly one self-hosted system under `leaderboard/systems/<system>/`. Shared-only changes do not trigger a benchmark. Hosted systems need a separate, explicitly configured run.
+
+The workflow checks out the latest `main`, selects the submitted system from the triggering push, and runs the `mini` alpha campaign. GitHub queues runs in one concurrency group without cancelling an active run. Each run creates one fresh EC2 worker.
+
+The run restores previous validated records, publishes the private S3 site, and removes compute. The final cleanup also runs after failure or cancellation. The EC2 shutdown timer remains the fallback when the controller is unavailable.
+
+Unlike a manual run, the final cleanup removes a worker after an artifact-download failure. Rerun that campaign if recovery failed.
+
+The controller does not run benchmarks itself. Use a dedicated, owner-controlled GitHub Actions runner with the `branchbench-controller` label. Install a current Actions runner, Python 3.13 or newer, `uv`, AWS CLI, SSH, rsync, and the existing `bw-load` helper.
+
+Restrict this runner to trusted `main` workflows. Do not run pull-request code on a controller that can unlock the owner's vault. A runner label routes jobs but does not enforce access control.
+
+Set these repository Actions **variables**, not secrets:
+
+| Variable | Value |
+|---|---|
+| `DAPLAB_PROJECT` | The exact project tag registered in DAPLab member information |
+| `DAPLAB_OWNER` | The operator's IAM username and `billing-tag1` value |
+| `DAPLAB_ACCOUNT_ID` | The 12-digit DAPLab AWS account ID |
+| `AWS_ACCESS_KEY_ID_ITEM` | The Bitwarden item name containing the IAM user's access key ID |
+| `AWS_SECRET_ACCESS_KEY_ITEM` | The Bitwarden item name containing that user's secret access key |
+
+The workflow fetches both values through `bw-load` at point of use. It keeps them in the command environment. It does not put AWS keys in GitHub secrets, files, artifacts, or the EC2 worker.
+
+The workflow preserves the exact account and IAM-user checks without using an assumed role. This follows the DAPLab AWS user guide's IAM-user requirement. The existing provisioner enforces mandatory billing tags, resource naming, `us-east-1`, encrypted storage, and private S3 access.
+
+Publish the pinned engine revision before enabling the controller. A fresh `uv sync --frozen` and the EC2 bootstrap must download that revision from the engine repository.
+
+Use **Actions > Alpha benchmark after maintainer merge > Run workflow** on `main` to rerun one named system after setup. This is alpha smoke automation, not calibrated production ranking or public website hosting.
+
 ### Production Target (`prod` Phase, One Fixed Worker per Database)
 
 The provisional production profile uses one On-Demand **`m7a.2xlarge`** worker for each self-hosted database. Each worker has 8 physical CPU cores and 32 GiB of memory. It also has a 40 GiB `gp3` root volume and a dedicated 200 GiB `gp3` data volume. All workers in one ranked cohort use this fixed profile. When implemented, the launcher may start database workers concurrently. Each worker will run Microbench and Macrobench sequentially for one database.
 
 The full suite configures at most 16 concurrent database clients, which is two clients per physical core on this profile. The 32 GiB memory allocation is twice MatrixOne's 16 GiB standalone test recommendation. The 200 GiB data volume is the initial allowance for the dataset, branch history, write-ahead logs, and temporary data. These inputs do not prove that the profile has sufficient capacity. Complete the [required full calibration](requirements/README.md#official-aws-compute) before the first ranked release, and change the fixed cohort profile if calibration finds memory exhaustion, disk exhaustion, or sustained EBS saturation.
 
-No production fleet launcher or merge-trigger workflow exists yet. A GitHub merge trigger must live under `.github/workflows/`, outside the requested `leaderboard/`-only scope. Until that automation exists, maintainers must perform the production steps below.
+The merge-trigger workflow runs the alpha profile only. No production fleet launcher exists yet. Maintainers must perform the production steps below.
 
 The production launcher will own EC2 placement. A later version can select an instance type for each database without changing `aws_worker.sh`. Before that version mixes instance types, result provenance and ranking groups must separate runs by instance type.
 

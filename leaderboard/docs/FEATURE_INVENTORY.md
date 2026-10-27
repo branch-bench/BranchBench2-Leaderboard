@@ -40,6 +40,7 @@ The package exposes these current command contracts:
 - `python -m leaderboard.serve`
 - `python -m leaderboard.aws_worker`
 - `python -m leaderboard.aws_alpha`
+- `python -m leaderboard.merge_trigger`
 - `leaderboard/aws_worker.sh`
 - `leaderboard/aws_alpha.sh`
 
@@ -64,6 +65,8 @@ The package exposes these current command contracts:
 
 ## Current structural contracts
 
+The alpha workflow runs one self-hosted system after a merge or direct push to `main`. It needs a trusted controller and configured DAPLab identity. `test_merge_trigger.py` checks system selection and rejects ambiguous or hosted submissions.
+
 1. External contributors add `leaderboard/systems/<system>/`.
 2. Connector discovery imports `leaderboard.systems.<system>.connector` dynamically.
 3. Result, macro, and verb artifact paths remain under `leaderboard/<system>/`.
@@ -75,7 +78,6 @@ The package exposes these current command contracts:
 
 These items are not current features. They must not be hidden inside a behavior-preserving reorganization.
 
-- No command watches a merged pull request.
 - No production launcher creates one EC2 worker for each database system.
 - No production command uploads artifacts, edits `publish.json`, builds the production site, deploys it, and records a release as one workflow.
 - No Fable review integration exists.

@@ -1,0 +1,93 @@
+name: Alpha benchmark after maintainer merge
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'leaderboard/systems/**'
+      - '!leaderboard/systems/_shared/**'
+      - '!leaderboard/systems/__init__.py'
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Self-hosted database system to benchmark
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branchbench-alpha-benchmark
+  queue: max
+
+jobs:
+  benchmark:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, branchbench-controller]
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    env:
+      DAPLAB_PROJECT: ${{ vars.DAPLAB_PROJECT }}
+      DAPLAB_OWNER: ${{ vars.DAPLAB_OWNER }}
+      DAPLAB_ACCOUNT_ID: ${{ vars.DAPLAB_ACCOUNT_ID }}
+      AWS_ACCESS_KEY_ID_ITEM: ${{ vars.AWS_ACCESS_KEY_ID_ITEM }}
+      AWS_SECRET_ACCESS_KEY_ITEM: ${{ vars.AWS_SECRET_ACCESS_KEY_ITEM }}
+      AWS_REGION: us-east-1
+      AWS_CONFIG_FILE: /dev/null
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+      AWS_EC2_METADATA_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A queued run must not publish an older system catalog over newer results.
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select the submitted system
+        id: selection
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          SYSTEM: ${{ inputs.system }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            selected="$(python3 -m leaderboard.merge_trigger --system "$SYSTEM")"
+          else
+            selected="$(python3 -m leaderboard.merge_trigger --before "$BEFORE" --after "$AFTER")"
+          fi
+          echo "system=$selected" >> "$GITHUB_OUTPUT"
+
+      - name: Check controller configuration and install dependencies
+        run: |
+          : "${DAPLAB_PROJECT:?Set the registered DAPLab project tag}"
+          : "${DAPLAB_OWNER:?Set the DAPLab IAM username}"
+          : "${DAPLAB_ACCOUNT_ID:?Set the DAPLab account ID}"
+          : "${AWS_ACCESS_KEY_ID_ITEM:?Set the Bitwarden access-key item name}"
+          : "${AWS_SECRET_ACCESS_KEY_ITEM:?Set the Bitwarden secret-key item name}"
+          for tool in bw-load aws uv ssh rsync; do command -v "$tool"; done
+          uv sync --frozen
+
+      - name: Run on a fresh worker and publish the private alpha site
+        id: benchmark
+        timeout-minutes: 310
+        env:
+          SYSTEM: ${{ steps.selection.outputs.system }}
+        run: |
+          unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+          eval "$(bw-load AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID_ITEM" AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY_ITEM")" || exit 1
+          identity=(--daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID")
+          ./leaderboard/aws_alpha.sh collapse "${identity[@]}" --keep-bucket
+          ./leaderboard/aws_alpha.sh run "${identity[@]}" --systems "$SYSTEM" --preset mini --batch-deadline-min 270
+
+      - name: Remove compute after success, failure, or cancellation
+        if: always() && steps.benchmark.outcome != 'skipped'
+        timeout-minutes: 20
+        run: |
+          unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SESSION_TOKEN AWS_SECURITY_TOKEN
+          eval "$(bw-load AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID_ITEM" AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY_ITEM")" || exit 1
+          ./leaderboard/aws_alpha.sh collapse --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --keep-bucket --keep-local-site

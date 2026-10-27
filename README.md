@@ -5,6 +5,7 @@ The BranchBench leaderboard application: the database system integrations under 
 - [Database developer guide](leaderboard/README.md): how to add a system and verify it locally.
 - [Technical architecture](leaderboard/architecture.html): the pipeline, the run lifecycle and the engine seam.
 - [Hardware requirements](leaderboard/requirements/README.md): the official compute profile.
+- [Maintainer-merge setup](leaderboard/README.md#maintainer-merge-trigger): trusted controller, DAPLab billing variables, and fresh alpha workers.
 
 ```bash
 uv sync --frozen                                           # installs the pinned engine

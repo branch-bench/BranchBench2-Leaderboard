@@ -525,7 +525,7 @@
                 <div class="arch-diagram-frame" role="region" aria-label="Database maker submission and publication flow">
                     <svg class="arch-svg" viewBox="0 0 1120 330" role="img" aria-labelledby="submit-svg-title submit-svg-desc">
                         <title id="submit-svg-title">Database maker submission to leaderboard publication</title>
-                        <desc id="submit-svg-desc">A database maker adds one system integration and opens a pull request. Maintainers review and merge it, manually start the current official benchmark, run it on an ephemeral worker, validate and allowlist the evidence, then publish the static leaderboard. Review feedback returns to the maker. Merge-trigger automation is planned but not implemented.</desc>
+                        <desc id="submit-svg-desc">A database maker adds one system integration and opens a pull request. Maintainers review and merge it. The configured alpha workflow starts a smoke campaign on a fresh worker. Production still requires a manual launch, validation, and publication. Review feedback returns to the maker.</desc>
                         <defs>
                             <marker id="mk-submit-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                                 <path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/>
@@ -564,7 +564,7 @@
 
                         <rect class="node-warn" x="570" y="44" width="164" height="96" rx="8"/>
                         <text class="node-title" x="582" y="70">Maintainer launch</text>
-                        <text class="node-warn-ink" x="582" y="92">current manual step</text>
+                        <text class="node-warn-ink" x="582" y="92">production: manual</text>
                         <text class="node-sub" x="582" y="112">select fixed cohort</text>
                         <text class="node-sub" x="582" y="128">start official run</text>
 
@@ -588,7 +588,7 @@
                         <text class="node-sub" x="282" y="194" text-anchor="middle">changes requested → update the same pull request</text>
 
                         <path class="edge-dashed" d="M 468 140 V 268 H 836 V 144" marker-end="url(#mk-submit-accent)"/>
-                        <text class="node-mono" x="652" y="258" text-anchor="middle">planned: merge-trigger automation is not implemented</text>
+                        <text class="node-mono" x="652" y="258" text-anchor="middle">alpha: merge trigger. production: manual launch</text>
                     </svg>
                 </div>
 
