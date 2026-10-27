@@ -32,7 +32,7 @@ from leaderboard.run import RunError, clean_up, exclusive, scrub
 from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256, validate
 from microbench.datagen import DynamicDataGenerator
 
-ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/ElaineAng/db-fork.git", "commit": "2" * 40}
+ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/branch-bench/BranchBench2.git", "commit": "2" * 40}
 ITEM_DDL = """CREATE TABLE item (
     i_id INT NOT NULL,
     i_im_id INT,
