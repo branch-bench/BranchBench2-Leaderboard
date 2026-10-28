@@ -91,7 +91,7 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
     if not MACHINE_RE.fullmatch(path.stem):
         problems.append(f"machine {path.stem!r} must match {MACHINE_RE.pattern}")
     try:
-        meta = load_system(sysdir, board)
+        meta = load_system(sysdir)
         data = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         return problems + [f"cannot read systems/{sysdir}/system.json or the file as JSON: {e}"]

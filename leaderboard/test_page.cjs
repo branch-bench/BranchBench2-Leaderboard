@@ -833,7 +833,7 @@ assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag =
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
-for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, and CLI', 'Leaderboard PR', 'Maintainer review', 'Maintainer machine', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
+for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, metadata', 'Engine pin PR', 'Maintainer review', 'Maintainer machine', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
     assert.ok(archHtml.includes(token), `architecture.html diagram includes ${token}`);
 }
 const prodEmpty = mount([], [{system: 'Old', machine: 'box', source: 'dolt/results/20261001/box.json', reason: 'server did not start'}], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'prod');
@@ -1111,7 +1111,7 @@ const catalog = spawnSync(process.env.PYTHON || path.join(__dirname, '..', '.ven
 assert.equal(catalog.status, 0, `Install the pinned engine before page checks: ${catalog.stderr || catalog.error}`);
 const systemMetadata = JSON.parse(catalog.stdout);
 const runnable = Object.keys(systemMetadata).sort();
-assert.ok(runnable.includes('dolt') && !runnable.includes('tiger'), 'Runnable metadata uses installed engine support; Tiger has no connector');
+assert.ok(runnable.includes('dolt') && !runnable.includes('tiger') && !runnable.includes('bauplan') && !runnable.includes('terminusdb'), 'Runnable metadata excludes engine-only connectors without system manifests');
 const wizardContext = vm.createContext({systems: systemMetadata});
 vm.runInContext(wizardScript.slice(0, wizardScript.indexOf('const form =')), wizardContext);
 const commandsFor = vm.runInContext('commandsFor', wizardContext);
@@ -1159,17 +1159,17 @@ assert.throws(() => commandsFor(['neon'], 'bench-01', 'US\tEast'), /location/);
 vm.runInContext('delete SYSTEMS.neon', wizardContext);
 assert.match(wizardHtml, /input\.type = 'radio'; input\.name = 'database'/, 'Wizard selects 1 database per run via generated radio inputs');
 const submissionScaffold = vm.runInContext('submissionScaffold', wizardContext);
-assert.match(submissionScaffold('AcmeDB', 'acmedb', false, 'dev-box', {preset: 'mini'}), /leaderboard\/systems\/acmedb\/system\.json[\s\S]*"system": "AcmeDB"[\s\S]*"requirements":[\s\S]*"credentials": \[\][\s\S]*python -m leaderboard\.run_macro acmedb --preset mini --machine 'dev-box'/);
-const submission = submissionScaffold('AcmeDB', 'acmedb', false, 'dev-box', null);
-assert.ok(submission.indexOf('dblib/acmedb.py') < submission.indexOf('leaderboard/systems/acmedb/system.json'), 'Database authors implement the engine before leaderboard registration');
-assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*published engine Git SHA[\s\S]*uv sync --frozen/);
-assert.doesNotMatch(submission, /leaderboard\/systems\/acmedb\/(?:adapter|connector)\.py/, 'The leaderboard must not duplicate provider code');
-assert.match(submission, /Maintainers merge at most one benchmark submission at a time\.[\s\S]*There is no local, workflow, S3, or lease lock\./, 'The contribution scaffold states the no-lock merge assumption');
+assert.match(submissionScaffold('AcmeDB', 'acmedb', false), /dblib\/systems\/acmedb\/system\.json[\s\S]*"system": "AcmeDB"[\s\S]*"requirements":[\s\S]*"credentials": \[\][\s\S]*uv run --frozen python -m pytest/);
+const submission = submissionScaffold('AcmeDB', 'acmedb', false);
+assert.ok(submission.indexOf('dblib/systems/acmedb/adapter.py') < submission.indexOf('maintainer opens the mechanical engine-pin'), 'Database authors submit one complete engine package before the maintainer pin update');
+assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*database maker opens only this engine PR[\s\S]*maintainer opens the mechanical engine-pin/);
+assert.doesNotMatch(submission, /leaderboard\/systems\/acmedb/, 'The leaderboard must not duplicate system files');
+assert.match(submission, /There is no local, workflow, S3, or lease lock\./, 'The contribution scaffold states the no-lock assumption');
 assert.match(submission, /AWS_PROFILE=daplab .*aws_alpha\.sh run .*--systems acmedb/);
-assert.doesNotMatch(submissionScaffold('HostedDB', 'hosteddb', true, 'dev-box', {preset: 'mini'}), /^python -m leaderboard\.run(?:_macro)? /m, 'Hosted contributions require a separately configured run');
-assert.throws(() => submissionScaffold('AcmeDB', 'bad-slug!', false, 'dev-box', null), /adapter ID/);
-assert.throws(() => submissionScaffold('AcmeDB', '__proto__', false, 'dev-box', null), /adapter ID/);
-assert.throws(() => submissionScaffold('AcmeDB', '1db', true, 'dev-box', null), /adapter ID/);
+assert.doesNotMatch(submissionScaffold('HostedDB', 'hosteddb', true), /^python -m leaderboard\.run(?:_macro)? /m, 'Hosted contributions require a separately configured run');
+assert.throws(() => submissionScaffold('AcmeDB', 'bad-slug!', false), /adapter ID/);
+assert.throws(() => submissionScaffold('AcmeDB', '__proto__', false), /adapter ID/);
+assert.throws(() => submissionScaffold('AcmeDB', '1db', true), /adapter ID/);
 const systemDisplaySlug = vm.runInContext('systemDisplaySlug', wizardContext);
 assert.deepEqual(['Dolt', 'Doltgres'].map(system => systemDisplaySlug({system})), ['dolt', 'doltgres'], 'Wizard icons use display identities, not connector keys');
 

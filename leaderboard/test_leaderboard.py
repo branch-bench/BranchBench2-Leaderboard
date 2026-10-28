@@ -59,9 +59,6 @@ class ResultFiles(unittest.TestCase):
         self.board = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.board)
         shutil.copy(BOARD / "suite.json", self.board)
-        (self.board / "systems").mkdir()
-        for system in ("dolt", "neon"):
-            shutil.copytree(system_dir(system), system_dir(system, self.board), ignore=shutil.ignore_patterns("__pycache__"))
         self.suite = json.loads((BOARD / "suite.json").read_text())
 
     def payload(self, date: str = "2026-09-30", **changes) -> dict:
@@ -183,16 +180,10 @@ class Connectors(unittest.TestCase):
             load_connector("no_such_system")
 
     def test_registration_requires_metadata_and_engine_support(self) -> None:
-        with tempfile.TemporaryDirectory() as board:
-            systems = Path(board) / "systems"
-            systems.mkdir()
-            for name, files in (("dolt", ("system.json",)), ("preview", ("system.json", "connector.py")),
-                                ("stray", ("connector.py",))):
-                (systems / name).mkdir()
-                for file in files:
-                    content = json.dumps({**load_system("dolt"), "system": name}) if file == "system.json" else ""
-                    (systems / name / file).write_text(content)
-            self.assertEqual(connector_names(Path(board)), ["dolt"])
+        self.assertFalse((BOARD / "systems").exists())
+        self.assertEqual(connector_names(), list(system_catalog(runnable=True)))
+        self.assertIn("tiger", system_catalog())
+        self.assertNotIn("tiger", connector_names())
 
     def test_engine_connector_uses_the_leaderboard_recovery_directory(self) -> None:
         from leaderboard import connector
@@ -228,16 +219,15 @@ class Connectors(unittest.TestCase):
             fake_bin.write_text("#!/bin/bash\npwd > \"$MO_DATA_DIR/launched_from\"\necho \"$@\" > \"$MO_DATA_DIR/launched_args\"\n")
             fake_bin.chmod(0o755)
             board = root / "leaderboard"
-            sysdir = system_dir("matrixone", board)
-            sysdir.mkdir(parents=True)
-            shutil.copy(system_dir("matrixone") / "start", sysdir / "start")
+            sysdir = system_dir("matrixone")
             mount_data = root / "mnt" / "nvme" / "mo" / "matrixone" / "mo-data"
             env = {
                 "PATH": "/usr/bin:/bin",
                 "HOME": str(home),
                 "MO_DATA_DIR": str(mount_data),
+                "DBFORK_STATE_DIR": str(board / ".runs"),
             }
-            res = subprocess.run([str(sysdir / "start")], env=env, capture_output=True, text=True)
+            res = subprocess.run(["bash", str(sysdir / "start")], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertTrue((board / ".runs" / "matrixone.pid").is_file())
             self.assertTrue((mo_home / "mo-data").is_symlink())
@@ -257,9 +247,9 @@ class Connectors(unittest.TestCase):
                 conn = mock.MagicMock()
                 cur = conn.cursor.return_value.__enter__.return_value
                 cur.fetchone.return_value = None
-                target = mock.patch.object(srv, "_admin", return_value=conn) if name == "dolt" else mock.patch("dblib.connectors.dolt_mysql.dolt_mysql.connect", return_value=conn)
+                target = mock.patch.object(srv, "_admin", return_value=conn) if name == "dolt" else mock.patch("dblib.systems.dolt_mysql.connector.dolt_mysql.connect", return_value=conn)
                 with mock.patch.object(srv, "data_dir", Path(tmp)), target, \
-                        mock.patch("dblib.connectors.dolt_mysql.dolt_mysql.drop_database"):
+                        mock.patch("dblib.systems.dolt_mysql.connector.dolt_mysql.drop_database"):
                     self.assertTrue(srv.exists("bb_1234abcd"))
                     srv.delete("bb_1234abcd")
                     self.assertFalse(trash.exists())
@@ -279,7 +269,7 @@ class AwsWorker(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def _valid_micro_payload(self, system: str = "dolt", machine: str = "aws-box") -> dict:
-        meta = system_identity(load_system(system, self.board))
+        meta = system_identity(load_system(system))
         return {
             "schema_version": SCHEMA_VERSION,
             "run_id": "0123abcd",

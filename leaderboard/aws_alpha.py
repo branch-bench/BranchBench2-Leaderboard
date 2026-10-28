@@ -1484,7 +1484,7 @@ def restore_alpha_records(
         "s3api", "list-objects-v2", "--bucket", bucket,
         "--expected-bucket-owner", identity.account_id,
     ])
-    systems = system_catalog(board)
+    systems = system_catalog()
     for item in objects.get("Contents") or []:
         key = str(item.get("Key") or "")
         parts = Path(key).parts
@@ -1612,7 +1612,7 @@ def publish_alpha_frontend(
     require_caller_owner(aws, identity)
     target = board / ".site" / "alpha"
     relative_paths = [Path("data.js"), Path("macro-data.js")]
-    for name in system_catalog(board):
+    for name in system_catalog():
         for kind in ("results", "macro", "verbs"):
             relative_paths.extend(
                 path.relative_to(target)
@@ -1989,7 +1989,7 @@ def run_alpha_benchmarks(
             filelist_path.unlink(missing_ok=True)
 
         # 2b. If local ~/mo/matrixone or ~/seekdb has a Linux x86_64 ELF binary on the operator machine, sync binaries only (never data/log dirs)
-        catalog = system_catalog(board)
+        catalog = system_catalog()
         selected_tokens = (
             set(systems.replace(",", " ").split())
             if systems.strip()

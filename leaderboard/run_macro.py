@@ -687,8 +687,8 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
         raise RunError("--deadline-min must be finite and greater than zero")
     if not native_only and os.environ.get("DBFORK_NATIVE_ONLY", "").lower() in ("1", "true", "yes"):
         raise RunError("DBFORK_NATIVE_ONLY is set; unset it so every run uses the standard benchmark mode")
-    server, sysdir = load_connector(system), system_dir(system, BOARD)
-    meta = load_system(system, BOARD)
+    server, sysdir = load_connector(system), system_dir(system)
+    meta = load_system(system)
     is_hosted = meta["hosted"] == "yes"
     if is_hosted and not allow_hosted:
         raise RunError("agent workflows run only on local systems")
@@ -722,7 +722,10 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
               "attempts": {}, "version": None, **provenance(snapshot, env)}
     record_path = out / system / "macro" / started.strftime("%Y%m%d") / f"campaign_{campaign['id']}.json"
     identity = system_identity(meta)
-    child_env = child_environment(meta, server, PYTHON=sys.executable, **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}))
+    child_env = child_environment(
+        meta, server, PYTHON=sys.executable, DBFORK_STATE_DIR=str(micro.RUNS),
+        **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}),
+    )
     published: list[dict] = []
     abort = None
     print(f"campaign {campaign['id']}: {preset} preset, {len(keys)} workflows on {meta['system']}", flush=True)

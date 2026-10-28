@@ -44,7 +44,7 @@ import psycopg2
 import dblib.result_collector as rc
 from dblib import result_pb2 as rslt
 from dblib.target import ExecutionState, PreparedTarget
-from leaderboard.connector import Connector, child_environment, connector_names, load_connector, parse_system, system_dir
+from leaderboard.connector import Connector, child_environment, connector_names, load_connector, load_system, system_dir
 from leaderboard.validate import BOARD, MACHINE_RE, SCHEMA_VERSION, sha256
 from microbench import task2_pb2 as tp
 from microbench.operations.crud import (
@@ -146,7 +146,7 @@ def lifecycle(sysdir: Path, step: str, env: dict[str, str]) -> bool:
         return True
     # check is polled while the server starts, so its failures stay quiet.
     out = subprocess.DEVNULL if step == "check" else None
-    return subprocess.run([str(script)], env=env, stdout=out, stderr=out,
+    return subprocess.run(["bash", str(script)], env=env, stdout=out, stderr=out,
                           timeout=STOP_TIMEOUT if step == "stop" else SCRIPT_TIMEOUT).returncode == 0
 
 
@@ -427,10 +427,10 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
         raise RunError("--deadline-min must be finite and greater than zero")
     if os.environ.get("DBFORK_NATIVE_ONLY", "").lower() in ("1", "true", "yes"):
         raise RunError("DBFORK_NATIVE_ONLY is set; unset it so every run uses the standard benchmark mode")
-    server, sysdir = load_connector(system), system_dir(system, BOARD)
+    server, sysdir = load_connector(system), system_dir(system)
     meta_path = sysdir / "system.json"
     meta_bytes = meta_path.read_bytes()
-    meta = parse_system(meta_bytes, meta_path)
+    meta = load_system(system)
     hosted = meta["hosted"] == "yes"
     if hosted and not (client_location or "").strip():
         raise RunError("a hosted system needs --client-location, where this machine runs, such as 'US East'")
@@ -439,7 +439,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
     suite = json.loads(suite_bytes)
     dump = engine_resource(suite["dataset"]["path"])
     engine = engine_provenance()
-    snapshot = source_snapshot(CODE_PATHS, dump)
+    snapshot = source_snapshot(CODE_PATHS, dump, meta_path)
     digests = snapshot["files"]
     if (digests[str(suite_path)] != hashlib.sha256(suite_bytes).hexdigest()
             or digests[str(meta_path)] != hashlib.sha256(meta_bytes).hexdigest()):
@@ -462,7 +462,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
     os.environ.setdefault("PGCONNECT_TIMEOUT", "10")
     if hosted:  # bound every statement, since a stalled network call would block the run forever
         os.environ["PGOPTIONS"] = os.environ.get("PGOPTIONS", "") + " -c statement_timeout=120s"
-    env = child_environment(meta, server, PYTHON=sys.executable)
+    env = child_environment(meta, server, PYTHON=sys.executable, DBFORK_STATE_DIR=str(RUNS))
 
     RUNS.mkdir(parents=True, exist_ok=True)
     run_id = secrets.token_hex(4)
@@ -507,7 +507,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
 
     if failure is None:
         try:
-            if source_snapshot(CODE_PATHS, dump) != snapshot:
+            if source_snapshot(CODE_PATHS, dump, meta_path) != snapshot:
                 raise RunError("source, dataset, or Git HEAD changed during the run; results were not published")
         except Exception as e:
             failure = e

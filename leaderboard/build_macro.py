@@ -105,7 +105,7 @@ def build(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[di
             collided.add((path.parts[-4], data["id"]))
             excluded.append({"system": path.parts[-4], "source": source, "reason": f"campaign {data['id']} is also selected at {campaigns[path.parts[-4], data['id']]['source']}; a campaign is selected once"})
             continue
-        meta = load_system(path.parts[-4], board)
+        meta = load_system(path.parts[-4])
         campaigns[(path.parts[-4], data["id"])] = {
             "campaign_id": data["id"], "system": data["system"], "folder": path.parts[-4], "machine": data["machine"],
             "hosted": meta.get("hosted", "no"), "native_only": bool(data.get("native_only", False)),

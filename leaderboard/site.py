@@ -220,12 +220,9 @@ def raw_files(
 
 
 def sidecars(board: Path) -> dict[str, dict]:
-    """Every system integration's system.json is a regular file reached without a symlink,
-    checked before any shared validator or builder reads it."""
-    for path in sorted((board / "systems").glob("*/system.json")):
-        plain_file(board, path.relative_to(board).as_posix())
+    """Return system metadata from the pinned engine package."""
     try:
-        return system_catalog(board)
+        return system_catalog()
     except ValueError as error:
         raise SiteError(str(error)) from None
 
@@ -252,7 +249,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
     target = output_dir(board, phase)
     suite = read_suite(board)
     catalog = sidecars(board)
-    runnable = system_catalog(board, runnable=True)
+    runnable = system_catalog(runnable=True)
     if phase == "prod":
         manifest = read_manifest(board)
         entries, excluded, campaigns, macro_excluded = published(board, manifest)

@@ -260,10 +260,6 @@ class Contract(unittest.TestCase):
     def setUp(self):
         self.board = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.board)
-        (self.board / "systems").mkdir()
-        for system in ("dolt", "dolt_mysql"):
-            system_dir(system, self.board).mkdir()
-            shutil.copy(system_dir(system) / "system.json", system_dir(system, self.board))
 
     def write(self, payload: dict, system: str = "dolt_mysql", day: str = "20261010", name: str | None = None) -> Path:
         stem = name or (f"campaign_{payload['id']}" if "id" in payload else payload["attempt_id"])
@@ -493,9 +489,8 @@ class Runner(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.board = self.root / "leaderboard"
-        self.sysdir = system_dir("dolt_mysql", self.board)
-        self.sysdir.mkdir(parents=True)
-        shutil.copy(system_dir("dolt_mysql") / "system.json", self.sysdir)
+        self.board.mkdir()
+        self.sysdir = system_dir("dolt_mysql")
         (self.root / "uv.lock").write_text("fixture\n")
         (self.board / ".gitignore").write_text(".runs/\n")
         self.git("init", "-q")
@@ -1220,10 +1215,6 @@ class ChildProcess(unittest.TestCase):
     def test_native_only_and_hosted_campaigns_validate_and_build(self):
         board = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, board)
-        (board / "systems").mkdir()
-        for system in ("dolt_mysql", "neon"):
-            system_dir(system, board).mkdir()
-            shutil.copy(system_dir(system) / "system.json", system_dir(system, board))
 
         # 1. Native-only campaign on dolt_mysql validates and builds as verified.
         native_camp = {**CAMPAIGN, "id": "1111aaaa", "native_only": True}

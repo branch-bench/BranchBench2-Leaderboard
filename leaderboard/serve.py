@@ -52,8 +52,8 @@ def macro_commands(config: dict, systems: list, machine: str, catalog: dict[str,
 
 def script_for(config: dict) -> str:
     systems, machine, location = config.get("systems"), config.get("machine"), config.get("location", "")
-    catalog = system_catalog(BOARD)
-    runnable = system_catalog(BOARD, runnable=True)
+    catalog = system_catalog()
+    runnable = system_catalog(runnable=True)
     suite = config.get("suite", "micro")
     if not isinstance(suite, str) or suite not in SUITES:
         raise ValueError("Choose the microbench or the agent-workflow suite.")
@@ -125,7 +125,7 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         path = unquote(urlsplit(self.path).path)
         parts = Path(path).parts[1:]
-        result = (len(parts) == 4 and parts[0] in system_catalog(BOARD) and len(parts[2]) == 8 and parts[2].isdigit()
+        result = (len(parts) == 4 and parts[0] in system_catalog() and len(parts[2]) == 8 and parts[2].isdigit()
                   and ((parts[1] == "results" and parts[3].endswith(".json"))
                        or (parts[1] == "macro" and parts[3].endswith(".json")
                            and any(r.fullmatch(parts[3].removesuffix(".json")) for r in (ATTEMPT_RE, CAMPAIGN_FILE_RE)))))

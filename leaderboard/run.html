@@ -26,7 +26,7 @@
                 <h2 id="mode-title">Workflow</h2>
                 <fieldset class="option-grid"><legend class="sr-only">Workflow</legend>
                     <label class="option-card"><input id="mode-existing" type="radio" name="wizard-mode" value="existing" checked><strong>Run an integrated DB</strong><span>Benchmark 1 database in isolation on this machine.</span></label>
-                    <label class="option-card"><input id="mode-submit" type="radio" name="wizard-mode" value="submit"><strong>Submit your own DB</strong><span>Prepare an engine PR, then leaderboard metadata and server scripts.</span></label>
+                    <label class="option-card"><input id="mode-submit" type="radio" name="wizard-mode" value="submit"><strong>Submit your own DB</strong><span>Prepare one engine PR with the complete system package.</span></label>
                 </fieldset>
             </section>
             <section class="wizard-section" aria-labelledby="suite-title">
@@ -43,10 +43,10 @@
             </section>
             <section class="wizard-section" id="custom-db-section" aria-labelledby="custom-db-title" hidden>
                 <h2 id="custom-db-title">Your database metadata</h2>
-                <p class="wizard-description">First submit the adapter, connector, registration, and tests to the engine. Then submit a leaderboard PR with a published engine pin, <code>system.json</code>, and server scripts. Do not submit local timing JSONs. The production target assigns each self-hosted system to its own dedicated cloud VM (<code>1 DB = 1 VM</code>), but the fleet launcher is not implemented yet.</p>
+                <p class="wizard-description">Submit the adapter, connector, metadata, lifecycle scripts, and tests in one engine PR. A maintainer later opens the mechanical engine-pin and lockfile PR. Do not submit local timing JSONs. The production target assigns each self-hosted system to its own dedicated cloud VM (<code>1 DB = 1 VM</code>), but the fleet launcher is not implemented yet.</p>
                 <div class="wizard-fields">
                     <label for="custom-name">Display name<input id="custom-name" name="custom-name" maxlength="64" value="MyForkDB" placeholder="e.g. MyForkDB" autocomplete="off"><span>Shown on the leaderboard table and charts.</span></label>
-                    <label for="custom-slug">Folder / adapter ID<input id="custom-slug" name="custom-slug" maxlength="40" pattern="[a-z][a-z0-9_]{1,39}" value="myforkdb" placeholder="e.g. myforkdb" autocomplete="off" spellcheck="false"><span>Start with a lowercase letter. Then use lowercase letters, digits, or underscores for both repositories.</span></label>
+                    <label for="custom-slug">Folder / adapter ID<input id="custom-slug" name="custom-slug" maxlength="40" pattern="[a-z][a-z0-9_]{1,39}" value="myforkdb" placeholder="e.g. myforkdb" autocomplete="off" spellcheck="false"><span>Start with a lowercase letter. Then use lowercase letters, digits, or underscores in the engine package.</span></label>
                 </div>
                 <fieldset class="option-grid"><legend class="sr-only">Hosting model</legend>
                     <label class="option-card"><input id="custom-hosted-no" type="radio" name="custom-hosted" value="no" checked><strong>Self-hosted</strong><span>Targets 1 dedicated reference VM for a production run.</span></label>
@@ -65,7 +65,7 @@
                 <h2 id="environment-title">Environment</h2><p class="wizard-description">Name this local machine for local runs, or preview the verification script for your database.</p>
                 <div class="wizard-fields"><label for="machine">Machine name<input id="machine" name="machine" required maxlength="64" pattern="[a-z0-9][a-z0-9._\-]{0,63}" placeholder="e.g. workstation-01" autocomplete="off" spellcheck="false" aria-describedby="machine-hint"><span id="machine-hint">Lowercase letters, numbers, dots, underscores, and hyphens.</span></label>
                 <label id="client-field" for="client-location" hidden>Client location<input id="client-location" name="client-location" maxlength="120" placeholder="e.g. US East" autocomplete="off"><span>Where the benchmark machine runs, not the database region.</span></label></div>
-                <details class="inline-more"><summary>Tools &amp; credentials</summary><ul id="database-requirements" class="database-requirements"></ul><div id="credential-requirements" hidden><p>Set these variables in Terminal, or enter them when prompted. The README under <code>leaderboard/systems/&lt;system&gt;/</code> names them.</p></div></details>
+                <details class="inline-more"><summary>Tools &amp; credentials</summary><ul id="database-requirements" class="database-requirements"></ul><div id="credential-requirements" hidden><p>Set these variables in Terminal, or enter them when prompted. The README in the engine system package names them.</p></div></details>
                 <details class="inline-more"><summary>First run? Set up the runner</summary><p>Install uv and the database tools listed above. The first sync builds the pinned benchmark engine, so it needs git and network access.</p><pre tabindex="0" aria-label="Runner setup commands"><code>uv sync --frozen
 source .venv/bin/activate</code></pre><p>On macOS, libpq’s tools may need adding to your PATH. The repository README has the full setup.</p></details>
             </section>
@@ -122,54 +122,41 @@ function commandsFor(systems, machine, location, macro = null) {
     const commands = systems.map(system => `python -m leaderboard.run ${system} --machine ${shellQuote(machine)}${SYSTEMS[system].hosted === 'yes' ? ` --client-location ${shellQuote(location.trim())}` : ''}`);
     return [...commands, 'python -m leaderboard.site --phase local'].join(' &&\n');
 }
-function submissionScaffold(name, slug, hosted, machine, macro) {
+function submissionScaffold(name, slug, hosted) {
     const cleanName = (name || '').trim() || 'MyForkDB';
     const cleanSlug = (slug || '').trim();
     if (!/^[a-z][a-z0-9_]{1,39}$/.test(cleanSlug)) throw new Error('Use a valid folder/adapter ID that starts with a lowercase letter.');
     const hostVal = hosted ? 'yes' : 'no';
     const sysJson = JSON.stringify({system: cleanName, proprietary: 'no', hosted: hostVal, tuned: 'no', tags: ['SQL', 'copy-on-write', 'branching'], requirements: 'Add the database client and required tools to PATH.', credentials: hosted ? [`${cleanSlug.toUpperCase()}_API_KEY`] : []}, null, 2);
-    const localMachine = /^[a-z0-9][a-z0-9._-]{0,63}$/.test(machine || '') ? machine : 'local-dev';
-    const runCmd = macro
-        ? `python -m leaderboard.run_macro ${cleanSlug} --preset mini --machine ${shellQuote(localMachine)}`
-        : `python -m leaderboard.run ${cleanSlug} --machine ${shellQuote(localMachine)}`;
     const lifecycleLines = hosted
         ? [`# Hosted systems use the engine connector and have no local server scripts.`,
            `# Configure credentials and client location before a maintainer runs this service.`]
-        : [`# Add server scripts under leaderboard/systems/${cleanSlug}/:`,
+        : [`# Add server scripts under dblib/systems/${cleanSlug}/:`,
            `# install is optional; start, check, and stop are required.`,
-           `# start writes leaderboard/.runs/${cleanSlug}.pid; stop removes it after exit.`,
-           `chmod +x leaderboard/systems/${cleanSlug}/start leaderboard/systems/${cleanSlug}/check leaderboard/systems/${cleanSlug}/stop`];
+           `# Use DBFORK_STATE_DIR for PID and recovery files.`,
+           `# The leaderboard invokes these packaged files through bash.`];
     return [
-        `# Run these sections separately in the named repository.`,
-        `# 1. BranchBench2 engine checkout: implement and submit database support.`,
-        `# Add dblib/${cleanSlug}.py as a DBToolSuite subclass.`,
-        `# Add dblib/connectors/${cleanSlug}.py using dblib.connector.Connector.`,
-        `# Export the connector class as CONNECTOR; the engine discovers its module.`,
+        `# Run this section in the BranchBench2 engine checkout.`,
+        `mkdir -p dblib/systems/${cleanSlug}`,
+        `# Add dblib/systems/${cleanSlug}/adapter.py as a DBToolSuite subclass.`,
+        `# Add dblib/systems/${cleanSlug}/connector.py using dblib.connector.Connector.`,
+        `# Export the connector class as CONNECTOR; the engine discovers this package.`,
         `# Add focused adapter and connector tests.`,
         `# Implement provider operations; do not change workload semantics.`,
+        `cat <<'EOF' > dblib/systems/${cleanSlug}/system.json`,
+        sysJson,
+        `EOF`,
+        `# Add dblib/systems/${cleanSlug}/README.md.`,
+        ...lifecycleLines,
         `# Verify the standalone CLI against a disposable database, then open the engine PR.`,
         `uv run --frozen python -m microbench.runner2 --help`,
         `uv run --frozen python -m macrobench.runner --help`,
         `uv run --frozen python -m microbench.verbs --help`,
-        ``,
-        `# 2. After engine publication, switch to the BranchBench2-Leaderboard checkout.`,
-        `# Pin the published engine Git SHA in pyproject.toml and update uv.lock.`,
-        `# Do not copy the adapter or connector into this repository.`,
-        `mkdir -p leaderboard/systems/${cleanSlug}`,
-        `cat <<'EOF' > leaderboard/systems/${cleanSlug}/system.json`,
-        sysJson,
-        `EOF`,
-        ``,
-        ...lifecycleLines,
-        ``,
-        `# 3. Install the pinned engine and verify the leaderboard registration.`,
-        `uv sync --frozen`,
-        ...(hosted ? [`# Hosted runs require a separately configured maintainer run.`] : [runCmd]),
-        `python -m leaderboard.site --phase local`,
-        `# Open the leaderboard PR with the engine pin, metadata, and server scripts.`,
-        `# After the maintainer merges this submission, they run alpha from their configured machine.`,
+        `uv run --frozen python -m pytest`,
+        `# The database maker opens only this engine PR.`,
+        `# After merge, a maintainer opens the mechanical engine-pin and lockfile PR.`,
+        `# After that pull request merges, a maintainer runs alpha:`,
         `AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account-id> --preset mini --lane micro --systems ${cleanSlug}`,
-        `# Maintainers merge at most one benchmark submission at a time.`,
         `# There is no local, workflow, S3, or lease lock.`,
     ].join('\n');
 }
@@ -222,9 +209,9 @@ function refreshPreview() {
         el('run-benchmark').disabled = true; runLabel('Run in Terminal', true);
         el('launcher-setup').hidden = true;
         try {
-            el('run-command').textContent = submissionScaffold(el('custom-name').value, el('custom-slug').value, hosted, el('machine').value, macro);
+            el('run-command').textContent = submissionScaffold(el('custom-name').value, el('custom-slug').value, hosted);
             el('copy-command').disabled = false;
-            say('launch-status', 'Follow the engine section first. After publication, complete the separate leaderboard registration and verification section.');
+            say('launch-status', 'Complete the engine system package. A maintainer opens the mechanical engine-pin and lockfile PR after publication.');
         } catch (error) {
             el('run-command').textContent = `# ${error.message}`;
             el('copy-command').disabled = true;
@@ -274,7 +261,7 @@ function describeSuite(macro) {
         ? `${preset} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${macro.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
         : `The CH-benCHmark seed, identical for every database: ${rows.reduce((total, count) => total + count, 0).toLocaleString('en-US')} rows across ${rows.length} tables. Reads and writes target ${suite.table}, initially ${suite.dataset.row_counts[suite.table].toLocaleString('en-US')} rows.`;
     el('run-note').textContent = macro
-        ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. An engine PR adds database support. A separate leaderboard PR registers its published revision. Production execution remains a separate maintainer step until fleet automation exists.'
+        ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. One engine PR adds the complete database package. A maintainer opens the mechanical engine-pin and lockfile PR. Production execution remains a separate maintainer step until fleet automation exists.'
         : 'Commit source changes first. Terminal prompts for missing service credentials with input hidden. Database support comes from the pinned engine revision. Production execution remains a separate maintainer step until fleet automation exists.';
     say('macro-selection', macro ? `All ${SCENARIOS.length} workflows · ${preset} workloads` : '');
 }

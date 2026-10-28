@@ -54,8 +54,8 @@ class DeadlineExceededError(RuntimeError):
     """Raised when the batch wall-clock deadline expires."""
 
 
-def runnable_systems(board: Path = BOARD) -> dict[str, dict]:
-    return system_catalog(board, runnable=True)
+def runnable_systems() -> dict[str, dict]:
+    return system_catalog(runnable=True)
 
 
 def parse_systems_arg(raw: str) -> list[str]:
@@ -323,7 +323,7 @@ def verify_host_clean(
     connector_loader: Callable[[str], object] = load_connector,
 ) -> None:
     """Ensure no local benchmark server PID, TCP port, or crash recovery journal is active."""
-    known = runnable_systems(board)
+    known = runnable_systems()
     for sys_name, meta in known.items():
         if meta.get("hosted") != "no":
             continue
@@ -646,7 +646,7 @@ def run_batch(
 
     deadline = clock() + batch_deadline_min * 60.0
     os.environ.pop("DBFORK_NATIVE_ONLY", None)
-    known = runnable_systems(board)
+    known = runnable_systems()
     try:
         selected = resolve_systems(systems_arg, lane, client_location, known)
     except RuntimeError as exc:

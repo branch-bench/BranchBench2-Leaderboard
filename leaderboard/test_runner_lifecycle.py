@@ -13,12 +13,12 @@ from unittest import mock
 
 import psycopg2
 
-from dblib import chronos as chronos
-from dblib import dolt as dolt_pg
-from dblib import dolt_mysql as dolt_mysql
-from dblib import file_copy as file_copy
-from dblib import matrixone as matrixone
-from dblib import seekdb as seekdb
+from dblib.systems.chronos import adapter as chronos
+from dblib.systems.dolt import adapter as dolt_pg
+from dblib.systems.dolt_mysql import adapter as dolt_mysql
+from dblib.systems.file_copy import adapter as file_copy
+from dblib.systems.matrixone import adapter as matrixone
+from dblib.systems.seekdb import adapter as seekdb
 from leaderboard import run as runner
 from leaderboard.connector import load_connector, system_dir
 
@@ -92,12 +92,9 @@ class RunLifecycle(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.board = self.root / "leaderboard"
-        self.sysdir = system_dir("dolt", self.board)
-        self.sysdir.mkdir(parents=True)
+        self.board.mkdir()
+        self.sysdir = system_dir("dolt")
         self.meta = self.sysdir / "system.json"
-        self.meta.write_text(json.dumps({"system": "Doltgres", "hosted": "no", "proprietary": "no",
-                                         "tuned": "no", "tags": ["test"],
-                                         "requirements": "Test database tools installed.", "credentials": []}))
         self.dump = self.root / "dump.sql"
         self.dump.write_text("SELECT 1;")
         self.suite = self.board / "suite.json"
@@ -155,7 +152,7 @@ class RunLifecycle(unittest.TestCase):
         self.assertFalse(runner.journal("dolt").exists())
 
     def test_changes_to_dirty_inputs_or_head_cannot_publish_success(self):
-        for target in (self.suite, self.meta, self.dump, self.root / "uv.lock", self.root / "pyproject.toml"):
+        for target in (self.suite, self.dump, self.root / "uv.lock", self.root / "pyproject.toml"):
             with self.subTest(target=target.name):
                 original = target.read_text()
                 target.write_text(original + "\n")
@@ -227,10 +224,10 @@ class RunLifecycle(unittest.TestCase):
     def test_hosted_timeout_overrides_existing_pgoptions(self):
         meta = json.loads(self.meta.read_text())
         meta["hosted"] = "yes"
-        self.meta.write_text(json.dumps(meta))
         self.server.region = "test"
         self.server.service = {}
-        with mock.patch.dict(os.environ, {"PGOPTIONS": "-c statement_timeout=0 -c application_name=bench"}):
+        with mock.patch.object(runner, "load_system", return_value=meta), \
+                mock.patch.dict(os.environ, {"PGOPTIONS": "-c statement_timeout=0 -c application_name=bench"}):
             runner.run("dolt", "box", self.board, None, True, 1, "test location")
             self.assertTrue(os.environ["PGOPTIONS"].endswith(" -c statement_timeout=120s"))
             self.assertIn("application_name=bench", os.environ["PGOPTIONS"])

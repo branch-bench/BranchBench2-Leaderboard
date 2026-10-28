@@ -27,7 +27,7 @@ import sys
 from importlib.resources import files
 from pathlib import Path
 
-from leaderboard.connector import load_system, system_dir
+from leaderboard.connector import load_system, system_catalog
 from leaderboard.validate import BOARD, IDENTITY, MACHINE_RE, engine_problems, has_type, parse_day, sha256
 
 
@@ -100,12 +100,14 @@ def credentials(value, where: str = "$") -> list[str]:
 
 def attempt_files(board: Path = BOARD) -> list[Path]:
     """Every attempt file of every system folder, never private .runs output."""
+    systems = system_catalog()
     return sorted(p for p in board.glob("*/macro/*/*.json")
-                  if (system_dir(p.parts[-4], board) / "system.json").is_file() and not p.stem.startswith("campaign_"))
+                  if p.parts[-4] in systems and not p.stem.startswith("campaign_"))
 
 
 def campaign_files(board: Path = BOARD) -> list[Path]:
-    return sorted(p for p in board.glob("*/macro/*/campaign_*.json") if (system_dir(p.parts[-4], board) / "system.json").is_file())
+    systems = system_catalog()
+    return sorted(p for p in board.glob("*/macro/*/campaign_*.json") if p.parts[-4] in systems)
 
 
 def config_path(key: str, preset: str) -> Path:
@@ -384,7 +386,7 @@ def load(path: Path, board: Path, fields: dict) -> tuple[list[str], dict | None,
     if (day := parse_day(day_dir)) is None:
         problems.append(f"date directory {day_dir!r} is not a YYYYMMDD date")
     try:
-        meta = load_system(sysdir, board)
+        meta = load_system(sysdir)
         data = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         return problems + [f"cannot read systems/{sysdir}/system.json or the file as JSON: {e}"], None, None, []

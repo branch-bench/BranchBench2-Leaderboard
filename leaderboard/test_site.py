@@ -14,7 +14,7 @@ from unittest import mock
 
 from leaderboard import build, build_macro, site
 from leaderboard import run as micro
-from leaderboard.connector import connector_names, load_system, system_dir, system_identity
+from leaderboard.connector import connector_names, load_system, system_identity
 from leaderboard.test_macro import CAMPAIGN, SOURCE, attempt_payload, campaign_record, evidence_summary, good_evidence, outcome
 from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256
 from leaderboard.validate_macro import SCENARIOS
@@ -54,9 +54,6 @@ class Board(unittest.TestCase):
         self.board = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.board)
         shutil.copy(BOARD / "suite.json", self.board)
-        (self.board / "systems").mkdir()
-        for system in ("dolt", "dolt_mysql", "neon", "tiger", "xata"):
-            shutil.copytree(system_dir(system), system_dir(system, self.board), ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(BOARD / "mock", self.board / "mock")
         self.suite = json.loads((BOARD / "suite.json").read_text())
         for name in site.PAGES["local"]:
@@ -134,7 +131,7 @@ class Local(Board):
         local = self.assemble("local")
         data = self.read(local)
         self.assertEqual(data["site"], {"phase": "local"})
-        self.assertEqual(sorted(data["systems"]), connector_names(self.board))
+        self.assertEqual(sorted(data["systems"]), connector_names())
         self.assertEqual([(e["system"], "source" in e) for e in data["data"]], [("Doltgres", True), ("Neon", False), ("Tiger Cloud", False), ("Xata", False)], "mock rows follow the real ones and link to no record")
         self.assertFalse([k for e in data["data"] for k in ("mock", "basis", "note") if k in e], "a mock row looks like any other row")
         self.assertEqual([c["preset"] for c in data["macroCampaigns"]], ["mini"], "a quick campaign is a result on the machine that ran it")
@@ -284,15 +281,6 @@ class Local(Board):
         self.assertEqual(len(injected), 1, "the injected failure hit the staging install, not the rollback")
         self.assertEqual(self.files(prod), before, "a failed installation puts the previous site back at its path")
         self.assertEqual([p.name for p in self.site.iterdir()], ["prod"], "no staging or backup directory is left behind")
-
-    def test_system_sidecars_must_be_regular_files(self):
-        self.write(self.payload())
-        self.publish({"micro": ["dolt/results/20260930/box.json"], "macro": []})
-        meta = system_dir("dolt", self.board) / "system.json"; meta.unlink(); meta.symlink_to(system_dir("dolt") / "system.json")
-        for phase in ("prod", "alpha", "local"):
-            with self.assertRaisesRegex(site.SiteError, "systems/dolt/system.json is a symlink"):
-                self.assemble(phase)
-        self.assertFalse(self.site.exists() and any(self.site.iterdir()))
 
     def test_pages_suite_and_raw_files_must_be_regular_files(self):
         secret = self.board.parent / "secret.env"; secret.write_text("PRIVATE"); self.addCleanup(secret.unlink)
@@ -2140,7 +2128,7 @@ class AwsAlphaLifecycle(Board):
         dst_repo = self.board / "dst_repo"
         for rel in (
             "leaderboard/x.py",
-            "leaderboard/systems/x/system.json",
+            "leaderboard/mock/x.json",
             "pyproject.toml",
             "uv.lock",
         ):

@@ -23,7 +23,7 @@ from leaderboard import aws_worker
 from leaderboard import run as micro
 from leaderboard import run_macro
 from leaderboard.child import run_engine
-from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_dir
+from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_catalog, system_dir
 from leaderboard.run import RunError, scrub
 from leaderboard.validate import BOARD, MACHINE_RE, engine_problems, parse_day
 from leaderboard.validate_macro import ATTEMPT_RE as RUN_ID_RE, ExecutionProfile, EXECUTION_PROFILES, HEX, SECRET_KEY, SECRET_VALUE
@@ -257,8 +257,8 @@ def run(
     expected_point_ids = [pt.id for pt in points_for_run(scale, verbs, axes)]
     if not expected_point_ids:
         raise RunError("no grid points selected for this scale, verbs, and axes")
-    server, sysdir = load_connector(system), system_dir(system, BOARD)
-    meta = load_system(system, BOARD)
+    server, sysdir = load_connector(system), system_dir(system)
+    meta = load_system(system)
     is_hosted = meta["hosted"] == "yes"
     if is_hosted and not allow_hosted:
         raise RunError("pass --allow-hosted to run verb scaling against a hosted system")
@@ -282,7 +282,10 @@ def run(
     outdir.mkdir(parents=True, exist_ok=True)
     started = dt.datetime.now(dt.UTC)
     env = run_macro.environment()
-    child_env = child_environment(meta, server, PYTHON=sys.executable, **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}))
+    child_env = child_environment(
+        meta, server, PYTHON=sys.executable, DBFORK_STATE_DIR=str(micro.RUNS),
+        **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}),
+    )
     started_here = False
     stop_status = "not_started"
     cleanup = {"status": "not_run", "detail": "run did not reach cleanup"}
@@ -427,11 +430,10 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
     if not VERBS_RE.fullmatch(rel.as_posix()):
         return [f"{rel.as_posix()}: path must match <system>/verbs/<YYYYMMDD>/bb_<id>.json"]
     system_key, _, day_dir, filename = rel.parts
-    meta_path = system_dir(system_key, board) / "system.json"
-    if not meta_path.is_file() or meta_path.is_symlink():
-        return [f"{rel.as_posix()}: missing regular system.json for {system_key!r}"]
+    if system_key not in system_catalog():
+        return [f"{rel.as_posix()}: unknown system {system_key!r}"]
     try:
-        meta = load_system(system_key, board)
+        meta = load_system(system_key)
         data = json.loads(resolved.read_text())
     except (OSError, ValueError) as exc:
         return [f"{rel.as_posix()}: unreadable JSON: {exc}"]
@@ -541,9 +543,10 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
 def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Validate and select the newest verbs scaling record per comparable cohort."""
     board = board.resolve()
+    systems = system_catalog()
     candidates: list[Path] = []
     for sysdir in sorted(board.iterdir()):
-        if not sysdir.is_dir() or sysdir.is_symlink() or not (system_dir(sysdir.name, board) / "system.json").is_file():
+        if not sysdir.is_dir() or sysdir.is_symlink() or sysdir.name not in systems:
             continue
         verbs_dir = sysdir / "verbs"
         if not verbs_dir.is_dir() or verbs_dir.is_symlink():
