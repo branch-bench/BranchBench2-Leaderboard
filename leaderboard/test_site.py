@@ -739,18 +739,18 @@ class AwsAlphaLifecycle(Board):
                 rc = 1
                 err = "An error occurred (InvalidPermission.Duplicate)"
             else:
-                self.cloud["rules"].append(
-                    {
-                        "SecurityGroupRuleId": "sgr-0ingress",
-                        "GroupId": gid,
-                        "IsEgress": False,
-                        "IpProtocol": protocol,
-                        "FromPort": port,
-                        "ToPort": port,
-                        "CidrIpv4": cidr,
-                        "Tags": self._tag_spec(tokens, "security-group-rule"),
-                    }
-                )
+                rule = {
+                    "SecurityGroupRuleId": "sgr-0ingress",
+                    "GroupId": gid,
+                    "IsEgress": False,
+                    "IpProtocol": protocol,
+                    "FromPort": port,
+                    "ToPort": port,
+                    "CidrIpv4": cidr,
+                    "Tags": self._tag_spec(tokens, "security-group-rule"),
+                }
+                self.cloud["rules"].append(rule)
+                out = json.dumps({"SecurityGroupRules": [rule]})
         elif (svc, op) == ("ec2", "revoke-security-group-ingress"):
             rule_id = tokens[tokens.index("--security-group-rule-ids") + 1]
             self.cloud["rules"] = [
@@ -1746,6 +1746,90 @@ class AwsAlphaLifecycle(Board):
         self.assertNotIn("203.0.113.250", rendered_calls)
         self.assertNotIn(str(unrelated_key), rendered_calls)
         self.assertTrue(unrelated_key.is_file())
+
+    def test_publish_alpha_frontend_pushes_only_data_and_closes_ssh(self):
+        import subprocess
+
+        result = self.write(self.payload())
+        self.aws_alpha.site.assemble("alpha", self.board)
+        self.cloud["instances"].append(
+            {
+                "InstanceId": "i-frontend",
+                "State": {"Name": "running"},
+                "PublicIpAddress": "198.51.100.80",
+                "SecurityGroups": [{"GroupId": "sg-frontend"}],
+                "Tags": [
+                    {"Key": "Name", "Value": "ai-forking-ik2619-alpha-frontend"},
+                    {"Key": "project", "Value": "ai-forking"},
+                    {"Key": "billing-tag1", "Value": "ik2619"},
+                ],
+            }
+        )
+        self.cloud["sgs"].append({"GroupId": "sg-frontend"})
+        commands: list[list[str]] = []
+        published: list[str] = []
+
+        def fake_command(cmd: list[str], **_kwargs):
+            commands.append(cmd)
+            for argument in cmd:
+                if argument.startswith("--files-from="):
+                    published.extend(
+                        Path(argument.removeprefix("--files-from=")).read_text().splitlines()
+                    )
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_alpha.publish_alpha_frontend(
+            aws=aws,
+            identity=self.identity,
+            ssh_cidr="203.0.113.9/32",
+            board=self.board,
+            runs_dir=self.runs,
+            cmd_runner=fake_command,
+        )
+
+        self.assertEqual([command[0] for command in commands], ["ssh", "rsync"])
+        self.assertIn("data.js", published)
+        self.assertIn("macro-data.js", published)
+        self.assertIn(result.relative_to(self.board).as_posix(), published)
+        self.assertNotIn("index.html", published)
+        self.assertFalse(any(not rule["IsEgress"] for rule in self.cloud["rules"]))
+        self.assertTrue(any("authorize-security-group-ingress" in call for call in self.calls))
+        self.assertTrue(any("revoke-security-group-ingress" in call for call in self.calls))
+
+    def test_publish_alpha_frontend_closes_ssh_after_failure(self):
+        import subprocess
+
+        self.write(self.payload())
+        self.aws_alpha.site.assemble("alpha", self.board)
+        self.cloud["instances"].append(
+            {
+                "InstanceId": "i-frontend",
+                "State": {"Name": "running"},
+                "PublicIpAddress": "198.51.100.80",
+                "SecurityGroups": [{"GroupId": "sg-frontend"}],
+                "Tags": [
+                    {"Key": "Name", "Value": "ai-forking-ik2619-alpha-frontend"},
+                    {"Key": "project", "Value": "ai-forking"},
+                    {"Key": "billing-tag1", "Value": "ik2619"},
+                ],
+            }
+        )
+
+        def fail_ssh(cmd: list[str], **_kwargs):
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="failed")
+
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "cannot SSH"):
+            self.aws_alpha.publish_alpha_frontend(
+                aws=aws,
+                identity=self.identity,
+                ssh_cidr="203.0.113.9/32",
+                board=self.board,
+                runs_dir=self.runs,
+                cmd_runner=fail_ssh,
+            )
+        self.assertFalse(any(not rule["IsEgress"] for rule in self.cloud["rules"]))
 
     def test_restore_keeps_earlier_results_when_a_fresh_worker_deploys(self):
         aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
