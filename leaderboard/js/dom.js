@@ -159,8 +159,8 @@ function hostingBadge(e) {
 }
 function specBadge(e) {
     const env = e && e.environment || {};
-    const spec = e && e.hosted === 'yes' ? e.region || e.machine
-        : [typeof env.cpus === 'number' ? `${env.cpus} CPUs` : null, gib(env.memory_bytes, 0)].filter(Boolean).join(' · ') || (e && e.machine);
+    const spec = e && e.hosted === 'yes' ? e.region || null
+        : [typeof env.cpus === 'number' ? `${env.cpus} CPUs` : null, gib(env.memory_bytes, 0)].filter(Boolean).join(' · ') || null;  // the machine is on the meta line already
     return spec ? node('span', 'spec-badge', spec) : null;
 }
 // The row header of every board: rank, mark, name, hosting & hardware badges, and one line of context. A board that never ranks passes rank false.

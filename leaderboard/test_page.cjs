@@ -556,7 +556,7 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
     assert.match(arch, /low-cost smoke profile is fixed to <code>t3a\.xlarge<\/code>\. Not eligible for official production ranking\./, 'architecture.html must fix the alpha smoke profile and separate it from ranked production');
     assert.match(requirements, /one On-Demand `m7a\.2xlarge` worker for each database system\./, 'requirements must fix the production instance type');
     assert.match(requirements, /dedicated 200 GiB `gp3` data volume/, 'requirements must fix the production data volume');
-    assert.match(arch, /Maintainers merge at most one benchmark submission at a time\. There is no local, workflow, S3, or lease lock\./, 'architecture.html must state the no-lock merge assumption');
+    assert.match(arch, /GitHub serializes alpha workflow runs\. Local CLI runs are not serialized with the workflow\./, 'architecture.html must state how alpha runs are serialized');
     const svgBodies = [...arch.matchAll(/<svg\s+class="arch-svg"[\s\S]*?<\/svg>/g)].map(([s]) => s);
     assert.equal(svgBodies.length, 4, 'architecture.html must render pipeline, lifecycle, repository, and submission SVG diagrams');
     const decodeEntities = s => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
@@ -833,10 +833,13 @@ assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag =
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
-for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, metadata', 'Engine pin PR', 'Maintainer review', 'Maintainer machine', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
+for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, metadata', 'Alpha benchmark workflow', 'Pin commit to main', 'Controller runner', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
     assert.ok(archHtml.includes(token), `architecture.html diagram includes ${token}`);
 }
 const prodEmpty = mount([], [{system: 'Old', machine: 'box', source: 'dolt/results/20261001/box.json', reason: 'server did not start'}], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'prod');
+assert.equal(prodEmpty.run('state.suite'), 'micro', 'Without a published campaign, every phase opens on the microbench');
+assert.equal(mount(data, [], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'alpha').run('state.suite'), 'micro', 'Alpha with microbench results and no campaign opens on the microbench');
+prodEmpty.document.getElementById('tab-macro').click();
 assert.equal(emptyRow(prodEmpty).textContent, 'No published results yet. Results appear here once a validated run is published.');
 prodEmpty.document.getElementById('tab-micro').click();
 assert.equal(prodEmpty.elements.get('empty-title').textContent, 'No published results yet');

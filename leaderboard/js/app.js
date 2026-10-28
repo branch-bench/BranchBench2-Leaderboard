@@ -2,9 +2,9 @@
 const PHASE = typeof site === 'undefined' ? 'prod' : site.phase;
 const PROD = PHASE !== 'local';
 const allOn = values => Object.fromEntries(values.map(v => [v, true]));
-// The page opens on the agent workflows whenever their data is built. Each suite keeps its own selections.
+// The page opens on the agent workflows once a campaign is published, else on the microbench. Each suite keeps its own selections.
 const state = {
-    suite: PROD || MACRO.built ? 'macro' : 'micro', rank: Object.keys(SCENARIOS)[0], rankDesc: false, workflow: Object.keys(SCENARIOS)[0], campaign: new Set(),
+    suite: MACRO.campaigns.length ? 'macro' : 'micro', rank: Object.keys(SCENARIOS)[0], rankDesc: false, workflow: Object.keys(SCENARIOS)[0], campaign: new Set(),
     macroHosted: allOn(Object.keys(HOSTING)), macroSystem: allOn(uniq(MACRO.campaigns.map(c => c.system))),
     macroMachine: allOn(uniq(MACRO.campaigns.map(c => c.machine))), macroTag: allOn(uniq(MACRO.campaigns.flatMap(c => c.tags || []))),
     mode: 'first', sort: 'branch', sortDesc: false, ticked: new Set(suiteRows), op: allRows[0].op, hosted: allOn(Object.keys(HOSTING)),
