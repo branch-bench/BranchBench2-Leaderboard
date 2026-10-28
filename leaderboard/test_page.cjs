@@ -833,7 +833,7 @@ assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag =
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
-for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, and CLI', 'Leaderboard PR', 'Maintainer review', 'Trusted controller', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
+for (const token of ['STAGE 1', 'STAGE 2', 'MICROBENCH LANE', 'MACROBENCH LANE', 'STAGE 4', 'STAGE 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, and CLI', 'Leaderboard PR', 'Maintainer review', 'Maintainer machine', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {
     assert.ok(archHtml.includes(token), `architecture.html diagram includes ${token}`);
 }
 const prodEmpty = mount([], [{system: 'Old', machine: 'box', source: 'dolt/results/20261001/box.json', reason: 'server did not start'}], {suite: macroData.suite, campaigns: [], excluded: []}, '', 'prod');
@@ -1165,7 +1165,7 @@ assert.ok(submission.indexOf('dblib/acmedb.py') < submission.indexOf('leaderboar
 assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*published engine Git SHA[\s\S]*uv sync --frozen/);
 assert.doesNotMatch(submission, /leaderboard\/systems\/acmedb\/(?:adapter|connector)\.py/, 'The leaderboard must not duplicate provider code');
 assert.match(submission, /Maintainers merge at most one benchmark submission at a time\.[\s\S]*There is no local, workflow, S3, or lease lock\./, 'The contribution scaffold states the no-lock merge assumption');
-assert.match(submission, /engine-pin-only update needs manual workflow dispatch/);
+assert.match(submission, /AWS_PROFILE=daplab .*aws_alpha\.sh run .*--systems acmedb/);
 assert.doesNotMatch(submissionScaffold('HostedDB', 'hosteddb', true, 'dev-box', {preset: 'mini'}), /^python -m leaderboard\.run(?:_macro)? /m, 'Hosted contributions require a separately configured run');
 assert.throws(() => submissionScaffold('AcmeDB', 'bad-slug!', false, 'dev-box', null), /adapter ID/);
 assert.throws(() => submissionScaffold('AcmeDB', '__proto__', false, 'dev-box', null), /adapter ID/);

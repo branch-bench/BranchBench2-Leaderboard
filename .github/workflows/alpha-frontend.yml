@@ -28,16 +28,6 @@ jobs:
           node leaderboard/test_page.cjs
           uv run --frozen --no-dev python -m leaderboard.site --phase alpha
 
-      - name: Configure benchmark result publisher
-        env:
-          PUBLIC_KEY: ${{ vars.ALPHA_FRONTEND_SSH_PUBLIC_KEY }}
-        run: |
-          : "${PUBLIC_KEY:?Set the ALPHA_FRONTEND_SSH_PUBLIC_KEY repository variable}"
-          install -d -m 700 "$HOME/.ssh"
-          touch "$HOME/.ssh/authorized_keys"
-          chmod 600 "$HOME/.ssh/authorized_keys"
-          grep -qxF "$PUBLIC_KEY" "$HOME/.ssh/authorized_keys" || printf '%s\n' "$PUBLIC_KEY" >> "$HOME/.ssh/authorized_keys"
-
       - name: Deploy frontend code to nginx
         run: |
           if [ -f /var/www/html/data.js ]; then

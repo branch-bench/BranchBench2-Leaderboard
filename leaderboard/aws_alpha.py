@@ -1701,7 +1701,7 @@ def publish_alpha_frontend(
         if cmd_runner(["ssh", *ssh_opts, ssh_target, "test -w /var/www/html"]).returncode != 0:
             raise AlphaError(
                 "cannot SSH to the alpha frontend or /var/www/html is not writable; "
-                "set the ALPHA_FRONTEND_SSH_PUBLIC_KEY repository variable and redeploy"
+                "authorize the maintainer's public key for the frontend actions account"
             )
         ssh_rsh = f"ssh {' '.join(shlex.quote(option) for option in ssh_opts)}"
         sync = [

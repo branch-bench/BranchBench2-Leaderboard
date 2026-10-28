@@ -1,13 +1,6 @@
-name: Alpha benchmark after maintainer merge
+name: Manual alpha benchmark (controller required)
 
 on:
-  pull_request:
-    types: [closed]
-    branches: [main]
-    paths:
-      - 'leaderboard/systems/**'
-      - '!leaderboard/systems/_shared/**'
-      - '!leaderboard/systems/__init__.py'
   workflow_dispatch:
     inputs:
       system:
@@ -20,7 +13,6 @@ permissions:
 
 jobs:
   benchmark:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: [self-hosted, branchbench-controller]
     timeout-minutes: 350
     defaults:
@@ -35,9 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A delayed run must not publish an older system catalog over newer results.
           ref: main
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Check controller configuration and install dependencies
@@ -52,16 +42,9 @@ jobs:
       - name: Select the submitted system
         id: selection
         env:
-          BEFORE: ${{ github.event.pull_request.base.sha }}
-          AFTER: ${{ github.sha }}
           SYSTEM: ${{ inputs.system }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            selected="$(uv run --frozen python -m leaderboard.merge_trigger --system "$SYSTEM")"
-          else
-            selected="$(uv run --frozen python -m leaderboard.merge_trigger --before "$BEFORE" --after "$AFTER")"
-          fi
+          selected="$(uv run --frozen python -m leaderboard.merge_trigger --system "$SYSTEM")"
           echo "system=$selected" >> "$GITHUB_OUTPUT"
 
       - name: Run on a fresh worker and publish the private alpha site

@@ -167,10 +167,10 @@ function submissionScaffold(name, slug, hosted, machine, macro) {
         ...(hosted ? [`# Hosted runs require a separately configured maintainer run.`] : [runCmd]),
         `python -m leaderboard.site --phase local`,
         `# Open the leaderboard PR with the engine pin, metadata, and server scripts.`,
-        `# One self-hosted system change can trigger alpha after maintainer merge.`,
+        `# After the maintainer merges this submission, they run alpha from their configured machine.`,
+        `AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account-id> --preset mini --lane micro --systems ${cleanSlug}`,
         `# Maintainers merge at most one benchmark submission at a time.`,
         `# There is no local, workflow, S3, or lease lock.`,
-        `# An engine-pin-only update needs manual workflow dispatch for the system.`,
     ].join('\n');
 }
 const systemDisplaySlug = system => system.system.toLowerCase().replace(/\s+/g, '-');
