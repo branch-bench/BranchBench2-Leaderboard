@@ -197,7 +197,7 @@ DAPLAB_ACCOUNT_ID='replace-with-12-digit-account-id'
 uv run --frozen python -m leaderboard.serve --phase alpha
 ```
 
-Each run restores earlier raw records from the owned S3 bucket before benchmarking. The run deploys the updated alpha site after pulling artifacts. It then terminates the worker, deletes its security group and key pair, and keeps the bucket. Run `status`, `deploy-site`, and `collapse` with the same project, owner, and account ID. A full `collapse` also deletes the bucket. `--keep-bucket` retains S3, and `--keep-local-site` retains `leaderboard/.site/alpha`.
+Each run restores earlier raw records from the owned S3 bucket before benchmarking. The run archives the updated alpha site in S3, then pushes its generated data to the frontend over temporary SSH access. The frontend must authorize the controller's public key through the `ALPHA_FRONTEND_SSH_PUBLIC_KEY` repository variable. The run then terminates the worker, deletes its security group and key pair, and keeps the bucket. Run `status`, `deploy-site`, and `collapse` with the same project, owner, and account ID. A full `collapse` also deletes the bucket. `--keep-bucket` retains S3, and `--keep-local-site` retains `leaderboard/.site/alpha`.
 
 If artifact download fails, the command retains the worker and state instead of deleting the only artifact copy. The worker's dead-man shutdown remains armed. Recover the artifacts promptly before EC2 terminates the worker. A second `run` never reuses that worker.
 

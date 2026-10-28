@@ -1597,6 +1597,134 @@ def deploy_alpha_site(
     return result
 
 
+def publish_alpha_frontend(
+    *,
+    aws: AwsCli,
+    identity: DaplabIdentity,
+    ssh_cidr: str = "",
+    board: Path = BOARD,
+    runs_dir: Path = RUNS,
+    cmd_runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    http_getter: Callable[[str], str] | None = None,
+) -> None:
+    """Push generated data to the alpha frontend without giving it AWS credentials."""
+    verify_alpha_region(aws)
+    require_caller_owner(aws, identity)
+    target = board / ".site" / "alpha"
+    relative_paths = [Path("data.js"), Path("macro-data.js")]
+    for name in system_catalog(board):
+        for kind in ("results", "macro", "verbs"):
+            relative_paths.extend(
+                path.relative_to(target)
+                for path in sorted((target / name / kind).glob("*/*.json"))
+            )
+    missing = [path for path in relative_paths[:2] if not (target / path).is_file()]
+    if missing:
+        raise AlphaError(f"alpha site is not assembled: missing {', '.join(map(str, missing))}")
+
+    frontend_name = identity.resource_name("alpha-frontend")
+    response = aws.call_json([
+        "ec2", "describe-instances", "--filters",
+        f"Name=tag:Name,Values={frontend_name}",
+        f"Name=tag:project,Values={identity.project}",
+        f"Name=tag:billing-tag1,Values={identity.owner}",
+    ])
+    instances = [
+        instance
+        for reservation in (response.get("Reservations") or [])
+        for instance in (reservation.get("Instances") or [])
+        if str((instance.get("State") or {}).get("Name") or "") == "running"
+    ]
+    if len(instances) != 1:
+        raise AlphaError(
+            f"expected one running frontend named {frontend_name!r}, found {len(instances)}"
+        )
+    instance = instances[0]
+    public_ip = str(instance.get("PublicIpAddress") or "")
+    security_groups = instance.get("SecurityGroups") or []
+    if not public_ip or len(security_groups) != 1:
+        raise AlphaError(
+            f"frontend {frontend_name!r} needs one security group and a public IPv4 address"
+        )
+    group_id = str(security_groups[0].get("GroupId") or "")
+    cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
+
+    rules = aws.call_json([
+        "ec2", "describe-security-group-rules", "--filters",
+        f"Name=group-id,Values={group_id}",
+    ]).get("SecurityGroupRules") or []
+    existing_rule = next((
+        rule for rule in rules
+        if not rule.get("IsEgress")
+        and str(rule.get("IpProtocol") or "") == "tcp"
+        and rule.get("FromPort") == 22
+        and rule.get("ToPort") == 22
+        and str(rule.get("CidrIpv4") or "") == cidr
+    ), None)
+    created_rule_id = ""
+    filelist_path: Path | None = None
+    try:
+        if existing_rule is None:
+            created = aws.call_json([
+                "ec2", "authorize-security-group-ingress",
+                "--group-id", group_id,
+                "--protocol", "tcp",
+                "--port", "22",
+                "--cidr", cidr,
+                "--tag-specifications",
+                tag_spec(
+                    "security-group-rule",
+                    "branchbench-alpha-frontend",
+                    identity,
+                    identity.resource_name("alpha-frontend-ssh"),
+                ),
+            ])
+            created_rules = created.get("SecurityGroupRules") or []
+            created_rule_id = str((created_rules[0] if created_rules else {}).get("SecurityGroupRuleId") or "")
+            if not created_rule_id:
+                raise AlphaError("AWS did not return the temporary frontend SSH rule ID")
+
+        runs_dir.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(prefix="alpha-frontend-files-", dir=runs_dir)
+        filelist_path = Path(temp_name)
+        with os.fdopen(fd, "w", encoding="utf-8") as filelist:
+            for path in relative_paths:
+                filelist.write(f"{path.as_posix()}\n")
+
+        ssh_opts = [
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "ConnectTimeout=15",
+            "-o", "ConnectionAttempts=10",
+        ]
+        ssh_target = f"ubuntu@{public_ip}"
+        if cmd_runner(["ssh", *ssh_opts, ssh_target, "test -w /var/www/html"]).returncode != 0:
+            raise AlphaError(
+                "cannot SSH to the alpha frontend or /var/www/html is not writable; "
+                "set the ALPHA_FRONTEND_SSH_PUBLIC_KEY repository variable and redeploy"
+            )
+        ssh_rsh = f"ssh {' '.join(shlex.quote(option) for option in ssh_opts)}"
+        sync = [
+            "rsync", "-az",
+            f"--files-from={filelist_path}",
+            "-e", ssh_rsh,
+            f"{target}/",
+            f"{ssh_target}:/var/www/html/",
+        ]
+        if cmd_runner(sync).returncode != 0:
+            raise AlphaError(f"failed to publish alpha data to {ssh_target}:/var/www/html/")
+        print(f"alpha data published to http://{public_ip}/", flush=True)
+    finally:
+        if filelist_path is not None:
+            filelist_path.unlink(missing_ok=True)
+        if created_rule_id:
+            aws.call_text([
+                "ec2", "revoke-security-group-ingress",
+                "--group-id", group_id,
+                "--security-group-rule-ids", created_rule_id,
+            ])
+
+
 def write_sync_filelist(runs_dir: Path, stack: str, root: Path = ROOT) -> Path:
     """Write an explicit allowlist of git-tracked regular files and safe git object/ref regular files (never untracked files or .git/config)."""
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -1725,6 +1853,8 @@ def run_alpha_benchmarks(
     batch_deadline_min: float = 300.0,
     profile_mode: str = "economic",
     deploy_site_after: bool = True,
+    publish_frontend_after: bool = False,
+    frontend_ssh_cidr: str = "",
     collapse_after: bool = False,
     board: Path = BOARD,
     runs_dir: Path = RUNS,
@@ -1784,6 +1914,7 @@ def run_alpha_benchmarks(
             "public_ip": "<verified from the owned EC2 instance during a live run>",
             "remote_cmd": shlex.join(worker_cmd),
             "deploy_site_after": deploy_site_after,
+            "publish_frontend_after": publish_frontend_after,
             "collapse_after": collapse_after,
         }
         print(json.dumps(plan, indent=2))
@@ -1966,6 +2097,15 @@ def run_alpha_benchmarks(
                 board=board,
                 runs_dir=runs_dir,
             )
+            if publish_frontend_after:
+                publish_alpha_frontend(
+                    aws=aws,
+                    identity=identity,
+                    ssh_cidr=frontend_ssh_cidr,
+                    board=board,
+                    runs_dir=runs_dir,
+                    cmd_runner=cmd_runner,
+                )
 
         rc = run_res.returncode
     finally:
@@ -2396,8 +2536,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--profile-mode", choices=("economic", "paper"), default="economic", help="Execution profile: 'economic' (default 1-VM sequential) or 'paper'")
     run_p.add_argument("--no-deploy-site", action="store_true", help="Build .site/alpha locally without syncing to S3")
 
-    dep = sub.add_parser("deploy-site", parents=[common], help="Assemble leaderboard/.site/alpha and sync to the alpha S3 bucket")
+    dep = sub.add_parser("deploy-site", parents=[common], help="Assemble and publish the alpha leaderboard")
     dep.add_argument("--bucket", default="", help="Override target S3 bucket name")
+    dep.add_argument("--ssh-cidr", default="", help="Temporary frontend SSH IPv4 CIDR (default: auto-detect caller /32)")
 
     sub.add_parser("status", parents=[common], help="Inspect active AWS resources and local build state for the alpha phase")
 
@@ -2451,6 +2592,8 @@ def main(argv: list[str] | None = None) -> int:
                 batch_deadline_min=args.batch_deadline_min,
                 profile_mode=args.profile_mode,
                 deploy_site_after=not args.no_deploy_site,
+                publish_frontend_after=True,
+                frontend_ssh_cidr=args.ssh_cidr,
                 collapse_after=True,
             )
         if args.command == "deploy-site":
@@ -2459,6 +2602,11 @@ def main(argv: list[str] | None = None) -> int:
                 identity=identity,
                 stack=args.stack,
                 bucket=args.bucket,
+            )
+            publish_alpha_frontend(
+                aws=aws,
+                identity=identity,
+                ssh_cidr=args.ssh_cidr,
             )
             return 0
         if args.command == "status":
