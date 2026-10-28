@@ -1,64 +1,62 @@
-name: Manual alpha benchmark (controller required)
+name: Alpha benchmark
 
 on:
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
-      system:
-        description: Self-hosted system; dispatch only when no alpha run is active
-        required: true
+      systems:
+        description: Comma-separated systems to rerun at the current pin. Empty follows engine main.
+        required: false
         type: string
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: alpha-benchmark
+  cancel-in-progress: false
 
 jobs:
-  benchmark:
+  alpha:
     runs-on: [self-hosted, branchbench-controller]
-    timeout-minutes: 350
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 90
     env:
-      DAPLAB_PROJECT: ${{ vars.DAPLAB_PROJECT }}
-      DAPLAB_OWNER: ${{ vars.DAPLAB_OWNER }}
-      DAPLAB_ACCOUNT_ID: ${{ vars.DAPLAB_ACCOUNT_ID }}
+      AWS_PROFILE: daplab
       AWS_REGION: us-east-1
-      AWS_EC2_METADATA_DISABLED: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          persist-credentials: false
+          clean: false
 
-      - name: Check controller configuration and install dependencies
+      - name: Follow engine main and select changed self-hosted systems
+        id: select
+        env:
+          SYSTEMS: ${{ inputs.systems }}
         run: |
-          : "${DAPLAB_PROJECT:?Set the registered DAPLab project tag}"
-          : "${DAPLAB_OWNER:?Set the DAPLab IAM username}"
-          : "${DAPLAB_ACCOUNT_ID:?Set the DAPLab account ID}"
-          for tool in aws uv ssh rsync; do command -v "$tool"; done
-          aws sts get-caller-identity
+          old=$(grep -oE 'BranchBench2\.git@[0-9a-f]{40}' pyproject.toml | cut -d@ -f2)
+          new=$(git ls-remote https://github.com/branch-bench/BranchBench2.git refs/heads/main | cut -f1)
+          if [ -z "$SYSTEMS" ] && [ "$old" != "$new" ]; then
+            rm -rf .engine && git clone -q https://github.com/branch-bench/BranchBench2.git .engine
+            SYSTEMS=$(git -C .engine diff --name-only "$old" "$new" -- dblib/systems/ | cut -d/ -f3 | sort -u |
+              while read -r s; do
+                [ -f ".engine/dblib/systems/$s/connector.py" ] &&
+                  grep -q '"hosted": "no"' ".engine/dblib/systems/$s/system.json" && echo "$s"
+              done | paste -sd, -)
+            perl -pi -e "s/$old/$new/" pyproject.toml
+            uv lock
+            git -c user.name=github-actions -c user.email=github-actions@github.com \
+              commit -qam "Pin benchmark engine to ${new:0:7}"
+            git push
+          fi
+          echo "systems=$SYSTEMS" >> "$GITHUB_OUTPUT"
+
+      - name: Benchmark on a fresh worker and publish to the alpha frontend
+        if: steps.select.outputs.systems != ''
+        run: |
           uv sync --frozen
-
-      - name: Select the submitted system
-        id: selection
-        env:
-          SYSTEM: ${{ inputs.system }}
-        run: |
-          selected="$(uv run --frozen python -m leaderboard.merge_trigger --system "$SYSTEM")"
-          echo "system=$selected" >> "$GITHUB_OUTPUT"
-
-      - name: Run on a fresh worker and publish the private alpha site
-        id: benchmark
-        timeout-minutes: 310
-        env:
-          SYSTEM: ${{ steps.selection.outputs.system }}
-        run: |
-          identity=(--daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID")
-          ./leaderboard/aws_alpha.sh collapse "${identity[@]}" --keep-bucket
-          ./leaderboard/aws_alpha.sh run "${identity[@]}" --systems "$SYSTEM" --preset mini --batch-deadline-min 270
-
-      - name: Remove compute after success, failure, or cancellation
-        if: always() && steps.benchmark.outcome != 'skipped'
-        timeout-minutes: 20
-        run: |
-          ./leaderboard/aws_alpha.sh collapse --daplab-project "$DAPLAB_PROJECT" --owner "$DAPLAB_OWNER" --daplab-account-id "$DAPLAB_ACCOUNT_ID" --keep-bucket --keep-local-site
+          ./leaderboard/aws_alpha.sh run \
+            --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
+            --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
+            --systems "${{ steps.select.outputs.systems }}" --preset mini --lane micro --batch-deadline-min 60
