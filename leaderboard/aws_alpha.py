@@ -1697,7 +1697,7 @@ def publish_alpha_frontend(
             "-o", "ConnectTimeout=15",
             "-o", "ConnectionAttempts=10",
         ]
-        ssh_target = f"ubuntu@{public_ip}"
+        ssh_target = f"actions@{public_ip}"
         if cmd_runner(["ssh", *ssh_opts, ssh_target, "test -w /var/www/html"]).returncode != 0:
             raise AlphaError(
                 "cannot SSH to the alpha frontend or /var/www/html is not writable; "
