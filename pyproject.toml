@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     # The benchmark engine, pinned to one immutable Git revision. Published
     # results record this revision; an editable or path install is rejected.
-    "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@6f340a5c2ff6e36f74c051491de63c4ce6bf0dc2",
+    "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@275c459bfe27d88c048dff1240f922731c7cacdd",
     "protobuf>=6.31.1,<7",  # Effective workload configs are textprotos
     "psycopg2-binary",  # Direct SQL checks in the leaderboard runner
     "pyarrow>=22,<23",  # run_macro reads the child's parquet evidence
