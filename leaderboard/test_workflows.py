@@ -16,6 +16,8 @@ class Workflows(unittest.TestCase):
         self.assertIn("git ls-remote https://github.com/branch-bench/BranchBench2.git refs/heads/main", workflow)
         self.assertIn("aws_alpha.sh run", workflow)
         self.assertIn("--preset mini --lane micro", workflow)
+        self.assertIn("if: always() && steps.benchmark.outcome != 'skipped'", workflow)
+        self.assertIn("aws_alpha.sh collapse", workflow)
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
 
     def test_alpha_frontend_workflow_only_deploys_the_site(self) -> None:

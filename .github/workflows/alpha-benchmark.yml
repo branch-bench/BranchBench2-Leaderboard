@@ -53,6 +53,7 @@ jobs:
           echo "systems=$SYSTEMS" >> "$GITHUB_OUTPUT"
 
       - name: Benchmark on a fresh worker and publish to the alpha frontend
+        id: benchmark
         if: steps.select.outputs.systems != ''
         run: |
           uv sync --frozen
@@ -60,3 +61,11 @@ jobs:
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
             --systems "${{ steps.select.outputs.systems }}" --preset mini --lane micro --batch-deadline-min 60
+
+      - name: Remove compute after success, failure, or cancellation
+        if: always() && steps.benchmark.outcome != 'skipped'
+        timeout-minutes: 20
+        run: |
+          ./leaderboard/aws_alpha.sh collapse \
+            --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
+            --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" --keep-bucket --keep-local-site
