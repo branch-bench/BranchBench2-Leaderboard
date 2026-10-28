@@ -82,7 +82,7 @@ File-copy PostgreSQL uses the same recovery-file location in the parent and chil
 
 Verify the selected system and local site with the commands below. Submit the pin, metadata, scripts, and setup notes in one leaderboard PR.
 
-A maintainer merge that changes exactly one self-hosted system can trigger alpha benchmarking after controller setup. An engine merge alone does not trigger this workflow. For a pin-only update, maintainers manually dispatch the workflow with the system key. Hosted systems require a separate configured run.
+A maintainer merge does not start alpha benchmarking. After merging one self-hosted system, the maintainer runs its alpha smoke benchmark from a machine with the DAPLab AWS profile. Hosted systems require a separate configured run.
 
 ---
 
@@ -197,41 +197,25 @@ DAPLAB_ACCOUNT_ID='replace-with-12-digit-account-id'
 uv run --frozen python -m leaderboard.serve --phase alpha
 ```
 
-Each run restores earlier raw records from the owned S3 bucket before benchmarking. The run archives the updated alpha site in S3, then pushes its generated data to the frontend over temporary SSH access. The frontend must authorize the controller's public key through the `ALPHA_FRONTEND_SSH_PUBLIC_KEY` repository variable. The run then terminates the worker, deletes its security group and key pair, and keeps the bucket. Run `status`, `deploy-site`, and `collapse` with the same project, owner, and account ID. A full `collapse` also deletes the bucket. `--keep-bucket` retains S3, and `--keep-local-site` retains `leaderboard/.site/alpha`.
+Each run restores earlier raw records from the owned S3 bucket before benchmarking. The run archives the updated alpha site in S3, then pushes its generated data to the frontend over temporary SSH access. The frontend's `actions` account must authorize the controller's public key as instance configuration. The run then terminates the worker, deletes its security group and key pair, and keeps the bucket. Run `status`, `deploy-site`, and `collapse` with the same project, owner, and account ID. A full `collapse` also deletes the bucket. `--keep-bucket` retains S3, and `--keep-local-site` retains `leaderboard/.site/alpha`.
 
 If artifact download fails, the command retains the worker and state instead of deleting the only artifact copy. The worker's dead-man shutdown remains armed. Recover the artifacts promptly before EC2 terminates the worker. A second `run` never reuses that worker.
 
-### Maintainer-merge trigger
+### Alpha submission run
 
-The [alpha workflow](../.github/workflows/alpha-benchmark.yml) runs after a maintainer merges a system pull request into `main`. Direct pushes, opened pull requests, updated pull requests, and closed unmerged pull requests do not start it.
+Merge one self-hosted system submission at a time. Its connector must exist in the pinned engine revision. After the merge, run its alpha smoke benchmark from the maintainer's machine:
 
-Each automatic submission must change exactly one self-hosted system under `leaderboard/systems/<system>/`. Its connector must exist in the pinned engine revision. Shared-only changes and engine-pin-only changes do not select a benchmark. Use manual workflow dispatch for a pin-only update. Hosted systems need a separate, explicitly configured run.
+```bash
+AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run \
+  --daplab-project db-forking \
+  --owner ik2619 \
+  --daplab-account-id 920736616554 \
+  --preset mini \
+  --lane micro \
+  --systems <submitted-system>
+```
 
-The workflow checks out the latest `main`, installs its frozen engine dependency, selects the submitted system from the merged pull request, and runs the `mini` alpha campaign. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock. Each run creates one fresh EC2 worker.
-
-The run restores previous validated records, publishes the private S3 site, and removes compute. The final cleanup also runs after failure or cancellation. The EC2 shutdown timer remains the fallback when the controller is unavailable.
-
-Unlike a manual run, the final cleanup removes a worker after an artifact-download failure. Rerun that campaign if recovery failed.
-
-The controller does not run benchmarks itself. Use a dedicated, owner-controlled GitHub Actions runner with the `branchbench-controller` label. Install a current Actions runner, Python 3.13 or newer, `uv`, AWS CLI, SSH, and rsync.
-
-Restrict this runner to trusted `main` workflows. Do not run pull-request code on a controller that has the owner's AWS access. A runner label routes jobs but does not enforce access control.
-
-Set these repository Actions **variables**, not secrets:
-
-| Variable | Value |
-|---|---|
-| `DAPLAB_PROJECT` | The exact project tag registered in DAPLab member information |
-| `DAPLAB_OWNER` | The operator's IAM username and `billing-tag1` value |
-| `DAPLAB_ACCOUNT_ID` | The 12-digit DAPLab AWS account ID |
-
-Configure the DAPLab IAM user through the standard AWS CLI credential chain on the controller host before registering the runner. The workflow inherits that runner-local configuration. Do not put AWS keys in this repository, repository variables, workflow definitions, artifacts, or the EC2 worker.
-
-The workflow preserves the exact account and IAM-user checks without using an assumed role. This follows the DAPLab AWS user guide's IAM-user requirement. The existing provisioner enforces mandatory billing tags, resource naming, `us-east-1`, encrypted storage, and private S3 access.
-
-Publish the pinned engine revision before enabling the controller. A fresh `uv sync --frozen` and the EC2 bootstrap must download that revision from the engine repository.
-
-Use **Actions > Alpha benchmark after maintainer merge > Run workflow** on `main` to rerun one named system after setup. Start a manual rerun only when no alpha run is active. This is alpha smoke automation, not calibrated production ranking or public website hosting.
+The command creates a fresh EC2 worker, runs the benchmark there, downloads its records, archives the alpha site in private S3, publishes its data to the alpha frontend, and removes the worker. The merge itself does not start a benchmark.
 
 ### Production Target (`prod` Phase, One Fixed Worker per Database)
 
@@ -239,7 +223,7 @@ The provisional production profile uses one On-Demand **`m7a.2xlarge`** worker f
 
 The full suite configures at most 16 concurrent database clients, which is two clients per physical core on this profile. The 32 GiB memory allocation is twice MatrixOne's 16 GiB standalone test recommendation. The 200 GiB data volume is the initial allowance for the dataset, branch history, write-ahead logs, and temporary data. These inputs do not prove that the profile has sufficient capacity. Complete the [required full calibration](requirements/README.md#official-aws-compute) before the first ranked release, and change the fixed cohort profile if calibration finds memory exhaustion, disk exhaustion, or sustained EBS saturation.
 
-The merge-trigger workflow runs the alpha profile only. No production fleet launcher exists yet. Maintainers must perform the production steps below.
+The implemented AWS launcher runs the alpha profile only. No production fleet launcher exists yet. Maintainers must perform the production steps below.
 
 The production launcher will own EC2 placement. A later version can select an instance type for each database without changing `aws_worker.sh`. Before that version mixes instance types, result provenance and ranking groups must separate runs by instance type.
 

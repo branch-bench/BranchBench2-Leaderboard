@@ -31,9 +31,9 @@
 <main class="shell" id="main-content">
     <section aria-labelledby="arch-title">
         <h1 class="page-title" id="arch-title" tabindex="-1">System Architecture</h1>
-        <p class="section-description">Current code architecture: the engine boundary, maintainer-merge automation, database lifecycle, and validated publication. The alpha workflow exists. Production provisioning remains a target.</p>
+        <p class="section-description">Current code architecture: the engine boundary, manual alpha execution, database lifecycle, and validated publication. The alpha launcher exists. Production provisioning remains a target.</p>
 
-        <p class="panel-note">Ownership updated 27 October 2026. The engine runs independently and supplies the database integrations. The leaderboard requires a published engine pin, controller setup, and DAPLab billing variables before cloud runs. These diagrams describe code, not a live deployment.</p>
+        <p class="panel-note">Ownership updated 27 October 2026. The engine runs independently and supplies the database integrations. The leaderboard requires a published engine pin and a maintainer machine with the DAPLab AWS profile before cloud runs.</p>
 
         <div class="arch-grid">
             <section class="panel" id="engine-seam">
@@ -130,14 +130,14 @@
             <section class="panel" id="submission-diagram">
                 <div class="panel-head">
                     <h2>2. Maintainer Merge to Private Alpha Site</h2>
-                    <span class="count-badge">Implemented workflow, setup required</span>
+                    <span class="count-badge">Manual alpha command</span>
                 </div>
-                <p class="panel-note">The flow crosses repositories once. A database maker first lands and publishes the engine implementation. A second PR pins that SHA and registers the system in the leaderboard. Opening either PR does not benchmark. One eligible leaderboard merge starts alpha.</p>
+                <p class="panel-note">The flow crosses repositories once. A database maker first lands and publishes the engine implementation. A second PR pins that SHA and registers the system in the leaderboard. Opening or merging either PR does not benchmark. After the leaderboard merge, the maintainer starts alpha from the configured machine.</p>
 
-                <div class="arch-diagram-frame" role="region" aria-label="Maintainer merge, controller, fresh EC2 worker, and persistent S3 results">
+                <div class="arch-diagram-frame" role="region" aria-label="Maintainer merge, local alpha command, fresh EC2 worker, and persistent S3 results">
                     <svg class="arch-svg" viewBox="0 0 1120 580" role="img" aria-labelledby="submit-svg-title submit-svg-desc">
-                        <title id="submit-svg-title">Alpha merge-trigger execution and storage lifecycle</title>
-                        <desc id="submit-svg-desc">A database maker first submits the concrete implementation to BranchBench2. After that commit is published, a leaderboard pull request pins it and registers the system. Only a maintainer merge of the leaderboard pull request starts alpha. A trusted controller creates a fresh EC2 worker, retrieves its records, validates the alpha site, mirrors it to private S3, and removes compute.</desc>
+                        <title id="submit-svg-title">Manual alpha execution and storage lifecycle</title>
+                        <desc id="submit-svg-desc">A database maker first submits the concrete implementation to BranchBench2. After that commit is published, a leaderboard pull request pins it and registers the system. After a maintainer merges the leaderboard pull request, the maintainer runs the local alpha command. That command creates a fresh EC2 worker, retrieves its records, validates the alpha site, mirrors it to private S3, publishes it to the frontend, and removes compute.</desc>
                         <defs>
                             <marker id="mk-submit-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-ink" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
                             <marker id="mk-submit-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="arrow-accent" d="M 0 1.5 L 9 5 L 0 8.5 z"/></marker>
@@ -177,16 +177,16 @@
                         <text class="node-sub" x="694" y="168">Merge one submission at a time</text>
                         <path class="edge" d="M 880 115 H 896" marker-end="url(#mk-submit-ink)"/>
                         <rect class="node-card" x="900" y="50" width="200" height="130" rx="8"/>
-                        <text class="node-title" x="914" y="76">Alpha workflow</text>
-                        <text class="node-mono" x="914" y="100">alpha-benchmark.yml</text>
-                        <text class="node-sub" x="914" y="124">closed + merged PR</text>
+                        <text class="node-title" x="914" y="76">Maintainer starts alpha</text>
+                        <text class="node-mono" x="914" y="100">aws_alpha.sh run</text>
+                        <text class="node-sub" x="914" y="124">Run after leaderboard merge</text>
                         <text class="node-sub" x="914" y="148">Select exactly one system</text>
-                        <text class="node-sub" x="914" y="168">Invoke trusted controller</text>
+                        <text class="node-sub" x="914" y="168">Use local DAPLab profile</text>
 
                         <path class="edge" d="M 1000 180 V 296" marker-end="url(#mk-submit-ink)"/>
                         <rect class="node-warn" x="900" y="300" width="200" height="110" rx="8"/>
-                        <text class="node-title" x="914" y="326">Trusted controller</text>
-                        <text class="node-mono" x="914" y="350">branchbench-controller</text>
+                        <text class="node-title" x="914" y="326">Maintainer machine</text>
+                        <text class="node-mono" x="914" y="350">AWS_PROFILE=daplab</text>
                         <text class="node-sub" x="914" y="374">AWS CLI credential chain</text>
                         <text class="node-sub" x="914" y="396">Creates EC2, never benchmarks</text>
                         <path class="edge-accent" d="M 900 355 H 884" marker-end="url(#mk-submit-accent)"/>
@@ -198,7 +198,7 @@
                         <path class="edge-accent" d="M 680 355 H 664" marker-end="url(#mk-submit-accent)"/>
                         <rect class="node-card" x="460" y="300" width="200" height="110" rx="8"/>
                         <text class="node-title" x="474" y="326">Retrieve records</text>
-                        <text class="node-mono" x="474" y="350">controller checkout</text>
+                        <text class="node-mono" x="474" y="350">maintainer checkout</text>
                         <text class="node-sub" x="474" y="374">results/ · macro/ · verbs/</text>
                         <text class="node-sub" x="474" y="396">Timings, failures, provenance</text>
                         <path class="edge-accent" d="M 460 355 H 444" marker-end="url(#mk-submit-accent)"/>
@@ -214,7 +214,7 @@
                         <text class="node-sub" x="34" y="374">Raw JSON + static site bundle</text>
                         <text class="node-sub" x="34" y="396">Encrypted and persistent</text>
                         <path class="edge-dashed" d="M 120 300 V 235 H 560 V 296" marker-end="url(#mk-submit-ink)"/>
-                        <text class="node-mono" x="340" y="225" text-anchor="middle">Restore earlier records into the controller checkout</text>
+                        <text class="node-mono" x="340" y="225" text-anchor="middle">Restore earlier records into the maintainer checkout</text>
 
                         <path class="edge-bad" d="M 340 410 V 458 H 1000 V 410 M 780 410 V 458"/>
                         <path class="edge-bad" d="M 670 458 V 496" marker-end="url(#mk-submit-bad)"/>
@@ -225,11 +225,11 @@
                     </svg>
                 </div>
                 <dl class="rule-list">
-                    <div><dt>Engine updates</dt><dd>An engine PR does not trigger this workflow. Register its published revision in the leaderboard. A pin-only update needs manual dispatch with a system key.</dd></div>
-                    <div><dt>Controller boundary</dt><dd>The controller uses the runner's standard AWS CLI credential chain for the owner's IAM user. The workflow does not use an assumed role or store AWS keys in GitHub.</dd></div>
+                    <div><dt>Engine updates</dt><dd>An engine PR does not start alpha. Register its published revision in the leaderboard, merge that submission, then run the submitted system manually.</dd></div>
+                    <div><dt>Credential boundary</dt><dd>The maintainer command uses the standard AWS CLI credential chain for the owner's IAM user. The repository and EC2 worker store no AWS keys.</dd></div>
                     <div><dt>DAPLab resource policy</dt><dd>Use <code>us-east-1</code>, exact <code>project</code> and <code>billing-tag1</code> tags, names in <code>{project}-{owner}-{purpose}</code> form, encrypted storage, and private S3.</dd></div>
                     <div><dt>Run assumption</dt><dd>S3 retains the alpha bundle, including ranked entries and bundled raw records, across worker replacement. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.</dd></div>
-                    <div><dt>Failure limit</dt><dd>Final workflow cleanup removes compute even if artifact retrieval failed. That campaign may need a rerun. The EC2 shutdown timer still applies if the controller disappears.</dd></div>
+                    <div><dt>Failure limit</dt><dd>If artifact retrieval fails, the command retains the worker for recovery. The EC2 shutdown timer still applies if the maintainer machine disconnects.</dd></div>
                     <div><dt>Production remains separate</dt><dd>Verb scaling is a separate CLI lane. Production publication uses <code>publish.json</code> and full campaigns. The production fleet launcher is not implemented.</dd></div>
                 </dl>
             </section>
@@ -448,8 +448,8 @@
                             <div class="arch-detail-cols">
                                 <div class="arch-detail-box">
                                     <h4>No Coordination Lock</h4>
-                                    <p>Runners use no local, workflow, S3, or lease lock. Maintainers merge at most one benchmark submission at a time. Each alpha run gets a fresh worker.</p>
-                                    <code class="arch-code-pill">one merged submission · one alpha run</code>
+                                    <p>Runners use no local, workflow, S3, or lease lock. Maintainers merge and benchmark one submission at a time. Each alpha run gets a fresh worker.</p>
+                                    <code class="arch-code-pill">one submission · one manual alpha run</code>
                                 </div>
                                 <div class="arch-detail-box">
                                     <h4>Crash-Recovery Journals</h4>
@@ -676,7 +676,7 @@
                             <tr>
                                 <th scope="row">Raw Benchmark Records</th>
                                 <td><code>leaderboard/&lt;system&gt;/results/&lt;date&gt;/&lt;machine&gt;.json</code><br><code>leaderboard/&lt;system&gt;/macro/&lt;date&gt;/campaign_&lt;id&gt;.json</code><br><code>leaderboard/&lt;system&gt;/verbs/&lt;date&gt;/bb_&lt;id&gt;.json</code></td>
-                                <td>The fresh worker writes the same paths. The controller pulls them into its checkout before building alpha.</td>
+                                <td>The fresh worker writes the same paths. The maintainer command pulls them into its checkout before building alpha.</td>
                                 <td>The workstation writes the same paths in its leaderboard checkout.</td>
                             </tr>
                             <tr>

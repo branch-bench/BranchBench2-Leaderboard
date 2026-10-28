@@ -1,4 +1,4 @@
-"""Trust-boundary checks for automatic benchmark selection."""
+"""Trust-boundary checks for alpha benchmark selection."""
 
 from __future__ import annotations
 
@@ -92,12 +92,13 @@ class MergeSelection(unittest.TestCase):
 
 
 class WorkflowTrigger(unittest.TestCase):
-    def test_automatic_run_requires_a_merged_pull_request(self) -> None:
+    def test_benchmark_workflow_requires_manual_dispatch(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
-        self.assertIn("pull_request:\n    types: [closed]", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertNotIn("pull_request:", workflow)
         self.assertNotIn("\n  push:", workflow)
-        self.assertIn("github.event.pull_request.merged == true", workflow)
-        self.assertIn("BEFORE: ${{ github.event.pull_request.base.sha }}", workflow)
+        self.assertIn("runs-on: [self-hosted, branchbench-controller]", workflow)
+        self.assertIn('python -m leaderboard.merge_trigger --system "$SYSTEM"', workflow)
         self.assertIn("aws sts get-caller-identity", workflow)
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
         self.assertNotIn("AWS_SHARED_CREDENTIALS_FILE", workflow)

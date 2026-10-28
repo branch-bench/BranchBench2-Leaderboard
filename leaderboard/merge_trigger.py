@@ -1,4 +1,4 @@
-"""Select one self-hosted system for the maintainer-merge workflow."""
+"""Select one self-hosted system for an alpha benchmark."""
 
 from __future__ import annotations
 

@@ -65,7 +65,7 @@ The package exposes these current command contracts:
 
 ## Current structural contracts
 
-The alpha workflow runs one self-hosted system after a qualifying leaderboard pull request merges into `main`. Direct pushes do not start it. Engine-only changes require a new leaderboard pin. Pin-only updates use manual workflow dispatch when no alpha run is active. It needs a trusted controller and configured DAPLab identity. `test_merge_trigger.py` checks system selection and rejects ambiguous or hosted submissions. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.
+Merging a leaderboard pull request does not start alpha. After merging one self-hosted system, the maintainer runs `aws_alpha.sh` from a machine with the configured DAPLab identity. The optional Actions workflow accepts manual dispatch only and requires a separately registered `branchbench-controller` runner. `test_merge_trigger.py` checks system selection and rejects ambiguous or hosted submissions. Maintainers merge at most one benchmark submission at a time. There is no local, workflow, S3, or lease lock.
 
 1. Database makers submit engine adapters, connectors, registration, and tests first. A later leaderboard PR pins the published engine revision and adds `leaderboard/systems/<system>/` metadata and server scripts.
 2. Runnable discovery intersects valid leaderboard metadata with engine connector names. It does not import provider modules during discovery.
