@@ -182,6 +182,17 @@ class Local(Board):
         """A script the page loads but the site leaves out would 404 in production; the order is the load order."""
         self.assertEqual(tuple(re.findall(r'<script src="(js/[^"]+)"></script>', (BOARD / "index.html").read_text())), site.SCRIPTS)
 
+    def test_pages_name_scripts_and_styles_by_content(self):
+        """A changed script or stylesheet gets a new URL, so a browser never runs a cached old file against a new page."""
+        (self.board / "index.html").write_text('<link rel="stylesheet" href="styles.css"><script src="js/app.js"></script>')
+        self.write(self.payload())
+        first = (self.assemble("alpha") / "index.html").read_text()
+        self.assertRegex(first, r'^<link rel="stylesheet" href="styles\.css\?v=[0-9a-f]{8}"><script src="js/app\.js\?v=[0-9a-f]{8}"></script>$')
+        (self.board / "js" / "app.js").write_text("changed")
+        second = (self.assemble("alpha") / "index.html").read_text()
+        self.assertEqual(re.findall(r'styles\.css\?v=\w+', first), re.findall(r'styles\.css\?v=\w+', second))
+        self.assertNotEqual(re.findall(r'app\.js\?v=\w+', first), re.findall(r'app\.js\?v=\w+', second))
+
     def test_both_phases_carry_exactly_the_six_workflow_diagrams(self):
         """The PNGs are copied byte for byte; the HTML they are rendered from and anything
         else dropped into the folder stay out, in both phases."""

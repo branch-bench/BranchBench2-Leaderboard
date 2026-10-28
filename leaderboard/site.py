@@ -30,6 +30,7 @@ output in place, and no symlink is ever followed on the way in or out.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -86,6 +87,18 @@ def plain_file(board: Path, rel: str) -> Path:
     if not path.is_file() or path.resolve() != board / rel:
         raise SiteError(f"{rel}: not a regular file under {board}")
     return path
+
+
+ASSET_RE = re.compile(r'(src|href)="(js/[a-z]+\.js|styles\.css)"')
+
+
+def stamped(board: Path, html: str) -> str:
+    """Each script and stylesheet URL carries a digest of its content, so a browser that
+    cached the old file fetches the new one along with the new page."""
+    def stamp(match: re.Match) -> str:
+        digest = hashlib.sha256(plain_file(board, match.group(2)).read_bytes()).hexdigest()[:8]
+        return f'{match.group(1)}="{match.group(2)}?v={digest}"'
+    return ASSET_RE.sub(stamp, html)
 
 
 def read_json(board: Path, rel: str, what: str) -> dict:
@@ -277,7 +290,10 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns), ("macroExcluded", macro_excluded))))
         for rel in [*PAGES[phase], *WORKFLOW_DIAGRAMS, *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(plain_file(board, rel), staging / rel)
+            if rel.endswith(".html"):
+                (staging / rel).write_text(stamped(board, plain_file(board, rel).read_text()))
+            else:
+                shutil.copyfile(plain_file(board, rel), staging / rel)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
