@@ -70,7 +70,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "chronos-core", marker = "extra == 'chronos'", git = "https://github.com/mitdbg/chronos?subdirectory=packages%2Fchronos-core&rev=607418d4d06ba1a67be0e9e5a7617132f265a87c" },
-    { name = "db-fork", git = "https://github.com/branch-bench/BranchBench2.git?rev=865550c17229f4c7618fd3c934a41010e2ffb3df" },
+    { name = "db-fork", git = "https://github.com/branch-bench/BranchBench2.git?rev=872f208ac7166f7cacbd5a658bbb1a8240906ebb" },
     { name = "db-fork", extras = ["chronos"], marker = "extra == 'chronos'" },
     { name = "protobuf", specifier = ">=6.31.1,<7" },
     { name = "psycopg2-binary" },
@@ -226,7 +226,7 @@ wheels = [
 [[package]]
 name = "db-fork"
 version = "0.2.0"
-source = { git = "https://github.com/branch-bench/BranchBench2.git?rev=865550c17229f4c7618fd3c934a41010e2ffb3df#865550c17229f4c7618fd3c934a41010e2ffb3df" }
+source = { git = "https://github.com/branch-bench/BranchBench2.git?rev=872f208ac7166f7cacbd5a658bbb1a8240906ebb#872f208ac7166f7cacbd5a658bbb1a8240906ebb" }
 dependencies = [
     { name = "aiomysql" },
     { name = "bauplan" },
