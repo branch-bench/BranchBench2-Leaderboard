@@ -57,15 +57,13 @@ function renderChips() {
         el(`value-${key}`).textContent = all ? 'All' : on.length === 1 ? name(on[0]) : on.length ? `${on.length} of ${values.length}` : 'None';
         el(`selectors-${key}`).replaceChildren(filterOption(`${key}-all`, 'All', all, () => { for (const v of values) map[v] = !all; }),
             ...values.map((v, i) => filterOption(`${key}-${i}`, name(v), map[v], () => { map[v] = !map[v]; })));
+        fitChipMenu(el(`chip-${key}`));
     }
 }
 function wireMicro() {
     el('reset-filters').addEventListener('click', resetFilters);
     el('clear-empty-filters').addEventListener('click', resetFilters);
-    const chips = Object.keys(CHIPS).map(key => el(`chip-${key}`));
-    for (const chip of chips) chip.addEventListener('toggle', () => { if (chip.open) for (const other of chips) if (other !== chip) other.open = false; });
-    document.addEventListener('click', event => { for (const chip of chips) if (chip.open && !chip.contains(event.target)) chip.open = false; });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') for (const chip of chips) if (chip.open) { chip.open = false; chip.querySelector('summary').focus(); } });
+    wireChips(Object.keys(CHIPS).map(key => el(`chip-${key}`)));
 }
 
 // Scores: each workload's time against the fastest in its group, (time + shift) / (fastest + shift), and a
@@ -125,9 +123,9 @@ function summaryTable(title, ctx, suffix = 'no') {
     }
     return table;
 }
-function heatmap(ctx, suffix = 'no') {
+function heatmap(title, ctx, suffix) {
     const {measured, best} = ctx, ranked = Object.values(VIEWS).flatMap(view => view.ranked(view.rows));
-    const {table, body} = dataTable('heatmap', 'Operations measured workload timings', ['Workload', ...measured.map(e => {
+    const {table, body} = dataTable('heatmap', `${title}: measured workload timings`, ['Workload', ...measured.map(e => {
         const identity = node('span', 'system-identity'); identity.append(systemIcon(e), node('span', 'system-name', measured.filter(x => x.system === e.system).length > 1 ? label(e) : e.system));
         const th = colHead(identity); th.title = `${e.machine} · ${e.date}`;
         return th;
@@ -231,7 +229,7 @@ function boardGroup(title, ctx, suffix = 'no') {
 // The evidence behind a group's ranking, below the card: the workload heatmap beside the trade-off and warm-up plots.
 function breakdown(title, ctx, named, suffix = 'no') {
     return breakdownSection(named ? title : null, 'Workload breakdown', 'Batch totals in seconds, shaded within each row. Tick read/write workloads to choose what the reads & writes score includes.',
-        heatmap(ctx, suffix), [tradeoffChart(ctx), warmupChart(ctx)]);
+        heatmap(title, ctx, suffix), [tradeoffChart(ctx), warmupChart(ctx)]);
 }
 
 // A system's details: why it sits where it does, every try, the environment, then provenance behind a disclosure.

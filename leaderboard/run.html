@@ -43,7 +43,7 @@
             </section>
             <section class="wizard-section" id="custom-db-section" aria-labelledby="custom-db-title" hidden>
                 <h2 id="custom-db-title">Your database metadata</h2>
-                <p class="wizard-description">Submit the adapter, connector, metadata, lifecycle scripts, and tests in one engine PR. A maintainer later opens the mechanical engine-pin and lockfile PR. Do not submit local timing JSONs. The production target assigns each self-hosted system to its own dedicated cloud VM (<code>1 DB = 1 VM</code>), but the fleet launcher is not implemented yet.</p>
+                <p class="wizard-description">Submit the adapter, connector, metadata, lifecycle scripts, and tests in one engine PR. After merge, the Alpha benchmark workflow updates the engine pin and lockfile. It benchmarks changed self-hosted systems when the controller is online. Hosted services need a separately configured run. Do not submit local timing JSONs. The production target assigns each self-hosted system to its own dedicated cloud VM (<code>1 DB = 1 VM</code>), but the fleet launcher is not implemented yet.</p>
                 <div class="wizard-fields">
                     <label for="custom-name">Display name<input id="custom-name" name="custom-name" maxlength="64" value="MyForkDB" placeholder="e.g. MyForkDB" autocomplete="off"><span>Shown on the leaderboard table and charts.</span></label>
                     <label for="custom-slug">Folder / adapter ID<input id="custom-slug" name="custom-slug" maxlength="40" pattern="[a-z][a-z0-9_]{1,39}" value="myforkdb" placeholder="e.g. myforkdb" autocomplete="off" spellcheck="false"><span>Start with a lowercase letter. Then use lowercase letters, digits, or underscores in the engine package.</span></label>
@@ -154,10 +154,11 @@ function submissionScaffold(name, slug, hosted) {
         `uv run --frozen python -m microbench.verbs --help`,
         `uv run --frozen python -m pytest`,
         `# The database maker opens only this engine PR.`,
-        `# After merge, a maintainer opens the mechanical engine-pin and lockfile PR.`,
-        `# After that pull request merges, a maintainer runs alpha:`,
+        `# After merge, the Alpha benchmark workflow updates the engine pin and lockfile.`,
+        `# Changed self-hosted systems run automatically when the controller is online.`,
+        `# Hosted services need a separately configured run. Maintainers can also run alpha manually:`,
         `AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account-id> --preset mini --lane micro --systems ${cleanSlug}`,
-        `# There is no local, workflow, S3, or lease lock.`,
+        `# GitHub serializes alpha workflow runs. Do not run the local CLI while that workflow is active.`,
     ].join('\n');
 }
 const systemDisplaySlug = system => system.system.toLowerCase().replace(/\s+/g, '-');
@@ -180,7 +181,7 @@ function renderSystems() {
 }
 renderSystems();
 // A status region is announced only when its text actually changes, not on every keystroke that rewrites the same words.
-const say = (id, text) => { if (el(id).textContent !== text) el(id).textContent = text; };
+const say = (id, text, state = 'info') => { if (el(id).textContent !== text) el(id).textContent = text; el(id).dataset.state = state; };
 // The launch button's label; the arrow that marks it as leaving the page is drawn, not read aloud.
 function runLabel(text, leaves = false) {
     el('run-benchmark').textContent = text;
@@ -196,6 +197,9 @@ function refreshPreview() {
     const submitMode = el('mode-submit') && el('mode-submit').checked;
     el('existing-db-section').hidden = submitMode;
     el('custom-db-section').hidden = !submitMode;
+    for (const input of el('existing-db-section').querySelectorAll('input')) input.disabled = submitMode;
+    for (const input of el('custom-db-section').querySelectorAll('input')) input.disabled = !submitMode;
+    el('machine').disabled = submitMode;
     const systems = [...form.querySelectorAll('input[name="database"]:checked')].map(input => input.value);
     const selected = systems.map(system => SYSTEMS[system]), hosted = submitMode ? el('custom-hosted-yes').checked : selected.some(system => system.hosted === 'yes');
     const macro = el('suite-macro').checked ? {preset: el('preset-full').checked ? 'full' : 'mini'} : null;
@@ -211,11 +215,11 @@ function refreshPreview() {
         try {
             el('run-command').textContent = submissionScaffold(el('custom-name').value, el('custom-slug').value, hosted);
             el('copy-command').disabled = false;
-            say('launch-status', 'Complete the engine system package. A maintainer opens the mechanical engine-pin and lockfile PR after publication.');
+            say('launch-status', 'Complete the engine system package and open one engine PR. After merge, the Alpha benchmark workflow updates the pin and benchmarks changed self-hosted systems.');
         } catch (error) {
             el('run-command').textContent = `# ${error.message}`;
             el('copy-command').disabled = true;
-            say('launch-status', error.message);
+            say('launch-status', error.message, 'error');
         }
         return;
     }
@@ -244,7 +248,7 @@ function refreshPreview() {
         el('run-command').textContent = commandsFor(systems, config.machine, config.location, macro);
     } catch (error) {
         el('run-command').textContent = `# ${error.message}`;
-        say('launch-status', error.message);
+        say('launch-status', error.message, config.machine ? 'error' : 'info');
         return;
     }
     el('copy-command').disabled = false;
@@ -261,7 +265,7 @@ function describeSuite(macro) {
         ? `${preset} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${macro.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
         : `The CH-benCHmark seed, identical for every database: ${rows.reduce((total, count) => total + count, 0).toLocaleString('en-US')} rows across ${rows.length} tables. Reads and writes target ${suite.table}, initially ${suite.dataset.row_counts[suite.table].toLocaleString('en-US')} rows.`;
     el('run-note').textContent = macro
-        ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. One engine PR adds the complete database package. A maintainer opens the mechanical engine-pin and lockfile PR. Production execution remains a separate maintainer step until fleet automation exists.'
+        ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. One engine PR adds the complete database package. After merge, the Alpha benchmark workflow updates the engine pin and lockfile. Production execution remains a separate maintainer step until fleet automation exists.'
         : 'Commit source changes first. Terminal prompts for missing service credentials with input hidden. Database support comes from the pinned engine revision. Production execution remains a separate maintainer step until fleet automation exists.';
     say('macro-selection', macro ? `All ${SCENARIOS.length} workflows · ${preset} workloads` : '');
 }
@@ -273,16 +277,16 @@ async function prepareRun(config, version) {
         const response = await fetch('/api/preview', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(config), signal: AbortSignal.timeout(5000)});
         const result = await response.json();
         if (version !== previewVersion) return;
-        if (!response.ok) { say('launch-status', result.error || 'Unable to prepare this run.'); return; }
+        if (!response.ok) { say('launch-status', result.error || 'Unable to prepare this run.', 'error'); return; }
         if (typeof result.script !== 'string') throw new Error('Launcher unavailable.');
         preparedRun = {...config, script: result.script};
         el('run-command').textContent = result.script;
         el('run-benchmark').disabled = !result.can_launch;
         el('launcher-setup').hidden = true;
-        say('launch-status', result.can_launch ? 'Ready to open a new Terminal window.' : 'One-click launch requires macOS. You can copy the script instead.');
+        say('launch-status', result.can_launch ? 'Ready to open a new Terminal window.' : 'One-click launch requires macOS. You can copy the script instead.', result.can_launch ? 'success' : 'info');
     } catch {
         if (version === previewVersion) {
-            say('launch-status', 'Local launcher unavailable. Start it below to enable Run in Terminal.');
+            say('launch-status', 'Local launcher unavailable. Start it below to enable Run in Terminal.', 'error');
             el('launcher-setup').hidden = false;
         }
     }
@@ -297,10 +301,10 @@ el('run-benchmark').addEventListener('click', async () => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'Could not open Terminal.');
         runLabel('Opened in Terminal');
-        say('launch-status', result.message);
+        say('launch-status', result.message, 'success');
     } catch (error) {
         el('run-benchmark').disabled = false; runLabel('Run in Terminal', true);
-        say('launch-status', error.name === 'TypeError' || error.name === 'TimeoutError' ? 'Could not confirm launch. Check Terminal before retrying, or copy the script.' : error.message);
+        say('launch-status', error.name === 'TypeError' || error.name === 'TimeoutError' ? 'Could not confirm launch. Check Terminal before retrying, or copy the script.' : error.message, 'error');
     } finally {
         launching = false; el('run-config').disabled = false;
     }

@@ -199,14 +199,12 @@ function renderMacroChips() {
         el(valId).textContent = all ? 'All' : on.length === 1 ? name(on[0]) : on.length ? `${on.length} of ${values.length}` : 'None';
         el(selId).replaceChildren(filterOption(`${key}-all`, 'All', all, () => { for (const v of values) map[v] = !all; }),
             ...values.map((v, i) => filterOption(`${key}-${i}`, name(v), map[v], () => { map[v] = !map[v]; })));
+        fitChipMenu(el(chipId));
     }
 }
 function wireMacro() {
     el('macro-reset-filters').addEventListener('click', resetMacroFilters);
-    const chips = Object.values(MACRO_CHIPS).map(([chipId]) => el(chipId));
-    for (const chip of chips) chip.addEventListener('toggle', () => { if (chip.open) for (const other of chips) if (other !== chip) other.open = false; });
-    document.addEventListener('click', event => { for (const chip of chips) if (chip.open && !chip.contains(event.target)) chip.open = false; });
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') for (const chip of chips) if (chip.open) { chip.open = false; chip.querySelector('summary').focus(); } });
+    wireChips(Object.values(MACRO_CHIPS).map(([chipId]) => el(chipId)));
 }
 function machineParts(c) {
     const env = c.environment || {};
@@ -472,7 +470,7 @@ const DIAGRAM_HEIGHTS = {rl_env: 360, context_mgmt: 400, multi_agent: 352, dev_a
 function diagramImage(key, spec) {
     const img = node('img', 'workflow-diagram');
     img.setAttribute('src', `workflow-diagrams/${key}.png`); img.setAttribute('alt', `${spec.name}, branch history: ${spec.alt}`);
-    img.setAttribute('width', 900); img.setAttribute('height', DIAGRAM_HEIGHTS[key]); img.setAttribute('decoding', 'async');
+    img.setAttribute('width', 900); img.setAttribute('height', DIAGRAM_HEIGHTS[key]); img.setAttribute('decoding', 'async'); img.setAttribute('loading', 'lazy');
     return img;
 }
 const SCENES = {

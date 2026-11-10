@@ -35,6 +35,8 @@ class Element {
     showModal() { this.open = true; }
     close() { this.open = false; for (const callback of this.listeners.close ?? []) callback(); }
     closest() { return null; }
+    querySelector(selector) { return descendants(this).slice(1).find(e => selector.startsWith('.') ? e.classList.contains(selector.slice(1)) : e.tag === selector) ?? null; }
+    contains(element) { return descendants(this).includes(element); }
     remove() { this.removed = true; }
     getBoundingClientRect() { return {left: 20, right: 44, top: 20, bottom: 44, width: 344, height: 310}; }
     scrollIntoView() { this.scrolledIntoView = (this.scrolledIntoView ?? 0) + 1; }
@@ -110,6 +112,9 @@ function mount(data = [], excluded = [], macro = null, hash = '', phase = 'local
         for (const [, name, value] of attrs.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) element.setAttribute(name, value ?? '');
         elements.set(id, element);
     }
+    for (const [, chipId, menuId] of html.matchAll(/<details class="chip" id="([^"]+)"><summary>[\s\S]*?<\/summary><div class="chip-menu" id="([^"]+)"/g)) {
+        elements.get(chipId).append(new Element('summary', document), elements.get(menuId));
+    }
     elements.get('workflow-scene').clientWidth = width;
     document.body = new Element('body', document); document.documentElement = new Element('html', document);
     const setTimeout = (callback, ms) => timers.push({callback, ms}), clearTimeout = id => { if (id) timers[id - 1] = null; };
@@ -163,6 +168,17 @@ elements.get('chip-system').open = true; elements.get('chip-hosted').open = true
 for (const callback of elements.get('chip-hosted').listeners.toggle) callback();
 assert.equal(elements.get('chip-system').open, false, 'Opening one chip closes the others');
 elements.get('chip-hosted').open = false;
+// A menu moves left at a narrow viewport edge and resets its position when there is room again.
+{
+    const chip = elements.get('chip-system'), menu = elements.get('selectors-system');
+    const previousBox = chip.getBoundingClientRect;
+    chip.getBoundingClientRect = () => ({left: 230}); menu.getBoundingClientRect = () => ({width: 210}); chip.open = true;
+    run('window.innerWidth = 390; fitChipMenu(el("chip-system"))');
+    assert.equal(menu.style['--menu-left'], '-66px', 'The menu ends 16px before the viewport edge');
+    run('window.innerWidth = 1440; fitChipMenu(el("chip-system"))');
+    assert.equal(menu.style['--menu-left'], '0px', 'A wider viewport restores alignment with the trigger');
+    chip.getBoundingClientRect = previousBox; chip.open = false;
+}
 // One fixed number format: this test runs under whatever locale the machine has, and a pt-BR viewer must still read 1,000 rows, not 1.000.
 assert.equal(run('fmt(1000)'), '1,000');
 assert.equal(elements.get('dataset-size').textContent, 'CH-benCHmark seed · 21,121 initial rows · 12 tables');
@@ -853,7 +869,8 @@ assert.doesNotMatch(script, /DIAGRAM_STEPS|diagram-ring|setDiagramStep|playDiagr
 assert.doesNotMatch(html, /\bPrev\b|Replay|diagram-play|diagram-step|diagram-hint/, 'No playback buttons, no step captions');
 assert.doesNotMatch(css, /infinite|diagram-ring|diagram-box|diagram-settle/, 'No endless animation, no rings or boxes');
 assert.match(css, /\.workflow-scene \{ display: block; width: 100%;/);
-assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\}[^}]*animation: none !important; transition: none !important/);
+assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\}\s*\.dialog\[open\] \{ animation: none;/);
+assert.doesNotMatch(css, /\*, \*::before, \*::after \{ (?:animation|transition): none/, 'Reduced motion preserves non-moving selection feedback');
 assert.match(html, /<figcaption class="diagram-disclaimer">Illustrative branch history, not a trace of any attempt: commit spacing and counts are not measured\.<\/figcaption>/, 'A static caption says what the figure is');
 const scenePage = mount(data, [], macroData, '#workflows?workflow=rl_env');
 const sceneEl = scenePage.el;
@@ -1164,10 +1181,10 @@ assert.match(wizardHtml, /input\.type = 'radio'; input\.name = 'database'/, 'Wiz
 const submissionScaffold = vm.runInContext('submissionScaffold', wizardContext);
 assert.match(submissionScaffold('AcmeDB', 'acmedb', false), /dblib\/systems\/acmedb\/system\.json[\s\S]*"system": "AcmeDB"[\s\S]*"requirements":[\s\S]*"credentials": \[\][\s\S]*uv run --frozen python -m pytest/);
 const submission = submissionScaffold('AcmeDB', 'acmedb', false);
-assert.ok(submission.indexOf('dblib/systems/acmedb/adapter.py') < submission.indexOf('maintainer opens the mechanical engine-pin'), 'Database authors submit one complete engine package before the maintainer pin update');
-assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*database maker opens only this engine PR[\s\S]*maintainer opens the mechanical engine-pin/);
+assert.ok(submission.indexOf('dblib/systems/acmedb/adapter.py') < submission.indexOf('Alpha benchmark workflow updates the engine pin'), 'Database authors submit one complete engine package before the automatic pin update');
+assert.match(submission, /Export the connector class as CONNECTOR[\s\S]*database maker opens only this engine PR[\s\S]*Alpha benchmark workflow updates the engine pin/);
 assert.doesNotMatch(submission, /leaderboard\/systems\/acmedb/, 'The leaderboard must not duplicate system files');
-assert.match(submission, /There is no local, workflow, S3, or lease lock\./, 'The contribution scaffold states the no-lock assumption');
+assert.match(submission, /GitHub serializes alpha workflow runs\. Do not run the local CLI while that workflow is active\./, 'The contribution scaffold matches the workflow concurrency boundary');
 assert.match(submission, /AWS_PROFILE=daplab .*aws_alpha\.sh run .*--systems acmedb/);
 assert.doesNotMatch(submissionScaffold('HostedDB', 'hosteddb', true), /^python -m leaderboard\.run(?:_macro)? /m, 'Hosted contributions require a separately configured run');
 assert.throws(() => submissionScaffold('AcmeDB', 'bad-slug!', false), /adapter ID/);
@@ -1270,8 +1287,46 @@ assert.equal(classNodes(grouped.el('operation-results'), 'result-group').length,
         {...entry('SingleVM', 2, []), execution_profile: 'economic_single_vm'},
     ]);
     assert.equal(multiProf.byClass('summary').length, 2, 'Distinct execution profiles render in separate micro tables');
+    const regionNames = classNodes(multiProf.el('breakdowns'), 'scroll').map(region => region.getAttribute('aria-label'));
+    assert.equal(new Set(regionNames).size, regionNames.length, 'Each workload region names its execution profile');
     multiProf.document.getElementById('sort-data-no-economic_single_vm').click();
     assert.equal(multiProf.document.activeElement.id, 'sort-data-no-economic_single_vm', 'Focus stays on the second profile group sort button');
+}
+// A submission field must not block an integrated run after its section is hidden.
+{
+    const nodes = new Map();
+    const el = id => {
+        if (!nodes.has(id)) nodes.set(id, {id, value: '', checked: false, disabled: false, dataset: {},
+            querySelectorAll: () => [], replaceChildren() {}});
+        return nodes.get(id);
+    };
+    const database = {value: 'dolt_mysql', checked: true, setCustomValidity() {}};
+    const custom = ['custom-name', 'custom-slug', 'custom-hosted-no', 'custom-hosted-yes'].map(el);
+    el('existing-db-section').querySelectorAll = () => [database];
+    el('custom-db-section').querySelectorAll = () => custom;
+    el('custom-name').value = 'Test DB'; el('custom-slug').value = 'invalid!';
+    el('machine').value = 'audit-machine';
+    const context = vm.createContext({el, SYSTEMS: systemMetadata, submissionScaffold, commandsFor,
+        form: {querySelectorAll: selector => selector.includes('database') ? [database] : [], querySelector: () => database},
+        document: {createElement: () => ({append() {}})}, clearTimeout() {}, describeSuite() {}, runLabel() {},
+        say: (id, text, state = 'info') => { el(id).textContent = text; el(id).dataset.state = state; },
+    });
+    const previewSource = wizardScript.slice(wizardScript.indexOf('function refreshPreview('), wizardScript.indexOf('function describeSuite('));
+    vm.runInContext(`let launching = false, previewTimer, previewVersion = 0, preparedRun = null; const localLauncher = false; ${previewSource}`, context);
+    const refresh = vm.runInContext('refreshPreview', context);
+    el('mode-submit').checked = true; refresh();
+    assert.equal(database.disabled, true, 'Hidden database choices do not participate in submission validation');
+    assert.equal(el('machine').disabled, true, 'Submission steps do not require a local machine');
+    assert.equal(el('copy-command').disabled, true, 'An invalid submission ID cannot be copied');
+    assert.equal(el('launch-status').dataset.state, 'error');
+    el('mode-submit').checked = false; refresh();
+    assert.ok(custom.every(input => input.disabled), 'Hidden submission inputs cannot invalidate a local run');
+    assert.equal(database.disabled, false);
+    assert.equal(el('machine').disabled, false);
+    assert.equal(el('copy-command').disabled, false, 'The integrated script is available despite the hidden invalid ID');
+    assert.match(el('run-command').textContent, /--machine 'audit-machine'/);
+    el('mode-submit').checked = true; refresh();
+    assert.ok(custom.every(input => !input.disabled), 'Returning to submission restores its validation');
 }
 const zeroData = [entry('Zero', 1, []), entry('One', 1, []), entry('Missing', 1, [])];
 zeroData[0].result = suite.rows.map(() => [0, 0, 0]);

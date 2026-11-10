@@ -106,6 +106,23 @@ function syncScrollHints() {  // every width is read before any hint is written,
     scrollers.forEach(([box, hint], i) => { hint.hidden = !overflowing[i]; box.tabIndex = overflowing[i] ? 0 : -1; });
 }
 
+// Filter menus stay beside their trigger, but shift inward when the viewport edge is closer than the menu width.
+function fitChipMenu(chip) {
+    if (!chip.open) return;
+    const menu = chip.querySelector('.chip-menu'), left = chip.getBoundingClientRect().left, width = menu.getBoundingClientRect().width;
+    menu.style.setProperty('--menu-left', `${Math.max(16 - left, Math.min(0, window.innerWidth - 16 - left - width))}px`);
+}
+function wireChips(chips) {
+    for (const chip of chips) chip.addEventListener('toggle', () => {
+        if (!chip.open) return;
+        for (const other of chips) if (other !== chip) other.open = false;
+        fitChipMenu(chip);
+    });
+    document.addEventListener('click', event => { for (const chip of chips) if (chip.open && !chip.contains(event.target)) chip.open = false; });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') for (const chip of chips) if (chip.open) { chip.open = false; chip.querySelector('summary').focus(); } });
+    window.addEventListener('resize', () => chips.forEach(fitChipMenu));
+}
+
 // Controls change state, re-render and keep focus on the control the viewer used.
 function selector(text, active, onclick, id) {
     const button = node('button', 'selector' + (active ? ' selector-active' : ''), text);
