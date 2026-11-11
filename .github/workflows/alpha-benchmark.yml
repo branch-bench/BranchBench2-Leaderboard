@@ -6,18 +6,22 @@ on:
   workflow_dispatch:
     inputs:
       systems:
-        description: Comma-separated systems to rerun at the current pin. Empty follows engine main.
+        description: Comma-separated systems to rerun at the current pin. Empty watches engine PRs and main.
         required: false
         type: string
       lane:
-        description: Benchmark lane. Scheduled runs use micro.
+        description: Benchmark lane for manual system runs. Engine PRs always run both.
         required: true
-        default: micro
+        default: all
         type: choice
         options:
           - micro
           - macro
           - all
+      engine_pr:
+        description: Optional BranchBench2 PR number to rerun. Leave systems empty.
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -33,14 +37,33 @@ jobs:
     env:
       AWS_PROFILE: daplab
       AWS_REGION: us-east-1
+      BITWARDEN_GITHUB_ITEM: ${{ vars.BITWARDEN_GITHUB_ITEM }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           clean: false
 
+      - name: Queue a new engine PR revision for both benchmark lanes
+        id: pr
+        if: inputs.systems == '' || inputs.engine_pr != ''
+        env:
+          ENGINE_PR: ${{ inputs.engine_pr }}
+          SYSTEMS: ${{ inputs.systems }}
+        run: |
+          export PATH="$HOME/.local/dots-bin:$PATH"
+          if [ -n "$ENGINE_PR" ] && [ -n "$SYSTEMS" ]; then
+            echo 'Choose an engine PR or systems, not both.' >&2
+            exit 1
+          fi
+          uv sync --frozen
+          args=(select --output "$GITHUB_OUTPUT")
+          if [ -n "$ENGINE_PR" ]; then args+=(--pr "$ENGINE_PR"); fi
+          uv run --frozen python -m leaderboard.engine_pr "${args[@]}"
+
       - name: Follow engine main and select changed self-hosted systems
         id: select
+        if: steps.pr.outputs.number == '' && inputs.engine_pr == ''
         env:
           SYSTEMS: ${{ inputs.systems }}
         run: |
@@ -61,17 +84,39 @@ jobs:
           fi
           echo "systems=$SYSTEMS" >> "$GITHUB_OUTPUT"
 
-      - name: Benchmark on a fresh worker and publish to the alpha frontend
+      - name: Run the selected lanes on a fresh alpha worker
         id: benchmark
-        if: steps.select.outputs.systems != ''
+        if: steps.pr.outputs.systems != '' || steps.select.outputs.systems != ''
         env:
-          BENCHMARK_LANE: ${{ inputs.lane || 'micro' }}
+          BENCHMARK_LANE: ${{ steps.pr.outputs.number != '' && 'all' || inputs.lane || 'all' }}
+          BENCHMARK_SYSTEMS: ${{ steps.pr.outputs.systems || steps.select.outputs.systems }}
+          ENGINE_COMMIT: ${{ steps.pr.outputs.sha }}
+          BENCHMARK_MACHINE: ${{ steps.pr.outputs.machine }}
         run: |
           uv sync --frozen
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
-            --systems "${{ steps.select.outputs.systems }}" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 60
+            --systems "$BENCHMARK_SYSTEMS" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 60 \
+            --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE"
+
+      - name: Retain raw engine PR measurements
+        id: artifacts
+        if: always() && steps.pr.outputs.sha != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-pr-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.sha }}
+          path: leaderboard/.runs/pr-results/${{ steps.pr.outputs.sha }}/
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Report both-lane outcome on the engine PR
+        if: always() && steps.pr.outputs.sha != ''
+        env:
+          BENCHMARK_OUTCOME: ${{ steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success' && 'success' || 'failure' }}
+        run: |
+          export PATH="$HOME/.local/dots-bin:$PATH"
+          uv run --frozen python -m leaderboard.engine_pr finish --outcome "$BENCHMARK_OUTCOME"
 
       - name: Remove compute after success, failure, or cancellation
         if: always() && steps.benchmark.outcome != 'skipped'

@@ -15,14 +15,20 @@ class Workflows(unittest.TestCase):
         self.assertIn("runs-on: [self-hosted, branchbench-controller]", workflow)
         self.assertIn("git ls-remote https://github.com/branch-bench/BranchBench2.git refs/heads/main", workflow)
         self.assertIn("aws_alpha.sh run", workflow)
-        self.assertIn("BENCHMARK_LANE: ${{ inputs.lane || 'micro' }}", workflow)
+        self.assertIn("BENCHMARK_LANE: ${{ steps.pr.outputs.number != '' && 'all' || inputs.lane || 'all' }}", workflow)
         self.assertIn('--preset mini --lane "$BENCHMARK_LANE"', workflow)
-        self.assertIn("default: micro", workflow)
+        self.assertIn("default: all", workflow)
         for lane in ("micro", "macro", "all"):
             self.assertIn(f"          - {lane}", workflow)
         self.assertIn("if: always() && steps.benchmark.outcome != 'skipped'", workflow)
         self.assertIn("aws_alpha.sh collapse", workflow)
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
+        self.assertIn("leaderboard.engine_pr", workflow)
+        self.assertIn('--engine-commit "$ENGINE_COMMIT"', workflow)
+        self.assertIn("leaderboard/.runs/pr-results/${{ steps.pr.outputs.sha }}", workflow)
+        self.assertIn("steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success'", workflow)
+        self.assertIn("if-no-files-found: error", workflow)
+        self.assertNotIn("pull_request_target:", workflow)
 
     def test_alpha_frontend_workflow_only_deploys_the_site(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-frontend.yml").read_text()

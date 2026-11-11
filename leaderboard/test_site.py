@@ -1761,6 +1761,63 @@ class AwsAlphaLifecycle(Board):
         self.assertNotIn(str(unrelated_key), rendered_calls)
         self.assertTrue(unrelated_key.is_file())
 
+    def test_pr_engine_runs_only_on_worker_and_retains_unpublished_artifacts(self):
+        import subprocess
+
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_alpha.up_alpha(
+            aws=aws, identity=self.identity, runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        commands = []
+
+        def run_command(cmd: list[str], **kwargs):
+            commands.append(cmd)
+            self.assertNotIn("input", kwargs, "no controller or service credentials reach a PR worker")
+            return subprocess.CompletedProcess(cmd, 1 if "leaderboard.aws_worker" in cmd[-1] else 0)
+
+        artifacts = self.runs / "pr-results" / ("a" * 40)
+        with mock.patch.object(self.aws_alpha, "restore_alpha_records") as restore, \
+                mock.patch.object(self.aws_alpha.site, "assemble") as assemble, \
+                mock.patch.object(self.aws_alpha, "publish_alpha_frontend") as publish:
+            rc = self.aws_alpha.run_alpha_benchmarks(
+                aws=aws, identity=self.identity, systems="new_database", engine_commit="a" * 40,
+                machine="aws-alpha-t3a.xlarge-pr1-aaaaaaaaaaaa", deploy_site_after=False,
+                collapse_after=True, board=artifacts, runs_dir=self.runs, cmd_runner=run_command,
+            )
+            restore.assert_not_called()
+            assemble.assert_not_called()
+            publish.assert_not_called()
+        self.assertEqual(rc, 1, "preserve benchmark failure after artifact collection and cleanup")
+        worker = next(cmd for cmd in commands if "leaderboard.aws_worker" in cmd[-1])
+        self.assertEqual(worker[0], "ssh")
+        self.assertIn(f"BranchBench2.git@{'a' * 40}", worker[-1])
+        self.assertIn("--with", worker[-1])
+        self.assertIn("--systems new_database", worker[-1])
+        self.assertNotIn("--lane micro", worker[-1])
+        self.assertNotIn("--lane macro", worker[-1])
+        self.assertEqual(commands[-1][0], "rsync", "collect records even when the campaign fails")
+        self.assertIn("-rz", commands[-1], "do not accept symlinks or special files from PR workers")
+        self.assertIn("--include=*/results/*/aws-alpha-t3a.xlarge-pr1-aaaaaaaaaaaa.json", commands[-1])
+        self.assertEqual(commands[-1][-1], f"{artifacts}/")
+        self.assertTrue(artifacts.is_dir())
+        self.assertEqual(self.cloud["sgs"], [])
+
+    def test_invalid_pr_inputs_fail_before_provisioning(self):
+        for override in (
+            ["--engine-commit", "main", "--systems", "dolt_mysql"],
+            ["--engine-commit", "a" * 40],
+            ["--engine-commit", "a" * 40, "--systems", "../../outside"],
+            ["--engine-commit", "a" * 40, "--systems", "dolt_mysql", "--client-location", "office"],
+        ):
+            with self.subTest(override=override), mock.patch.object(self.aws_alpha, "up_alpha") as provision:
+                rc = self.aws_alpha.main([
+                    "run", "--daplab-project", "ai-forking", "--owner", "ik2619",
+                    "--daplab-account-id", "123456789012", *override,
+                ])
+                self.assertEqual(rc, 2)
+                provision.assert_not_called()
+
     def test_publish_alpha_frontend_pushes_only_data_and_closes_ssh(self):
         import subprocess
 

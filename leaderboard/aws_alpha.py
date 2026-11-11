@@ -1840,6 +1840,17 @@ def _is_linux_x86_64_elf(path: Path) -> bool:
     )
 
 
+def validate_engine_override(engine_commit: str, systems: str, client_location: str) -> None:
+    if not engine_commit:
+        return
+    if not re.fullmatch(r"[0-9a-f]{40}", engine_commit):
+        raise AlphaError("--engine-commit must be one full Git SHA")
+    if not systems.strip() or any(not re.fullmatch(r"[a-z][a-z0-9_]*", name) for name in systems.replace(",", " ").split()):
+        raise AlphaError("an engine PR requires explicit system package names")
+    if client_location.strip():
+        raise AlphaError("engine PR workers do not receive hosted-service credentials")
+
+
 def run_alpha_benchmarks(
     *,
     aws: AwsCli,
@@ -1848,6 +1859,7 @@ def run_alpha_benchmarks(
     preset: str = "mini",
     lane: str = "all",
     systems: str = "",
+    engine_commit: str = "",
     client_location: str = "",
     machine: str = "",
     batch_deadline_min: float = 300.0,
@@ -1866,6 +1878,9 @@ def run_alpha_benchmarks(
         raise AlphaError(f"--preset must be mini or full, got {preset!r}")
     if lane not in ("all", "micro", "macro"):
         raise AlphaError(f"--lane must be all, micro, or macro, got {lane!r}")
+    validate_engine_override(engine_commit, systems, client_location)
+    if engine_commit and (deploy_site_after or publish_frontend_after):
+        raise AlphaError("engine PR results are CI artifacts, not published alpha records")
     if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
         raise AlphaError("--batch-deadline-min must be a finite positive number")
     if profile_mode == "paper":
@@ -1900,6 +1915,12 @@ def run_alpha_benchmarks(
         worker_cmd.extend(["--systems", systems.strip()])
     if client_location.strip():
         worker_cmd.extend(["--client-location", client_location.strip()])
+    if engine_commit:
+        worker_cmd = [
+            "uv", "run", "--frozen", "--with",
+            f"db-fork @ git+https://github.com/branch-bench/BranchBench2.git@{engine_commit}",
+            "python", "-m", "leaderboard.aws_worker", *worker_cmd[1:],
+        ]
 
     if aws.dry_run:
         plan = {
@@ -1947,7 +1968,8 @@ def run_alpha_benchmarks(
     sync_dir = f"~/BranchBench2-Leaderboard.sync.{sync_token}"
 
     try:
-        restore_alpha_records(aws, identity, stack, board, runs_dir)
+        if not engine_commit:
+            restore_alpha_records(aws, identity, stack, board, runs_dir)
         # 1. Wait for the fresh worker to finish bootstrapping and prepare staging dir
         wait_script = (
             "for i in $(seq 1 90); do "
@@ -1996,10 +2018,10 @@ def run_alpha_benchmarks(
             else {name for name, meta in catalog.items() if meta.get("hosted") != "yes" or client_location.strip()}
         )
         unknown = selected_tokens - catalog.keys()
-        if unknown:
+        if unknown and not engine_commit:
             raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
         mo_local = Path.home() / "mo" / "matrixone"
-        if "matrixone" in selected_tokens and _is_linux_x86_64_elf(mo_local / "mo-service"):
+        if not engine_commit and "matrixone" in selected_tokens and _is_linux_x86_64_elf(mo_local / "mo-service"):
             mo_sync = [
                 "rsync",
                 "-az",
@@ -2019,7 +2041,7 @@ def run_alpha_benchmarks(
             if cmd_runner(mo_sync).returncode != 0:
                 raise AlphaError(f"failed to rsync MatrixOne binary from {mo_local} to {ssh_target}")
         seekdb_local = Path.home() / "seekdb"
-        if "seekdb" in selected_tokens and _is_linux_x86_64_elf(seekdb_local / "bin" / "seekdb"):
+        if not engine_commit and "seekdb" in selected_tokens and _is_linux_x86_64_elf(seekdb_local / "bin" / "seekdb"):
             seekdb_sync = [
                 "rsync",
                 "-az",
@@ -2038,7 +2060,7 @@ def run_alpha_benchmarks(
                 raise AlphaError(f"failed to rsync SeekDB binary from {seekdb_local} to {ssh_target}")
 
         # 3. Reconstruct .git/index in staging dir, activate the checkout, and execute the worker
-        env_stdin = "".join(
+        env_stdin = "" if engine_commit else "".join(
             f"export {k}={shlex.quote(os.environ[k])}\n"
             for k in sorted(
                 {key for name in selected_tokens for key in catalog[name].get("credentials", [])}
@@ -2067,11 +2089,12 @@ def run_alpha_benchmarks(
         else:
             run_res = cmd_runner(ssh_run_cmd)
         # 4. Pull results, macro, and verbs records back to local leaderboard/ even if a benchmark step failed
+        board.mkdir(parents=True, exist_ok=True)
         pull_cmd = [
             "rsync",
-            "-az",
+            *(["-rz", "--max-size=16m"] if engine_commit else ["-az"]),
             "--include=*/",
-            "--include=*/results/***",
+            f"--include=*/results/*/{machine_label}.json" if engine_commit else "--include=*/results/***",
             "--include=*/macro/***",
             "--include=*/verbs/***",
             "--exclude=*",
@@ -2088,7 +2111,8 @@ def run_alpha_benchmarks(
         collapse_armed = True
 
         # 5. Build local leaderboard/.site/alpha
-        site.assemble("alpha", board)
+        if not engine_commit:
+            site.assemble("alpha", board)
         if deploy_site_after and state.get("bucket"):
             deploy_alpha_site(
                 aws=aws,
@@ -2531,6 +2555,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--preset", choices=("mini", "full"), default="mini", help="Macrobench preset (default: mini for alpha testing)")
     run_p.add_argument("--lane", choices=("all", "micro", "macro"), default="all", help="Benchmark lanes to run (default: all)")
     run_p.add_argument("--systems", default="", help="Space- or comma-separated systems to benchmark")
+    run_p.add_argument("--engine-commit", default="", help="Run this engine Git SHA only on the worker; retain PR artifacts without publication")
     run_p.add_argument("--client-location", default="", help="Client location label when benchmarking hosted systems")
     run_p.add_argument("--batch-deadline-min", type=float, default=300.0, help="Batch wall-clock timeout in minutes")
     run_p.add_argument("--profile-mode", choices=("economic", "paper"), default="economic", help="Execution profile: 'economic' (default 1-VM sequential) or 'paper'")
@@ -2565,6 +2590,10 @@ def main(argv: list[str] | None = None) -> int:
             args.daplab_account_id,
         )
         if args.command == "run":
+            validate_engine_override(args.engine_commit, args.systems, args.client_location)
+            board = RUNS / "pr-results" / args.engine_commit if args.engine_commit else BOARD
+            if args.engine_commit and not args.dry_run and board.exists():
+                shutil.rmtree(board)
             up_alpha(
                 aws=aws,
                 identity=identity,
@@ -2587,14 +2616,16 @@ def main(argv: list[str] | None = None) -> int:
                 preset=args.preset,
                 lane=args.lane,
                 systems=args.systems,
+                engine_commit=args.engine_commit,
                 client_location=args.client_location,
                 machine=args.machine,
                 batch_deadline_min=args.batch_deadline_min,
                 profile_mode=args.profile_mode,
-                deploy_site_after=not args.no_deploy_site,
-                publish_frontend_after=True,
+                deploy_site_after=not args.no_deploy_site and not args.engine_commit,
+                publish_frontend_after=not args.engine_commit,
                 frontend_ssh_cidr=args.ssh_cidr,
                 collapse_after=True,
+                board=board,
             )
         if args.command == "deploy-site":
             deploy_alpha_site(
