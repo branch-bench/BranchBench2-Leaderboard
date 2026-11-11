@@ -87,6 +87,25 @@ class DeadlineExpired(BaseException):
     """Abort the run, bypassing handlers that turn operation failures into null cells."""
 
 
+def environment() -> dict:
+    """The concrete machine, with honest unknowns."""
+    cpu = None
+    try:
+        if sys.platform == "darwin":
+            cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                 timeout=5, check=True).stdout.strip() or None
+        elif Path("/proc/cpuinfo").is_file():
+            cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
+                        if line.startswith("model name")), None)
+    except (OSError, subprocess.SubprocessError):
+        cpu = None
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError):
+        memory = None
+    return {"cpu": cpu, "cpus": os.cpu_count(), "memory_bytes": memory if isinstance(memory, int) and memory > 0 else None}
+
+
 def engine_provenance() -> dict:
     """The installed engine: its distribution, version and the immutable Git commit it
     was built from. An editable or path install has no such commit, so its results
@@ -543,6 +562,7 @@ def run(system: str, machine: str, out: Path, max_batch: int | None, allow_dirty
         "dirty": dirty,
         "dataset_sha256": suite["dataset"]["sha256"],
         "python": platform.python_version(),
+        "environment": environment(),
         "lock_sha256": digests[str(ROOT / "uv.lock")],
         "engine": engine,
         "execution_profile": os.environ.get("DBFORK_EXECUTION_PROFILE") or "local_single_host",

@@ -145,6 +145,7 @@ class RunLifecycle(unittest.TestCase):
         result_path = self.bench()
         self.assertEqual(result_path.relative_to(self.board).parts[:2], ("dolt", "results"))
         payload = json.loads(result_path.read_text())
+        self.assertEqual(set(payload["environment"]), {"cpu", "cpus", "memory_bytes"})
         self.assertEqual(payload["commit"], before["commit"])
         self.assertEqual(payload["suite_sha256"], before["files"][str(self.suite)])
         self.assertEqual(payload["lock_sha256"], before["files"][str(self.root / "uv.lock")])
@@ -299,6 +300,8 @@ class RunLifecycle(unittest.TestCase):
         self.assertEqual(verbs.validate_verbs(written[0], self.board), [])
         entries, excluded = verbs.build_verbs(self.board)
         self.assertEqual((len(entries), len(excluded)), (1, 0))
+        self.assertEqual(entries[0]["environment"], record["environment"])
+        self.assertEqual(entries[0]["hosted"], "no")
         # Publication needs the engine revision and refuses to mix revisions, as the README says.
         from leaderboard import site
         board = self.board.resolve()
@@ -329,6 +332,9 @@ class RunLifecycle(unittest.TestCase):
         entries2, excluded2 = verbs.build_verbs(self.board)
         self.assertEqual((len(entries2), len(excluded2)), (1, 0))
         self.assertEqual(entries2[0]["run_id"], "bb_00000001")
+        second_file.write_text(json.dumps({**second_rec, "environment": {**second_rec["environment"], "cpu": "Different CPU"}}))
+        self.assertEqual(len(verbs.build_verbs(self.board)[0]), 2, "A machine label cannot discard a different CPU configuration")
+        second_file.write_text(json.dumps(second_rec))
 
         # Tampered unexpected point or bad quantile is rejected by validate_verbs
         bad_file = written[0].parent / "bb_00000002.json"

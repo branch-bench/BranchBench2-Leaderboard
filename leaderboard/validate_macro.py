@@ -45,9 +45,9 @@ def setup_outcome(stats: dict) -> str | None:
 MACRO_SCHEMA_VERSION = 3
 MACRO_SUITE = "macro-1"
 CONFIGS = Path(str(files("macrobench") / "configs"))  # the engine's frozen presets
-SCENARIOS = {"rl_env": "S1 RL environment", "context_mgmt": "S2 Context management",
-             "multi_agent": "S3 Multi-agent", "dev_agent": "S4 Dev agent",
-             "ops_agent": "S5 Ops agent", "data_agent": "S6 Data agent"}
+SCENARIOS = {"rl_env": "S1 Agentic RL environment", "context_mgmt": "S2 Agent context management",
+             "multi_agent": "S3 Multi-agent collaboration", "dev_agent": "S4 Agentic development",
+             "ops_agent": "S5 Operations agent", "data_agent": "S6 Data agent"}
 PRESETS = {"mini": "Smoke", "full": "Full"}
 OUTCOMES = ("verified", "incomplete", "failed", "timed_out", "unverified")
 CLEANUPS = ("verified", "failed", "unknown")

@@ -79,6 +79,16 @@ class ResultFiles(unittest.TestCase):
     def test_valid_file_passes(self) -> None:
         self.assertEqual(validate(self.write(self.payload()), self.board), [])
 
+    def test_recorded_host_environment_is_validated(self) -> None:
+        environment = {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30}
+        self.assertEqual(validate(self.write(self.payload(environment=environment)), self.board), [])
+        for field, value in (("cpu", ""), ("cpus", True), ("cpus", -1), ("memory_bytes", 0)):
+            with self.subTest(field=field, value=value):
+                problems = validate(self.write(self.payload(environment={**environment, field: value})), self.board)
+                self.assertTrue(any(f"environment.{field}" in problem for problem in problems))
+        problems = validate(self.write(self.payload(environment={"cpus": 8})), self.board)
+        self.assertIn("environment must hold cpu, cpus, and memory_bytes", problems)
+
     def test_bad_files_are_rejected(self) -> None:
         good = self.payload()["result"]
         cases = {  # label: file, date directory, the problem it must report

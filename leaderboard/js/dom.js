@@ -25,7 +25,7 @@ const uniq = values => [...new Set(values)].sort((a, b) => a.localeCompare(b, un
 const PROFILE_LABELS = {
     local_single_host: 'Local single-host',
     economic_single_vm: 'Economic single-VM',
-    paper_separated_vms: 'Paper separated VMs',
+    paper_separated_vms: 'Separate driver and server VMs',
 };
 
 // Colors are defined once, as tokens in styles.css. Code that paints pixels itself (the Canvas scenes) reads them from there.
@@ -183,7 +183,7 @@ function hostingBadge(e) {
 function specBadge(e) {
     const env = e && e.environment || {};
     const spec = e && e.hosted === 'yes' ? e.region || null
-        : [typeof env.cpus === 'number' ? `${env.cpus} CPUs` : null, gib(env.memory_bytes, 0)].filter(Boolean).join(' · ') || null;  // the machine is on the meta line already
+        : [typeof env.cpus === 'number' ? `${env.cpus} logical CPUs` : null, gib(env.memory_bytes, 0)].filter(Boolean).join(' · ') || null;  // the machine is on the meta line already
     return spec ? node('span', 'spec-badge', spec) : null;
 }
 // The row header of every board: rank, mark, name, hosting & hardware badges, and one line of context. A board that never ranks passes rank false.

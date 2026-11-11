@@ -47,7 +47,7 @@ from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 PHASES = ("prod", "alpha", "local")
 SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
-SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "matrix", "insights", "analysis", "app"))
+SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "hardware", "matrix", "insights", "analysis", "app"))
 FONTS = ("fonts/roboto-latin-variable.woff2", "fonts/Roboto-OFL.txt")
 PAGES = {
     "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),

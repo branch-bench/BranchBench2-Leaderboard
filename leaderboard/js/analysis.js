@@ -1,9 +1,9 @@
 /* One comparison group at a time. All values come from the campaigns used by the leaderboard. */
-const macroAnalysisView = {group: '', workflow: Object.keys(SCENARIOS)[0]};
+const macroAnalysisView = {workflow: Object.keys(SCENARIOS)[0]};
 const ANALYSIS_METRICS = [
-    {key: 'branch', title: 'Branch work', unit: 'Worker-seconds', note: 'Successful branch calls'},
-    {key: 'data', title: 'Data work', unit: 'Worker-seconds', note: 'Successful data steps (EXEC)'},
-    {key: 'elapsed', title: 'Elapsed time', unit: 'Wall-clock seconds', note: 'Completed workflow duration'},
+    {key: 'branch', title: 'Branch operation worker time', unit: 'Worker-seconds', note: 'Successful branch calls'},
+    {key: 'data', title: 'Data operation worker time', unit: 'Worker-seconds', note: 'Successful data operations (exec)'},
+    {key: 'elapsed', title: 'Wall-clock elapsed time', unit: 'Wall-clock seconds', note: 'Correct workflow duration'},
 ];
 // The local paper groups S2–S4 as branch-intensive and S1/S5/S6 as data-intensive.
 const ANALYSIS_WORKFLOWS = [
@@ -12,15 +12,10 @@ const ANALYSIS_WORKFLOWS = [
 ];
 
 function wireMacroAnalysis() {
-    for (const key of ['group', 'workflow']) el(`analysis-${key}`).addEventListener('change', event => {
-        macroAnalysisView[key] = event.target.value;
+    el('analysis-workflow').addEventListener('change', event => {
+        macroAnalysisView.workflow = event.target.value;
         renderMacroAnalysis(macroGroupsShown, true);
     });
-}
-
-function analysisHardware(campaign) {
-    const environment = campaign.environment || {};
-    return [environment.cpus ? `${fmt(environment.cpus)} CPUs` : null, gib(environment.memory_bytes, 0)].filter(Boolean).join(' / ') || 'Hardware not recorded';
 }
 
 function analysisWorkerTime(campaign, key) {
@@ -35,7 +30,7 @@ function analysisValues(campaign, key, workerBased) {
         branch: workerBased ? worker?.branch_sec ?? null : counts && Object.keys(counts).length ? VERBS.reduce((sum, verb) => sum + (counts[verb.toUpperCase()]?.ok_seconds ?? 0), 0) : null,
         data: workerBased ? worker?.data_sec ?? null : counts?.EXEC?.ok_seconds ?? null,
         elapsed: completion(campaign, key),
-        missing: completed ? 'Not recorded' : STATUS[statusOf(campaign, key)].label,
+        missing: completed ? 'Not recorded' : outcomeLabel(campaign.attempts[key]),
     };
 }
 
@@ -73,18 +68,8 @@ function analysisChart(metric, samples, key, maximum, previous, animate) {
 
 function renderMacroAnalysis(groups, transition = false) {
     const available = groups.map(group => ({...group, rows: group.rows.filter(matrixMatches)})).filter(group => group.rows.length);
-    const selected = available.find(group => group.group === macroAnalysisView.group) || available[0];
-    macroAnalysisView.group = selected?.group || '';
+    const selected = available[0];
     const key = macroAnalysisView.workflow, campaigns = selected ? [...selected.rows].sort((a, b) => a.system.localeCompare(b.system)) : [];
-    const select = el('analysis-group');
-    select.replaceChildren(...available.map((group, index) => {
-        const hardware = uniq(group.rows.map(analysisHardware)).join('; '), revision = uniq(group.rows.map(c => c.commit.slice(0, 7))).join(', ');
-        const option = node('option', '', `${hardware} · run ${index + 1} · ${revision}`);
-        option.value = group.group; option.selected = group.group === selected.group;
-        return option;
-    }));
-    if (!available.length) select.append(node('option', '', 'No matching runs'));
-    select.disabled = available.length < 2;
     el('analysis-workflow').replaceChildren(...ANALYSIS_WORKFLOWS.map(([label, keys]) => {
         const group = node('optgroup'); group.label = label;
         group.append(...keys.map(key => {
@@ -106,13 +91,14 @@ function renderMacroAnalysis(groups, transition = false) {
     // Never mix foreground worker time with all-call totals on the same chart.
     const workerBased = allCampaigns.some(campaign => statusOf(campaign, key) === 'verified' && analysisWorkerTime(campaign, key));
     const metrics = ANALYSIS_METRICS.map(metric => metric.key === 'elapsed' ? metric : {...metric,
+        title: workerBased ? metric.title : `${metric.key === 'branch' ? 'Branch' : 'Data'} operation call time`,
         unit: workerBased ? 'Worker-seconds' : 'Call-seconds',
         note: workerBased ? `Agent ${metric.key === 'branch' ? 'branch' : 'data'} operations` : metric.note,
     });
     el('analysis-timing-note').textContent = workerBased
-        ? 'Worker time sums branch and data operations across agent workers, excluding background spine work. It can exceed wall-clock elapsed time.'
+        ? 'Worker time sums branch and data operations across agent workers, excluding background spine work. It can exceed wall-clock elapsed time. Connection switches made inside data operations are counted as branch time.'
         : 'These records do not separate foreground worker time. Successful call totals include background work. Elapsed time is wall-clock duration. Nested SQL is not counted twice.';
-    // Keep each metric's scale fixed while switching groups. Worker time and wall-clock time have separate axes.
+    // Worker time and wall-clock time have separate axes.
     const values = allCampaigns.map(campaign => analysisValues(campaign, key, workerBased));
     const samples = campaigns.map(campaign => ({campaign, values: analysisValues(campaign, key, workerBased)}));
     charts.replaceChildren(...metrics.map(metric => analysisChart(metric, samples, key, Math.max(0, ...values.map(value => value[metric.key] ?? 0)), previous, animate)));

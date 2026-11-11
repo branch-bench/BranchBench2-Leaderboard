@@ -1,9 +1,10 @@
-/* The details dialog: one native modal dialog, centered, reused for every row's details. Opening it focuses the
-   scrollable body; closing returns focus to the control that opened it, found by id because the page may have rebuilt
+/* One result sidebar. Opening it focuses the close control. Closing restores the cell that opened it,
+   found by id because the page may have rebuilt
    that control while the dialog was open. */
 const detailsDialog = el('run-dialog');
 let detailsOpener = null;
 function openDetails(title, subtitle, source, opener) {
+    closeWorkflowPreview();
     const previous = el(detailsOpener);
     if (previous) previous.removeAttribute('aria-expanded');
     detailsOpener = opener.id;
@@ -17,7 +18,7 @@ function showDetails() {
     const body = el('run-body');
     if (!detailsDialog.open) detailsDialog.showModal();
     body.scrollTop = 0;  // the dialog is reused, so a previous visit's scroll offset must not hide the new details' start
-    body.focus({preventScroll: true});  // the long body is the scroll region; arrow and page keys work from here
+    el('close-run').focus({preventScroll: true});
     syncScrollHints();
 }
 function wireDetails() {
@@ -34,6 +35,13 @@ function detailsSection(body, title, note) {
     if (note) head.append(node('p', 'section-note', note));
     body.append(head);
     return head;
+}
+function resultHeading(body, title, note) {
+    const section = node('section', 'selected-result');
+    section.append(node('h3', '', title));
+    if (note) section.append(node('p', 'section-note', note));
+    body.append(section);
+    return section;
 }
 // Label and value pairs; an empty value is left out rather than shown as a blank.
 function metaGrid(items) {

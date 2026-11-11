@@ -256,8 +256,16 @@ function breakdown(title, ctx, named) {
 // A system's details: why it sits where it does, every try, the environment, then provenance behind a disclosure.
 function showRun(e, opener, ctx, selection = null) {
     const body = openDetails(e.system, `${HOSTING[e.hosted]} · ${e.machine} · ${e.date} · ${e.version ? `v${e.version}` : 'version not recorded'}`, e.source, opener);
-    if (selection) body.append(node('p', 'selection-context', `Inspecting ${selection.label} · ${selection.score ? 'Relative score. See the calculation below.' : selection.row ? selection.row.title : 'Recorded configuration. See the environment below.'}`));
-    whyMicro(body, e, ctx);
+    if (selection) {
+        const primary = resultHeading(body, selection.label, selection.row?.title);
+        if (selection.score) {
+            const hit = ctx.scores[selection.key].scored.find(s => s.e === e);
+            primary.append(metaGrid([['Relative score', hit ? `×${hit.score.toFixed(2)}` : 'Not scored'], ['Rank', ctx.ranks[selection.key].get(e) || 'Not ranked']]));
+        } else primary.append(metaGrid([[selection.timing ? 'Batch time' : selection.label, selection.timing ? seconds(selection.value(e)) : selection.value(e) ?? 'Not recorded']]));
+    }
+    const comparison = node('div');
+    whyMicro(comparison, e, ctx);
+    body.append(disclosure('Score calculation & comparison', comparison));
     detailsSection(body, 'Every try', `Batch totals in seconds. Best repeat is the faster of tries 2 and 3; both must succeed. The column marked used is the leaderboard's current selection.`);
     const selected = state.mode === 'first' ? 0 : suite.tries;
     const {table, body: rows} = dataTable('detail-table run-timings', `${e.system} timings for all attempts`,
@@ -269,7 +277,7 @@ function showRun(e, opener, ctx, selection = null) {
     });
     body.append(scrolling(table));
     detailsSection(body, 'Environment');
-    body.append(metaGrid([['Machine', e.machine], ['Database version', e.version], ['Suite', e.suite], ['Run ID', e.run_id], ['Configuration', e.tuned === 'yes' ? 'Tuned' : e.tuned === 'no' ? 'Default' : null],
+    body.append(metaGrid([['CPU', e.environment?.cpu || 'Not recorded'], ['Logical CPUs', e.environment?.cpus ?? 'Not recorded'], ['Memory', gib(e.environment?.memory_bytes, 1) || 'Not recorded'], ['Machine', e.machine], ['Database version', e.version], ['Suite', e.suite], ['Run ID', e.run_id], ['Configuration', e.tuned === 'yes' ? 'Tuned' : e.tuned === 'no' ? 'Default' : null],
         ['Load', seconds(e.load_time)], ['Provisioning', seconds(e.provision_time)], ['Region', e.region], ['Client location', e.client_location], ['Round-trip baseline', e.rtt_ms === undefined ? null : `${e.rtt_ms} ms`],
         ...(e.execution_profile ? [['Execution profile', e.execution_profile]] : [])]));
     if (e.tags.length) body.append(tagList(e.tags));
@@ -481,12 +489,12 @@ function renderDataset() {
 function renderMicro() {
     renderChips(); renderScoreInputs();
     choice(el('selectors-mode'), {first: 'First try', best: 'Best repeat'}, 'mode', () => writeHash(boardHash()));
-    const shown = data.filter(e => Object.values(FILTERS).every(f => f(e))), filtered = Object.keys(CHIPS).some(k => Object.values(state[k]).some(v => !v));
+    const shown = data.filter(matchesHost).filter(e => Object.values(FILTERS).every(f => f(e))), filtered = Object.keys(CHIPS).some(k => Object.values(state[k]).some(v => !v));
     el('reset-filters').hidden = !filtered;
     el('shown').textContent = `${plural(shown.length, 'system')}${filtered ? ' · filtered' : ''}`;
     el('empty-state').hidden = shown.length > 0;
     el('empty-title').textContent = data.length ? 'No matches' : 'No published results yet';
-    el('empty-description').textContent = data.length ? 'Adjust or reset the filters.' : `Microbenchmark results appear here once they are published.${excluded.length ? ` See Methodology for ${plural(excluded.length, 'run')} without a result.` : ''}`;
+    el('empty-description').textContent = data.length ? 'No Microbench results match this host configuration and filters. Select another host configuration or reset the filters.' : `Microbench results appear here once they are published.${excluded.length ? ` See Methodology for ${plural(excluded.length, 'run')} without a result.` : ''}`;
     el('clear-empty-filters').hidden = !filtered;
     const profiles = uniq(shown.map(e => e.execution_profile || 'local_single_host'));
     const groups = profiles.map(prof => ({

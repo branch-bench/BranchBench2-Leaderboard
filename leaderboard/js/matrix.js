@@ -6,7 +6,7 @@ const matrixMeta = () => [
     {id: 'hosting', label: 'Hosting', value: e => HOSTING[e.hosted || 'no'], default: true},
     {id: 'version', label: 'Version', value: e => e.version, default: true},
     {id: 'machine', label: 'Machine', value: e => e.machine},
-    {id: 'cpus', label: 'CPUs', value: e => metricNumber(e.environment?.cpus), numeric: true},
+    {id: 'cpus', label: 'Logical CPUs', value: e => metricNumber(e.environment?.cpus), numeric: true},
     {id: 'memory', label: 'Memory', value: e => gib(e.environment?.memory_bytes, 1)},
     {id: 'capabilities', label: 'Capabilities', value: e => (e.tags || []).join(', ')},
     {id: 'region', label: 'Region', value: e => e.region},
@@ -90,6 +90,7 @@ function matrixColumnHead(c, suffix, choose) {
     if (c.startsGroup) th.classList.add('metric-group-start');
     if (view.pin === c.id) th.classList.add('pinned-col');
     th.title = c.row?.title || (c.score ? 'Relative score. Hiding a column does not change this score.' : c.group);
+    if (c.workflow && SCENES[c.key]) wireWorkflowPreview(th, c.key);
     return th;
 }
 function matrixHeaders(table, head, columns) {

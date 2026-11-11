@@ -33,7 +33,7 @@ FIELDS = {
 ENGINE_KEYS = ("name", "version", "url", "commit")
 # Hosted results add these. service holds only requested, non-secret settings.
 HOSTED_FIELDS = {"region": str, "rtt_ms": float, "client_location": str, "service": dict}
-OPTIONAL_FIELDS = {"execution_profile": str}
+OPTIONAL_FIELDS = {"execution_profile": str, "environment": dict}
 EXECUTION_PROFILES = ("local_single_host", "economic_single_vm", "paper_separated_vms")
 SERVICE_KEYS = {"region", "pg_version", "endpoint_type", "cpu_millis", "memory_gbs", "instance_type", "image",
                 "replicas", "scale_to_zero_minutes"}
@@ -121,6 +121,16 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
         problems.append(f"execution_profile must be one of {EXECUTION_PROFILES}")
     if problems:
         return problems  # the checks below rely on every key being present and typed
+
+    if "environment" in data:
+        env = data["environment"]
+        if set(env) != {"cpu", "cpus", "memory_bytes"}:
+            problems.append("environment must hold cpu, cpus, and memory_bytes")
+        if env.get("cpu") is not None and (not isinstance(env["cpu"], str) or not env["cpu"].strip()):
+            problems.append("environment.cpu must be a non-empty string or null")
+        for key in ("cpus", "memory_bytes"):
+            if env.get(key) is not None and (type(env[key]) is not int or env[key] <= 0):
+                problems.append(f"environment.{key} must be a positive integer or null")
 
     suite = json.loads((board / "suite.json").read_text())
     current = {"schema_version": SCHEMA_VERSION, "suite": suite["suite"], "seed": suite["seed"],

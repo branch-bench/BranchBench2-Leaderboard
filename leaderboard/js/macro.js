@@ -9,27 +9,28 @@ const MACRO = {
     verbsExcluded: typeof verbsExcluded === 'undefined' ? [] : verbsExcluded,
     built: typeof macroSuite !== 'undefined',
 };
-const SCENARIOS = MACRO.built && macroSuite.scenarios ? macroSuite.scenarios : {rl_env: 'S1 RL environment', context_mgmt: 'S2 Context management', multi_agent: 'S3 Multi-agent', dev_agent: 'S4 Dev agent', ops_agent: 'S5 Ops agent', data_agent: 'S6 Data agent'};
+const SCENARIO_NAMES = {rl_env: 'S1 Agentic RL environment', context_mgmt: 'S2 Agent context management', multi_agent: 'S3 Multi-agent collaboration', dev_agent: 'S4 Agentic development', ops_agent: 'S5 Operations agent', data_agent: 'S6 Data agent'};
+const SCENARIOS = MACRO.built && macroSuite.scenarios ? Object.fromEntries(Object.keys(macroSuite.scenarios).map(key => [key, SCENARIO_NAMES[key] || macroSuite.scenarios[key]])) : SCENARIO_NAMES;
 // `alt` is the full text of each branch history. It is written from the scenario's source, not
 // from any attempt, so it never carries timings, hashes or measured counts. The same text names
 // the Canvas scene and the PNG that stands in for it without Canvas.
 const WORKFLOWS = {
-    rl_env: {name: 'Evaluate agent rollouts', caption: 'Try several repair paths from a faulty task state, compare their results, then discard the branches.',
-        ops: ['branch from a recorded commit', 'commit checkpoints', 'read across branches', 'diff', 'delete'],
+    rl_env: {name: 'Agentic RL environment', caption: 'Try several repair paths from a faulty task state, compare their results, then discard the branches.',
+        ops: ['branch from a recorded commit', 'commit checkpoints', 'cross-branch read (data operation)', 'diff', 'delete'],
         alt: 'main keeps only its seeded commits; a task branch leaves the current main commit and commits the injected fault; repair paths A and B each branch from that same task commit in turn, a representative example since later rollouts may fork recorded history of earlier rollouts, and commit checkpoints as configured; every repair tip is checked across branches and diffed against the task commit; the task and repair branches are deleted without merging.'},
-    context_mgmt: {name: 'Manage context history', caption: 'Compare context-compaction strategies, adopt one, and later replace a rejected choice with a retained alternative.',
+    context_mgmt: {name: 'Agent context management', caption: 'Compare context-compaction strategies, adopt one, and later replace a rejected choice with a retained alternative.',
         ops: ['branch', 'commit', 'fast-forward merge', 'revert', 'rebase', 'delete'],
         alt: 'main commits the interactions and a checkpoint; a selected candidate and a retained alternative each branch from that checkpoint in turn and commit one compaction; main fast-forwards to the selected candidate, so its ref moves without a merge commit, and later work commits follow; that compaction is later reverted on main by a new commit; main is then rebased onto the retained alternative, drawn as its later work replayed after the retained compaction although a backend may keep, replay or drop the reverted pair differently, and the adopt call that follows adds no merge commit in the Git-style path drawn here, although another backend may integrate it differently; the candidate branches are deleted after their retention window.'},
-    multi_agent: {name: 'Coordinate multiple agents', caption: 'Agents revise the same plan independently and integrate their changes one at a time under a fixed conflict policy.',
-        ops: ['branch', 'commit', 'log', 'merge under a fixed conflict policy', 'delete'],
-        alt: 'agents A and B branch from the same shared checkpoint on main and commit their revisions independently while main keeps receiving updates that are not committed one by one; each agent branch history and main are read; the agent branches merge into main one at a time under the fixed conflict policy, A then B being a representative order for a configurable number of agents, and how many merge commits that leaves depends on the backend; the agent branches are deleted after integration.'},
-    dev_agent: {name: 'Develop against live data', caption: 'Build and backfill a feature while production changes, refresh the branch by rebasing, then review and discard it.',
+    multi_agent: {name: 'Multi-agent collaboration', caption: 'Agents revise the same plan independently and integrate their changes one at a time under a fixed conflict policy.',
+        ops: ['branch', 'commit', 'merge under a fixed conflict policy', 'delete'],
+        alt: 'agents A and B branch from the same shared checkpoint on main and commit their revisions independently while main keeps receiving updates that are not committed one by one; the agent branches merge into main one at a time under the fixed conflict policy, A then B being a representative order for a configurable number of agents, and how many merge commits that leaves depends on the backend; the agent branches are deleted after integration.'},
+    dev_agent: {name: 'Agentic development', caption: 'Build and backfill a feature while production changes, refresh the branch by rebasing, then review and discard it.',
         ops: ['branch', 'commit', 'rebase with conflicts', 'delete without merging'],
         alt: 'production keeps committing writes and scheduled schema migrations; a feature branch leaves a production commit and commits its schema and backfill; at the end of development, and optionally midway, it is rebased onto the moving production branch, so its commits are replayed after the newest production commit and the branch no longer points at the earlier ones; a quiet review follows, with optional edits committed; the feature branch is deleted without merging.'},
-    ops_agent: {name: 'Recover from a bad deployment', caption: 'Investigate earlier production checkpoints and attempt recovery by resetting to a selected checkpoint.',
+    ops_agent: {name: 'Operations agent', caption: 'Investigate earlier production checkpoints and attempt recovery by resetting to a selected checkpoint.',
         ops: ['commit', 'branch at a historical commit', 'diff', 'reset', 'delete'],
-        alt: 'production commits checkpoints under load until a bad deployment corrupts the head; investigation branches open at earlier checkpoints, each runs the consistency checks, diffs against the corrupted head and commits its findings; production is reset to the selected investigated checkpoint, so its ref moves back along its own history to that original checkpoint, not to a findings commit, without a new commit; the investigation branches are deleted.'},
-    data_agent: {name: 'Ingest and merge data', caption: 'Validate an ingestion batch in isolation, retry from a checkpoint when needed, then rebase and merge it into the warehouse.',
+        alt: 'production commits checkpoints under load. A bad deployment lands some commits before the head and leaves the head corrupted. Investigation branches open at earlier checkpoints, each runs the consistency checks, diffs against the corrupted head and commits its findings; production is reset to the selected investigated checkpoint, so its ref moves back along its own history to that original checkpoint, not to a findings commit, without a new commit; the investigation branches are deleted.'},
+    data_agent: {name: 'Data agent', caption: 'Validate an ingestion batch in isolation, retry from a checkpoint when needed, then rebase and merge it into the warehouse.',
         ops: ['branch', 'commit', 'reset, or branch from the checkpoint', 'rebase', 'merge', 'delete'],
         alt: 'a batch branch leaves the warehouse branch and ingests, validates and commits step by step while the warehouse keeps taking analytical load; a step may optionally be retried by reset to an earlier commit, or by a new branch from that historical commit where reset is unsupported, and the batch is redone from there; with the analytical load paused, the batch is rebased onto the warehouse, so its commits are replayed after the newest warehouse commit, and merged into it, which moves the warehouse ref to the batch tip by fast-forward unless the backend needs a three-way merge; batches integrate one at a time and the batch branch is deleted.'},
 };
@@ -37,12 +38,12 @@ const workflow = key => WORKFLOWS[key] || {name: SCENARIOS[key]};
 // Status icons are drawn: a filled disc and one stroke glyph, so the label never rests on color alone. The first four
 // are a workflow's outcomes; not_applicable marks a correctness check that did not apply.
 const STATUS = {
-    verified: {label: 'Completed', glyph: ['M4.7 8.3l2.2 2.2 4.4-4.6']}, incomplete: {label: 'Incomplete', glyph: [], half: true}, failed: {label: 'Failed', glyph: ['M5.6 5.6l4.8 4.8m0-4.8l-4.8 4.8']},
+    verified: {label: 'Correct', glyph: ['M4.7 8.3l2.2 2.2 4.4-4.6']}, incomplete: {label: 'Incomplete', glyph: [], half: true}, failed: {label: 'Failed', glyph: ['M5.6 5.6l4.8 4.8m0-4.8l-4.8 4.8']},
     timed_out: {label: 'Timed out', glyph: ['M8 5.2V8l1.9 1.3'], ring: true}, not_applicable: {label: 'Not applicable', glyph: ['M5.2 8h5.6']},
 };
 const STATUS_RULES = {
     verified: 'Every planned work unit succeeded, every applicable check passed, nothing was skipped or unsupported. Only this state has a time.',
-    incomplete: 'Work was skipped or degraded.', failed: 'Setup, a worker, an operation or a correctness check failed.',
+    incomplete: 'Work was skipped or degraded. A workflow that reports an unsupported operation is labeled Unsupported, as in the paper.', failed: 'Setup, a worker, an operation or a correctness check failed.',
     timed_out: 'The deadline ended the attempt; its partial time is in the details only.',
 };
 function statusIcon(status) {
@@ -59,7 +60,7 @@ function chip(status, word = STATUS[status].label) {
     return span;
 }
 const ENDINGS = {exited: '', killed: 'child killed by the parent at the deadline', interrupted: 'parent interrupted', launch_failed: 'child could not be started'};
-const VERBS = ['branch', 'commit', 'diff', 'log', 'merge', 'rebase', 'revert', 'reset', 'delete'];
+const VERBS = ['branch', 'commit', 'diff', 'merge', 'rebase', 'revert', 'reset', 'delete'];
 const STATEMENT_ROWS = {CONNECT: 'Connect', READ: 'Read', INSERT: 'Insert', UPDATE: 'Update', DELETE_ROWS: 'Delete rows', DDL: 'DDL', API_RETRY_WAIT: 'Retry wait'};
 const statusOf = (c, key) => c.attempts[key].outcome.status;
 const completion = (c, key) => statusOf(c, key) === 'verified' && typeof c.attempts[key].outcome.completion_sec === 'number' ? c.attempts[key].outcome.completion_sec : null;
@@ -67,13 +68,13 @@ const completion = (c, key) => statusOf(c, key) === 'verified' && typeof c.attem
 function campaignSlots() {
     const slots = new Map();
     for (const c of MACRO.campaigns) {
-        const key = `${c.folder}/${c.machine}/${c.execution_profile || 'local_single_host'}${c.native_only ? '/native-only' : ''}`;
+        const key = `${c.folder}/${c.machine}/${hostKey(c)}/${macroComparisonKey(c)}`;
         if (!slots.has(key)) slots.set(key, []);
         slots.get(key).push(c);
     }
     return slots;
 }
-const coverageText = c => `${Object.keys(SCENARIOS).filter(k => statusOf(c, k) === 'verified').length} of ${Object.keys(SCENARIOS).length} workflows completed`;
+const coverageText = c => `${Object.keys(SCENARIOS).filter(k => statusOf(c, k) === 'verified').length} of ${Object.keys(SCENARIOS).length} workflows correct`;
 // Raw evidence of a failed attempt may be malformed, so every counter the page shows is checked here; anything else
 // reads as not recorded.
 const counter = v => Number.isSafeInteger(v) && v >= 0;
@@ -89,6 +90,7 @@ function checkCounts(e) {
     return results.length === Math.min(total, SAMPLE) && Object.entries(tally).every(([k, n]) => complete ? n === i[k] : n <= i[k]) ? i : null;
 }
 const unsupportedOps = e => Array.isArray(e && e.unsupported_ops) ? uniq(e.unsupported_ops.filter(s => typeof s === 'string').map(s => s.split(':')[0]).filter(Boolean)) : [];
+const outcomeLabel = a => a.outcome.status === 'incomplete' && unsupportedOps(a.evidence).length ? 'Unsupported' : STATUS[a.outcome.status].label;
 const timeOf = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? seconds(v) : 'Not recorded';
 function workSummary(a) {
     const e = a.evidence, w = workCounts(e);
@@ -138,24 +140,24 @@ function macroCell(tr, c, key, stats) {
         if (comparison && t === stats.fastest) value.append(bestMark('Fastest in this workflow'));
         value.append(node('span', 'metric-value', seconds(t)));
         if (comparison) shade(td, stats.fastest, t);
-    } else value.append(statusIcon(status), node('span', 'wf-status', STATUS[status].label));
+    } else value.append(statusIcon(status), node('span', 'wf-status', outcomeLabel(c.attempts[key])));
     td.append(value);
 }
 // The workflow board, a data table: a row per campaign, a column per workflow, sorted by one workflow's completion time from
-// its header, and a last column with how many workflows completed beside the row's Details button.
+// its header, and a last column with how many workflows are correct beside the row's Details button.
 function macroTable(g, keys, empty = null) {
     const stats = Object.fromEntries(keys.map(k => [k, groupStats(g, k)])), sortable = g.rows.length > 0;
     const columns = matrixColumns(), values = matrixStats(columns, g.rows);
     const {table, head, body} = dataTable('board workflow-table', `Agent workflows: completion time per system and workflow${sortable ? `, ranked by ${workflow(state.rank).name}` : ''}`, [colHead('System', 'system-col')]);
     for (const column of columns) head.append(matrixColumnHead(column, g.group, (key, descending) => { state.rank = key; state.rankDesc = descending; }));
-    head.append(colHead('Completed', 'done-col'));  // with the row's Details, the table's action column
+    head.append(colHead('Correct', 'done-col'));  // with the row's Details, the table's action column
     matrixHeaders(table, head, columns);
     const ranked = stats[state.rank] || groupStats(g, state.rank);
     const order = matrixOrder(sortedRows(ranked.timed.map(x => x.c), g.rows.filter(c => !ranked.rank.has(c)).sort((a, b) => a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine)), state.rankDesc), columns);
     for (const c of matrixRows(table, order, g.group)) {
         const tr = body.insertRow();
         const th = systemHeader(ranked.rank.get(c), c, c.system, [`v${c.version}`, c.started.slice(0, 10), c.native_only ? 'Native-only' : null]); tr.append(th);
-        if (!ranked.rank.has(c)) th.title = `Not ranked by ${workflow(state.rank).name}: ${STATUS[statusOf(c, state.rank)].label}`;
+        if (!ranked.rank.has(c)) th.title = `Not ranked by ${workflow(state.rank).name}: ${outcomeLabel(c.attempts[state.rank])}`;
         for (const column of columns) {
             let td;
             if (column.workflow) { macroCell(tr, c, column.key, stats[column.key]); td = tr.children[tr.children.length - 1]; }
@@ -164,8 +166,8 @@ function macroTable(g, keys, empty = null) {
         }
         const cell = tr.insertCell(); cell.className = 'done-cell';
         const verified = keys.filter(k => statusOf(c, k) === 'verified').length, strip = node('span', 'status-strip');
-        strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `${verified} of ${keys.length} workflows completed`);
-        for (const k of keys) { const seg = node('span', `strip-seg status-${statusOf(c, k)}`); seg.title = `${workflow(k).name}: ${STATUS[statusOf(c, k)].label}`; strip.append(seg); }
+        strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `${verified} of ${keys.length} workflows correct`);
+        for (const k of keys) { const seg = node('span', `strip-seg status-${statusOf(c, k)}`); seg.title = `${workflow(k).name}: ${outcomeLabel(c.attempts[k])}`; strip.append(seg); }
         const summary = node('span', 'done-summary'), line = node('span', 'done-line'); summary.append(node('span', 'done-count', `${verified} / ${keys.length}`), strip);
         const detailId = slug('details', c.folder, c.machine,
             ...(c.execution_profile && c.execution_profile !== 'local_single_host' ? [c.execution_profile] : []),
@@ -209,11 +211,11 @@ function wireMacro() {
 }
 function machineParts(c) {
     const env = c.environment || {};
-    return [typeof env.cpus === 'number' ? plural(env.cpus, 'CPU') : null, gib(env.memory_bytes, 0), c.platform, c.machine];
+    return [typeof env.cpus === 'number' ? plural(env.cpus, 'logical CPU') : null, gib(env.memory_bytes, 0), c.platform, c.machine];
 }
 function macroGroup(g, keys) {
     const box = node('section', 'board-group'), heading = node('div', 'group-heading');
-    const title = g.nativeOnly ? 'Agent workflows (Native-only)' : g.profileLabel ? `Agent workflows (${g.profileLabel})` : 'Agent workflows';
+    const title = 'Agent workflows';
     heading.append(node('h2', '', title),
         node('span', 'group-count', `${matrixCount(g.rows)} · ${matrixSortNote(workflow(state.rank).name)}`));
     if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Deeper shading is closer to the fastest completion time in each column', 'column'));
@@ -225,13 +227,13 @@ function provenance(c) {
     const env = c.environment || {};
     return [['Run ID', c.campaign_id], ['Comparison group', c.group], ['Git commit', c.commit], ['Source SHA-256', c.source_sha256],
         ['Dependency lock SHA-256', c.lock_sha256], ['Python', c.python], ['Platform', c.platform], ['CPU', env.cpu || 'unknown'],
-        ['CPU count', env.cpus ?? 'unknown'], ['Memory', gib(env.memory_bytes, 1) || 'unknown'], ['Started', c.started], ['Finished', c.finished],
+        ['Logical CPUs', env.cpus ?? 'unknown'], ['Memory', gib(env.memory_bytes, 1) || 'unknown'], ['Started', c.started], ['Finished', c.finished],
         ...(c.native_only ? [['Mode', 'Native-only']] : []), ...(c.execution_profile ? [['Execution profile', c.execution_profile]] : [])];
 }
 function verbsScalingSection(records) {
     const ordered = [...records].sort((a, b) => a.system.localeCompare(b.system) || (a.scale - b.scale));
     const pointIds = uniq(ordered.flatMap(r => (r.points || []).map(p => p.id).filter(id => id && id !== 'control')));
-    const {table, body} = dataTable('heatmap', 'Verb scaling: median p50 latency per grid point', ['Grid point', ...ordered.map(r => {
+    const {table, body} = dataTable('heatmap', 'Branch-operation microbenchmark: median (p50) latency per grid point', ['Grid point', ...ordered.map(r => {
         const label = `${r.system}${r.native_only ? ' (Native-only)' : ''} · W=${r.scale}`;
         const th = colHead(label); th.title = `${r.machine} · ${r.date}`;
         return th;
@@ -243,7 +245,7 @@ function verbsScalingSection(records) {
             td.textContent = pt?.status === 'ok' && typeof p50 === 'number' ? `${(p50 * 1000).toFixed(1)} ms` : pt?.status === 'unsupported' ? 'Unsupported' : '—';
         }
     }
-    return breakdownSection(null, 'Verb scaling', 'Median p50 latency across scaling axes per system and scale.', table, []);
+    return breakdownSection(null, 'Branch-operation microbenchmark (verb scaling)', 'Median (p50) latency of each branch operation as one condition varies, per system and scale factor W. It follows the paper’s microbenchmark design (§4.2, §5.3).', table, []);
 }
 let macroGroupsShown = [];
 function renderMacro() {
@@ -253,31 +255,29 @@ function renderMacro() {
     const slots = campaignSlots(), campaigns = [...slots.values()].flat();
     state.campaign = new Set([...state.campaign].filter(id => campaigns.some(c => c.campaign_id === id)));  // an id from another build never lingers in the URL
     const chosen = [...slots.values()].map(list => list.find(c => state.campaign.has(c.campaign_id)) || list[0]);
-    const shown = chosen.filter(c => Object.values(MACRO_FILTERS).every(f => f(c)));
+    const onHost = chosen.filter(matchesHost), comparisons = groupsOf(onHost.map(c => ({...c, group: macroComparisonKey(c)})));
+    if (!comparisons.some(g => g.group === state.comparison)) state.comparison = comparisons[0]?.group || '';
+    defaultComparison = comparisons[0]?.group || '';
+    comparisonOptions(el('macro-comparison'), comparisons.map(g => {
+        const c = g.rows[0];
+        return [g.group, `${c.preset === 'mini' ? 'Smoke' : 'Full'} · ${c.native_only ? 'Native-only' : 'Simulation enabled'} · ${c.started.slice(0, 10)} · ${c.group.split(':')[0]}`];
+    }), state.comparison);
+    const chosenComparison = onHost.filter(c => macroComparisonKey(c) === state.comparison);
+    const shown = chosenComparison.filter(c => Object.values(MACRO_FILTERS).every(f => f(c)));
     const filtered = Object.keys(MACRO_CHIPS).some(k => Object.values(state[k]).some(v => !v));
     el('macro-reset-filters').hidden = !filtered;
     el('macro-shown').textContent = `${plural(shown.length, 'system')}${filtered ? ' · filtered' : ''}`;
-    const latest = chosen.map(c => c.started.slice(0, 10)).sort().at(-1);
-    el('macro-updated').textContent = latest ? `Last run ${latest}` : 'No published runs yet';
-    const hasExplicitProfile = shown.some(c => Boolean(c.execution_profile));
-    const cohortOf = c => `${c.native_only ? '1:native' : '0:std'}:${c.execution_profile || 'local_single_host'}:${hasExplicitProfile ? c.group : ''}`;
-    const cohorts = uniq(shown.map(cohortOf));
-    const stdCohorts = cohorts.filter(k => k.startsWith('0:std:'));
-    macroGroupsShown = cohorts.map(ck => {
-        const rows = shown.filter(c => cohortOf(c) === ck), first = rows[0];
-        const prof = first.execution_profile || 'local_single_host';
-        return {
-            group: `${first.group}${first.native_only ? '-native-only' : ''}${prof !== 'local_single_host' ? `-${prof}` : ''}`,
-            rows,
-            nativeOnly: Boolean(first.native_only),
-            profileLabel: !first.native_only && stdCohorts.length > 1 ? PROFILE_LABELS[prof] : '',
-        };
-    });
-    // Without any campaign the table shell stays, with one honest row: no fabricated result.
-    el('macro-groups').replaceChildren(...macroGroupsShown.length ? macroGroupsShown.map(g => macroGroup(g, keys))
-        : [macroTable({group: '', rows: []}, keys, node('span', 'empty-cell', chosen.length ? 'No matches. Adjust or reset the filters.' : 'No published results yet. Results appear here once a validated run is published.'))]);
+    const latest = chosenComparison.map(c => c.started.slice(0, 10)).sort().at(-1);
+    el('macro-updated').textContent = latest ? `Last run ${latest}` : 'No runs for this host configuration';
+    const group = {group: chosenComparison[0]?.group || '', rows: shown, nativeOnly: Boolean(chosenComparison[0]?.native_only)};
+    macroGroupsShown = shown.length ? [group] : [];
+    const empty = node('span', 'empty-cell', onHost.length ? 'No matches. Adjust or reset the filters.' : 'No Macrobench results for this host configuration. Select another host configuration.');
+    const board = macroGroup(group, keys);
+    if (!shown.length) board.replaceChildren(node('h2', 'group-heading', 'Agent workflows'), macroTable(group, keys, empty));
+    el('macro-groups').replaceChildren(board);
     renderMacroAnalysis(macroGroupsShown);
-    el('macro-verb-scaling').replaceChildren(...(MACRO.verbs.length ? [verbsScalingSection(MACRO.verbs)] : []));
+    const hostVerbs = MACRO.verbs.filter(matchesHost).filter(r => !chosenComparison.length || Boolean(r.native_only) === group.nativeOnly);
+    el('macro-verb-scaling').replaceChildren(...(hostVerbs.length ? [verbsScalingSection(hostVerbs)] : []));
     renderInsights(macroGroupsShown);
     const allExcluded = [...MACRO.excluded.map(x => ({label: `${x.system} / ${x.source.split('/').at(-1)}`, href: PHASE === 'prod' ? null : x.source, reason: x.reason})),
         ...MACRO.verbsExcluded.map(x => ({label: `verbs / ${x.source}`, href: PHASE === 'prod' ? null : x.source, reason: x.reason}))];
@@ -288,22 +288,20 @@ function renderMacro() {
 // its own disclosure, the other runs of this system on this machine, then provenance.
 function showCampaign(c, opener, selected = null) {
     const g = macroGroupsShown.find(x => x.rows.includes(c)) || {group: c.group, rows: [c]};
-    const keys = Object.keys(SCENARIOS), rankStats = groupStats(g, state.rank);
+    const keys = Object.keys(SCENARIOS), key = selected?.key || state.rank, rankStats = groupStats(g, key);
     const body = openDetails(c.system, `v${c.version} · ${c.machine} · ${c.started.slice(0, 10)}`, c.source, opener);
-    if (selected) body.append(node('p', 'selection-context', `Inspecting ${selected.label} · ${selected.key ? 'The selected workflow is expanded below.' : 'Recorded configuration. See the run provenance below.'}`));
-    if (selected && !selected.key) body.append(metaGrid([[selected.label, selected.value(c) ?? 'Not recorded']]));
-    const r = rankStats.rank.get(c), t = completion(c, state.rank), reason = c.attempts[state.rank].outcome.reasons[0], alone = rankStats.timed.length === 1;
-    body.append(node('p', r ? 'verdict' : 'verdict verdict-unranked', r ? `${ordinal(r)} of ${rankStats.timed.length} by ${workflow(state.rank).name}: ${seconds(t)}${alone ? ', the only completed time in this comparison' : t === rankStats.fastest ? ', the fastest' : rankStats.fastest > 0 ? `, ×${(t / rankStats.fastest).toFixed(2)} the fastest` : ''}.`
-        : `Not ranked by ${workflow(state.rank).name}: ${STATUS[statusOf(c, state.rank)].label}${reason ? `, ${reason}` : ''}.`));
-    detailsSection(body, 'Workflows', `${coverageText(c)}. Completion times are compared separately within each workflow. Open a workflow for its recorded evidence.`);
-    const list = node('div', 'why-list');
-    let selectedEvidence = null;
-    for (const key of keys) {
-        const item = workflowDetails(c, key, groupStats(g, key));
-        if (selected?.key === key) { item.open = true; selectedEvidence = item; }
-        list.append(item);
+    if (selected && !selected.key) {
+        const configuration = resultHeading(body, selected.label);
+        configuration.append(metaGrid([[selected.label, selected.value(c) ?? 'Not recorded']]));
     }
-    body.append(list);
+    const primary = resultHeading(body, SCENARIOS[key], workflow(key).caption);
+    const r = rankStats.rank.get(c), t = completion(c, key), reason = c.attempts[key].outcome.reasons[0], alone = rankStats.timed.length === 1;
+    primary.append(node('p', r ? 'verdict' : 'verdict verdict-unranked', r ? `${ordinal(r)} of ${rankStats.timed.length} by ${workflow(key).name}: ${seconds(t)}${alone ? ', the only completed time in this comparison' : t === rankStats.fastest ? ', the fastest' : rankStats.fastest > 0 ? `, ×${(t / rankStats.fastest).toFixed(2)} the fastest` : ''}.`
+        : `Not ranked by ${workflow(key).name}: ${outcomeLabel(c.attempts[key])}${reason ? `, ${reason}` : ''}.`));
+    primary.append(attemptBody(c.attempts[key]));
+    const list = node('div', 'why-list');
+    for (const other of keys.filter(k => k !== key)) list.append(workflowDetails(c, other, groupStats(g, other)));
+    body.append(disclosure(`Other workflows (${keys.length - 1})`, list));
     const others = [...campaignSlots().values()].find(slot => slot.includes(c)) || [];
     if (others.length > 1) {
         detailsSection(body, 'Other runs on this machine', 'Choose which run the leaderboard shows for this system.');
@@ -320,21 +318,20 @@ function showCampaign(c, opener, selected = null) {
         }
         body.append(choices);
     }
-    body.append(disclosure('Provenance', metaGrid(provenance(c))));
+    body.append(disclosure('Host configuration & provenance', metaGrid(provenance(c))));
     if (c.tags && c.tags.length) body.append(tagList(c.tags));
     showDetails();
-    if (selectedEvidence) selectedEvidence.scrollIntoView({block: 'nearest'});
 }
 // One workflow in the details: its time and rank against the fastest, or its status and first reason; open for the evidence.
 function workflowDetails(c, key, stats) {
     const status = statusOf(c, key), time = completion(c, key);
     const item = node('details', 'why-item'), summary = node('summary', 'why-row');
-    const name = node('span', 'why-name'); name.append(node('strong', '', workflow(key).name), node('span', 'row-meta', SCENARIOS[key]));
+    const name = node('span', 'why-name'); name.append(node('strong', '', workflow(key).name), node('span', 'row-meta', SCENARIOS[key].split(' ')[0]));
     const value = node('span', 'why-value');
     if (time !== null) {
         const comparison = stats.timed.length >= 2;
         value.append(node('span', 'metric-value', seconds(time)), node('span', 'row-meta', comparison ? `${ordinal(stats.rank.get(c))} of ${stats.timed.length}` : 'the only completed time'));
-    } else value.append(chip(status), node('span', 'row-meta', c.attempts[key].outcome.reasons[0] || ''));
+    } else value.append(chip(status, outcomeLabel(c.attempts[key])), node('span', 'row-meta', c.attempts[key].outcome.reasons[0] || ''));
     summary.append(name, value, icon(ICON.chevron, 'icon why-chevron'));
     item.append(summary, attemptBody(c.attempts[key]));
     return item;
@@ -344,8 +341,8 @@ function workflowDetails(c, key, stats) {
 function attemptBody(a) {
     const e = a.evidence || {}, child = a.child || {}, box = node('div', 'why-body'), outcome = node('dl', 'outcome');
     const fact = (term, value, note) => { const pair = node('div'), dd = node('dd'); dd.append(typeof value === 'string' ? node('span', 'outcome-value', value) : value, node('span', 'row-meta', note)); pair.append(node('dt', '', term), dd); outcome.append(pair); };
-    fact('Status', chip(a.outcome.status), a.outcome.status === 'verified' ? 'All required work verified' : '');  // a failure's first reason already heads this workflow's row
-    fact('Completion time', a.outcome.status === 'verified' ? timeOf(a.outcome.completion_sec) : '—', a.outcome.status === 'verified' ? 'Workflow running time including the stop of background traffic; schema and seed setup and database cleanup excluded' : typeof a.outcome.elapsed_sec !== 'number' ? 'No elapsed time recorded' : `Partial elapsed ${seconds(a.outcome.elapsed_sec)}, not a completion time`);
+    fact('Status', chip(a.outcome.status, outcomeLabel(a)), a.outcome.status === 'verified' ? 'All required work verified' : '');  // a failure's first reason already heads this workflow's row
+    fact('Completion time', a.outcome.status === 'verified' ? timeOf(a.outcome.completion_sec) : '—', a.outcome.status === 'verified' ? 'Wall-clock elapsed time. Includes stopping background traffic. Excludes setup and cleanup.' : typeof a.outcome.elapsed_sec !== 'number' ? 'No elapsed time recorded' : `Partial elapsed ${seconds(a.outcome.elapsed_sec)}, not a completion time`);
     fact('Setup time', timeOf(a.outcome.setup_sec), 'Schema and seed data, before the clock starts');
     const unsupported = unsupportedOps(e);
     if (unsupported.length) fact('Unsupported operations', unsupported.join(', '), 'Recorded by this workflow attempt');
@@ -358,9 +355,9 @@ function attemptBody(a) {
     const checkBox = node('div'); checkBox.append(node('h4', '', 'Correctness checks'), stackBar(checkSummary(a), 'Correctness checks'));
     counts.append(workBox, checkBox); box.append(counts);
     if (e.work && !workCounts(e)) box.append(node('p', 'notice', 'Work counters are malformed or disagree with each other; shown as recorded.'));
-    box.append(metaGrid([...workCounts(e) ? [] : [['Expected units', work.expected], ['Succeeded', work.succeeded], ['Failed', work.failed], ['Skipped', work.skipped]],
+    box.append(disclosure('Execution diagnostics', metaGrid([...workCounts(e) ? [] : [['Expected units', work.expected], ['Succeeded', work.succeeded], ['Failed', work.failed], ['Skipped', work.skipped]],
         ['Worker errors', errors ? errors.length : 'malformed, not a list'], ['Unexplained failed operations', tallyOf(verbs.unexpected)], ['Expected or recovered failures', tallyOf(verbs.expected)],
-        ['Child status', e.status], ['Elapsed', typeof a.outcome.elapsed_sec === 'number' ? seconds(a.outcome.elapsed_sec) : null]]));
+        ['Child status', e.status], ['Elapsed', typeof a.outcome.elapsed_sec === 'number' ? seconds(a.outcome.elapsed_sec) : null]])));
     for (const w of errors || []) box.append(node('p', 'notice', w && typeof w === 'object' ? `Worker ${w.worker}, item ${w.item}: ${w.error}` : `Worker error entry is not a record: ${JSON.stringify(w)}`));
     const inv = e.invariants && typeof e.invariants === 'object' ? e.invariants : null;
     if (!inv) box.append(node('p', 'fine', e.invariants === undefined || e.invariants === null ? 'No correctness-check evidence.' : 'Correctness-check evidence is not a record; shown in the raw summary only.'));
@@ -381,7 +378,7 @@ function attemptBody(a) {
     }
     const record = v => v && typeof v === 'object' ? v : {};
     const opCounts = record(e.op_status_counts), impl = record(record(e.implementation).verbs), caps = record(e.capabilities), notes = record(record(e.implementation).notes);
-    const {table: ops, body: ob} = dataTable('detail-table ops-table', 'Branch verbs: declared implementation and observed outcomes', ['Verb', 'Declared', 'Observed', 'OK time']);
+    const {table: ops, body: ob} = dataTable('detail-table ops-table', 'Branch operations: declared implementation and observed outcomes', ['Operation', 'Declared', 'Observed', 'OK time']);
     const observed = n => !n ? 'not exercised' : [n.ok ? `${n.ok} ok` : '', n.failed ? `${n.failed} failed` : '', n.unsupported ? `${n.unsupported} unsupported` : ''].filter(Boolean).join(' · ') || 'not exercised';
     for (const verb of VERBS) {
         const n = record(opCounts[verb.toUpperCase()]), tr = ob.insertRow(); tr.append(rowHead(verb));
@@ -389,19 +386,19 @@ function attemptBody(a) {
         tr.insertCell().textContent = notes[verb] ? `${declared} · ${notes[verb]}` : declared;
         tr.insertCell().textContent = observed(n); tr.insertCell().textContent = n.ok ? timeOf(n.ok_seconds) : '—';
     }
-    const exec = record(opCounts.EXEC), opParts = [scrolling(ops), node('p', 'fine', `Agent steps (EXEC): ${observed(exec)}${exec.ok ? `, ${timeOf(exec.ok_seconds)} of OK time` : ''}. The rows below are the SQL and connect breakdown inside those steps and are not added again.`)];
+    const exec = record(opCounts.EXEC), opParts = [scrolling(ops), node('p', 'fine', `Data operations (exec): ${observed(exec)}${exec.ok ? `, ${timeOf(exec.ok_seconds)} of OK time` : ''}. The rows below are the SQL and connect breakdown inside those operations and are not added again.`)];
     const {table: sql, body: sb} = dataTable('detail-table ops-table', 'SQL and connect breakdown inside EXEC', ['Inside EXEC', 'Observed', 'OK time']);
     for (const [op, text] of Object.entries(STATEMENT_ROWS)) { const n = opCounts[op]; if (!n) continue; const tr = sb.insertRow(); tr.append(rowHead(text)); tr.insertCell().textContent = observed(record(n)); tr.insertCell().textContent = record(n).ok ? timeOf(record(n).ok_seconds) : '—'; }
     if (sb.children.length) opParts.push(scrolling(sql));
     if (Array.isArray(e.unsupported_ops) ? e.unsupported_ops.length : e.unsupported_ops != null) opParts.push(node('p', 'notice', `Unsupported: ${Array.isArray(e.unsupported_ops) ? e.unsupported_ops.map(String).join(', ') : `${JSON.stringify(e.unsupported_ops)} (not a list; kept as recorded)`}`));
-    if (e.worker_time && typeof e.worker_time === 'object') opParts.push(metaGrid([['Branch verb time', timeOf(e.worker_time.branch_sec)], ['Data step time', timeOf(e.worker_time.data_sec)], ['Total worker time', timeOf(e.worker_time.total_sec)], ['Background spine time', typeof e.worker_time.spine_sec === 'number' ? seconds(e.worker_time.spine_sec) : null]]));
+    if (e.worker_time && typeof e.worker_time === 'object') opParts.push(metaGrid([['Branch operation worker time (includes connection switches)', timeOf(e.worker_time.branch_sec)], ['Data operation worker time (SQL statements)', timeOf(e.worker_time.data_sec)], ['Total worker time', timeOf(e.worker_time.total_sec)], ['Spine time (not in worker time)', typeof e.worker_time.spine_sec === 'number' ? seconds(e.worker_time.spine_sec) : null]]));
     if (e.storage && typeof e.storage === 'object') { const sp = e.storage.points && typeof e.storage.points === 'object' ? e.storage.points : e.storage, gc = e.storage.gc && typeof e.storage.gc === 'object' ? e.storage.gc.status : null; opParts.push(metaGrid([['Storage scope', typeof e.storage.scope === 'string' ? e.storage.scope : null], ['Storage after setup', gib(sp.after_setup, 2)], ['Storage after workflow', gib(sp.after_workflow, 2)], ['Storage after GC', gib(sp.after_gc, 2)], ['GC status', typeof gc === 'string' ? gc : null], ['Storage before cleanup', gib(sp.before_cleanup, 2)], ['Storage after cleanup', gib(sp.after_cleanup, 2)], ['Retained delta', typeof e.storage_delta_bytes === 'number' ? gib(e.storage_delta_bytes, 2) : null]])); }
     if (Array.isArray(e.stalls) && e.stalls.length) for (const s of e.stalls) if (s && typeof s === 'object') { const dur = s.elapsed_sec ?? s.duration_sec; opParts.push(node('p', 'notice', `Stall: ${s.op || 'op'} took ${typeof dur === 'number' ? seconds(dur) : dur}${typeof e.op_stall_sec === 'number' ? ` (threshold ${seconds(e.op_stall_sec)})` : ''}`)); }
     if (Array.isArray(e.backend_observations) && e.backend_observations.length) for (const obs of e.backend_observations) if (typeof obs === 'string') opParts.push(node('p', 'fine', `Observation: ${obs}`));
     if (e.backend_observations && typeof e.backend_observations === 'object' && !Array.isArray(e.backend_observations)) for (const [k, v] of Object.entries(e.backend_observations)) opParts.push(node('p', 'fine', `Observation (${k}): ${v}`));
     if (e.metrics && typeof e.metrics === 'object') opParts.push(metaGrid(Object.entries(e.metrics).filter(([, v]) => typeof v !== 'object').map(([k, v]) => [k, typeof v === 'number' ? Number(v.toFixed(4)) : v])));
-    if (!unsupported.length) box.append(node('p', 'fine', `${VERBS.filter(v => record(opCounts[v.toUpperCase()]).ok).length} of ${VERBS.length} branch verbs exercised successfully.`));
-    box.append(disclosure('Verbs, SQL breakdown and metrics', ...opParts));
+    if (!unsupported.length) box.append(node('p', 'fine', `${VERBS.filter(v => record(opCounts[v.toUpperCase()]).ok).length} of ${VERBS.length} branch operations exercised successfully.`));
+    box.append(disclosure('Operations, SQL breakdown and metrics', ...opParts));
     const raw = node('a', 'text-link', 'Raw attempt JSON '); raw.href = a.source; raw.target = '_blank'; raw.rel = 'noopener';
     raw.append(icon(['M6 3.5h6.5V10M12.5 3.5l-9 9']), node('span', 'sr-only', ' (opens in a new tab)'));
     const tail = node('pre', 'log-tail', child.log_tail); tail.tabIndex = 0; tail.setAttribute('aria-label', 'Last lines of the child log');  // it scrolls, so a keyboard must reach it
@@ -512,21 +509,96 @@ function workflowResults(key) {
     const g = macroGroupsShown[0], box = el('workflow-results');
     if (!g) { box.replaceChildren(node('p', 'fine', 'No results yet.')); return; }
     const {timed} = groupStats(g, key);
-    const missing = g.rows.filter(c => completion(c, key) === null).map(c => ({e: c, word: STATUS[statusOf(c, key)].label}));
+    const missing = g.rows.filter(c => completion(c, key) === null).map(c => ({e: c, word: outcomeLabel(c.attempts[key])}));
     const list = resultBars(`${workflow(key).name}: completion time per system`, timed.map(({c, t}) => ({e: c, t})), missing);
     const note = node('p', 'fine'); note.append(parts(['Lower is faster', (g.rows[0].environment || {}).cpu, ...machineParts(g.rows[0])])); box.replaceChildren(list, note);
 }
 function renderExplainer(keys) {
     if (!keys.includes(state.workflow)) state.workflow = keys[0];
-    el('selectors-workflow').replaceChildren(...keys.map(k => explorerOption(`workflow-${k}`, workflow(k).name, SCENARIOS[k], `${workflow(k).name} (${SCENARIOS[k]})`,
+    el('selectors-workflow').replaceChildren(...keys.map(k => explorerOption(`workflow-${k}`, workflow(k).name, SCENARIOS[k].split(' ')[0], SCENARIOS[k],
         state.workflow === k, () => { state.workflow = k; writeHash(workflowsHash()); })));
     const current = workflow(state.workflow);
-    el('workflow-name').textContent = current.name; el('workflow-id').textContent = SCENARIOS[state.workflow];
+    el('workflow-name').textContent = current.name; el('workflow-id').textContent = SCENARIOS[state.workflow].split(' ')[0];
     el('workflow-caption').textContent = current.caption || ''; el('workflow-caption').hidden = !current.caption;
     el('workflow-ops').replaceChildren(...(current.ops || []).map(op => node('li', '', op))); el('workflow-ops-block').hidden = !current.ops;
-    el('workflow-alt').textContent = current.alt || ''; el('workflow-text').hidden = !current.alt;
     workflowResults(state.workflow);
     const host = el('workflow-scene');
     if (!current.alt || !SCENES[state.workflow]) { unmountScene(); host.replaceChildren(node('p', 'diagram-missing', 'Diagram not available. See the attempt details.')); return; }
     if (scene.key !== state.workflow) mountScene(state.workflow, SCENES[state.workflow], `${current.name}, branch history: ${current.alt}`, host, () => diagramImage(state.workflow, current));  // a re-render of the same workflow neither restarts nor rebuilds the scene
 }
+
+// Header previews have their own animation lifecycle, separate from the workflow explorer.
+let workflowPreview = null, previewTimer = 0;
+function closeWorkflowPreview() {
+    clearTimeout(previewTimer);
+    if (!workflowPreview) return;
+    cancelAnimationFrame(workflowPreview.frame);
+    workflowPreview.motion.removeEventListener('change', workflowPreview.reduce);
+    document.removeEventListener('visibilitychange', workflowPreview.hide);
+    workflowPreview.trigger.removeAttribute('aria-expanded');
+    el('workflow-preview').hidePopover();
+    workflowPreview = null;
+}
+function showWorkflowPreview(key, trigger) {
+    clearTimeout(previewTimer);
+    if (workflowPreview?.key === key) return;
+    closeWorkflowPreview();
+    const popup = el('workflow-preview'), current = workflow(key), host = el('workflow-preview-scene');
+    el('workflow-preview-title').textContent = SCENARIOS[key];
+    el('workflow-preview-caption').textContent = current.caption;
+    el('workflow-preview-link').href = '#workflows' + query([`workflow=${key}`]);
+    popup.showPopover();
+    trigger.setAttribute('aria-expanded', 'true');
+    const box = trigger.getBoundingClientRect(), width = popup.getBoundingClientRect().width;
+    popup.style.left = `${Math.max(12, Math.min(box.left, window.innerWidth - width - 12))}px`;
+    popup.style.top = `${Math.max(12, Math.min(box.bottom + 8, window.innerHeight - popup.getBoundingClientRect().height - 12))}px`;
+    const canvas = node('canvas', 'workflow-scene'); canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', current.alt);
+    let ctx = null;
+    try { ctx = canvas.getContext('2d'); } catch { /* Some browsers expose Canvas but disable its context. The image below remains available. */ }
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const preview = {key, trigger, motion, frame: 0, reduce: null, hide: () => { if (document.hidden) closeWorkflowPreview(); }};
+    workflowPreview = preview;
+    document.addEventListener('visibilitychange', preview.hide);
+    const spec = compileScene(SCENES[key]), w = host.clientWidth || Math.min(480, window.innerWidth - 56), h = 68 + (spec.lanes.length - 1) * 76;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+    const draw = t => { if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawScene(ctx, spec, w, h, t); } };
+    preview.reduce = () => { cancelAnimationFrame(preview.frame); preview.frame = 0; draw(SCENE_SECONDS); };
+    motion.addEventListener('change', preview.reduce);
+    host.replaceChildren(ctx ? canvas : diagramImage(key, current));
+    // Measure again after the diagram establishes the preview height.
+    popup.style.top = `${Math.max(12, Math.min(box.bottom + 8, window.innerHeight - popup.getBoundingClientRect().height - 12))}px`;
+    if (!ctx || motion.matches) { draw(SCENE_SECONDS); return; }
+    const started = performance.now();
+    const frame = now => {
+        if (workflowPreview !== preview) return;
+        const elapsed = (now - started) / 1000;
+        draw(Math.min(elapsed, SCENE_SECONDS));
+        preview.frame = elapsed < SCENE_SECONDS ? requestAnimationFrame(frame) : 0;
+    };
+    draw(0); preview.frame = requestAnimationFrame(frame);
+}
+function wireWorkflowPreview(th, key) {
+    const trigger = node('button', 'workflow-preview-trigger'); trigger.type = 'button';
+    trigger.id = `${th.children[0].id}-preview`;
+    trigger.setAttribute('aria-label', `Preview ${workflow(key).name}`);
+    trigger.setAttribute('aria-controls', 'workflow-preview');
+    trigger.append(icon(['M8 7v5', 'M8 4v.1', 'M8 1.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13']));
+    th.append(trigger); th.classList.add('workflow-preview-column');
+    const show = () => showWorkflowPreview(key, trigger);
+    const later = () => { clearTimeout(previewTimer); previewTimer = setTimeout(closeWorkflowPreview, 180); };
+    th.addEventListener('pointerenter', show); th.addEventListener('pointerleave', later);
+    for (const button of th.children) { button.addEventListener('focus', show); button.addEventListener('blur', later); }
+    trigger.addEventListener('click', () => { show(); el('close-workflow-preview').focus(); });
+}
+el('workflow-preview').addEventListener('pointerenter', () => clearTimeout(previewTimer));
+el('workflow-preview').addEventListener('pointerleave', () => { previewTimer = setTimeout(closeWorkflowPreview, 180); });
+el('workflow-preview').addEventListener('focusin', () => clearTimeout(previewTimer));
+el('workflow-preview').addEventListener('focusout', () => { previewTimer = setTimeout(closeWorkflowPreview, 180); });
+function dismissWorkflowPreview() {
+    workflowPreview?.trigger.focus();
+    closeWorkflowPreview();
+}
+el('close-workflow-preview').addEventListener('click', dismissWorkflowPreview);
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && workflowPreview) dismissWorkflowPreview(); });
+window.addEventListener('resize', closeWorkflowPreview);

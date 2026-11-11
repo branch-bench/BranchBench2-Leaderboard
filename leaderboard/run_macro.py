@@ -50,7 +50,7 @@ from google.protobuf.json_format import MessageToDict
 from leaderboard import run as micro
 from leaderboard.child import run_engine
 from leaderboard.connector import Connector, child_environment, connector_names, load_connector, load_system, system_dir, system_identity
-from leaderboard.run import RunError, engine_provenance, scrub
+from leaderboard.run import RunError, engine_provenance, environment, scrub
 from leaderboard.validate import BOARD, MACHINE_RE, sha256
 from leaderboard.validate_macro import (
     ATTEMPT_RE,
@@ -93,25 +93,6 @@ def effective_config(base: Path, run_id: str) -> tuple[tp.MacroBenchConfig, dict
     identity.CopyFrom(cfg)
     identity.run_id = ""
     return cfg, MessageToDict(identity, preserving_proto_field_name=True)
-
-
-def environment() -> dict:
-    """The concrete machine, with honest unknowns."""
-    cpu = None
-    try:
-        if sys.platform == "darwin":
-            cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
-                                 timeout=5, check=True).stdout.strip() or None
-        elif Path("/proc/cpuinfo").is_file():
-            cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
-                        if line.startswith("model name")), None)
-    except (OSError, subprocess.SubprocessError):
-        cpu = None
-    try:
-        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-    except (OSError, ValueError):
-        memory = None
-    return {"cpu": cpu, "cpus": os.cpu_count(), "memory_bytes": memory if isinstance(memory, int) and memory > 0 else None}
 
 
 def port_answers(scope: dict) -> bool:

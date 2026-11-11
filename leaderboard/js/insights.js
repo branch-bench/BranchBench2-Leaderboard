@@ -79,7 +79,7 @@ function insightBars(plot, entries, group, metric, {kind, series = [['Time', 'in
     if (series.length > 1) plot.append(insightLegend(series));
     const axis = node('div', 'insight-axis'); axis.setAttribute('aria-hidden', 'true');
     const range = node('span', 'insight-range'); range.append(node('span', '', '0'), node('span', '', format(maximum)));
-    axis.append(node('span', '', 'System'), range, node('span', 'insight-unit', count !== null ? 'Completed' : stacked ? 'Total seconds' : 'Seconds'));
+    axis.append(node('span', '', 'System'), range, node('span', 'insight-unit', count !== null ? 'Correct' : stacked ? 'Total seconds' : 'Seconds'));
     const list = node('div', 'insight-bar-list');
     for (const entry of entries) {
         const description = entry.description || series.map(([name], i) => `${name}: ${entry.values[i] === null ? entry.missing || 'Not recorded' : format(entry.values[i])}`).join(', ');
@@ -141,7 +141,7 @@ function renderInsightPlots(group, metric) {
     for (const plot of [first, second, third]) plot.replaceChildren();
     if (!rows.length) { for (const plot of [first, second, third]) plot.append(node('p', 'insight-empty', 'No systems match the current filters. Clear the search or reset the filters below.')); return; }
     const time = e => macro ? completion(e, metric) : row.value(e);
-    const timed = rows.map(e => ({e, values: [time(e)], missing: macro ? STATUS[statusOf(e, metric)].label : 'Failed'})).sort((a, b) => (a.values[0] ?? Infinity) - (b.values[0] ?? Infinity));
+    const timed = rows.map(e => ({e, values: [time(e)], missing: macro ? outcomeLabel(e.attempts[metric]) : 'Failed'})).sort((a, b) => (a.values[0] ?? Infinity) - (b.values[0] ?? Infinity));
     const successes = timed.filter(entry => entry.values[0] !== null);
     if (successes.length > 1) for (const entry of successes) entry.fastest = entry.values[0] === successes[0].values[0];
     insightBars(first, timed, group, metric, {kind: 'timing'});
@@ -154,16 +154,17 @@ function renderInsightPlots(group, metric) {
     const work = rows.map(e => {
         const counts = statusOf(e, metric) === 'verified' && opCounts(e.attempts[metric]);
         const values = counts && counts.EXEC ? [VERBS.reduce((sum, verb) => sum + (counts[verb.toUpperCase()]?.ok_seconds ?? 0), 0), counts.EXEC.ok_seconds] : [null, null];
-        const missing = statusOf(e, metric) === 'verified' ? 'Not recorded' : STATUS[statusOf(e, metric)].label;
+        const missing = statusOf(e, metric) === 'verified' ? 'Not recorded' : outcomeLabel(e.attempts[metric]);
         return {e, values, missing, summary: values[0] === null ? missing : seconds(values[0] + values[1])};
     });
-    insightBars(second, work, group, metric, {kind: 'work', stacked: true, series: [['Branch verbs', 'insight-primary'], ['Data steps (EXEC)', 'insight-secondary']]});
+    insightBars(second, work, group, metric, {kind: 'work', stacked: true, series: [['Branch operations', 'insight-primary'], ['Data operations (exec)', 'insight-secondary']]});
     const keys = Object.keys(SCENARIOS), statuses = ['verified', 'incomplete', 'failed', 'timed_out'];
+    const statusLabel = status => status === 'incomplete' ? 'Incomplete or unsupported' : STATUS[status].label;
     const outcomes = rows.map(e => {
         const values = statuses.map(status => keys.filter(key => statusOf(e, key) === status).length);
-        return {e, values, summary: `${values[0]} / ${keys.length}`, description: statuses.map((status, i) => `${STATUS[status].label}: ${values[i]}`).join(', ')};
+        return {e, values, summary: `${values[0]} / ${keys.length}`, description: statuses.map((status, i) => `${statusLabel(status)}: ${values[i]}`).join(', ')};
     });
-    insightBars(third, outcomes, group, null, {kind: 'outcomes', stacked: true, count: keys.length, series: statuses.map(status => [STATUS[status].label, `insight-status status-${status}`])});
+    insightBars(third, outcomes, group, null, {kind: 'outcomes', stacked: true, count: keys.length, series: statuses.map(status => [statusLabel(status), `insight-status status-${status}`])});
 }
 
 function renderInsights(groups) {
@@ -181,9 +182,9 @@ function renderInsights(groups) {
     el('insights-group-field').hidden = available.length < 2;
     el('insights-scope').textContent = `${plural(selected.rows.length, 'configuration')} · ${macro ? 'matched comparison group' : tryLabel()}`;
     const content = macro ? [
-        ['Compare workflow completion.', 'Each bar is a database result from the selected comparison group. Shorter is faster.', metricName, 'Zero-based seconds. Incomplete, failed, and timed-out runs keep their status instead of a bar.'],
-        ['Branch work or data work?', 'Compare time spent in branch verbs with time spent in data steps for the selected workflow.', metricName, 'Summed successful call time in seconds, not wall-clock duration. Nested SQL calls are not added again.'],
-        ['Which workflows complete?', 'A complete, incomplete, failed, or timed-out outcome for every workflow in the selected group.', `Across ${plural(Object.keys(SCENARIOS).length, 'workflow')}`, 'Counts, not timings or an overall score. Select a system to inspect all its workflow outcomes.'],
+        ['Compare workflow completion.', 'Each bar is a database result from the selected comparison group. Shorter is faster.', metricName, 'Zero-based seconds. Unsupported, incomplete, failed, and timed-out runs keep their status instead of a bar.'],
+        ['Branch or data operation time?', 'Compare successful branch operation calls with successful data operation (exec) calls for the selected workflow. Totals include background spine and correctness-check calls.', metricName, 'Summed successful call time in seconds. This is not the paper’s worker time and not wall-clock elapsed time. Nested SQL calls are not added again.'],
+        ['Which workflows finish correctly?', 'A correct, incomplete, unsupported, failed, or timed-out outcome for every workflow in the selected group.', `Across ${plural(Object.keys(SCENARIOS).length, 'workflow')}`, 'Counts, not timings or an overall score. Select a system to inspect all its workflow outcomes.'],
     ] : [
         ['Compare operation timings.', 'The selected workload, measured across the same database configurations as the table. Shorter is faster.', `${metricName} · ${tryLabel()}`, 'Zero-based batch totals in seconds. Scroll within the chart to see every configuration.'],
         ['See the performance trade-offs.', 'Compare first-query and reads & writes scores. Every point is one configuration. Lower-left is faster on both.', `${tryLabel(true)} · ${countedData().length} reads & writes inputs`, 'Logarithmic score axes. Uses the same score inputs and comparison baseline as the table.'],

@@ -19,9 +19,7 @@
     </a>
     <nav class="header-nav" aria-label="Main navigation">
         <a class="nav-link" id="nav-board" aria-current="page" href="#agent-workflows" aria-label="Leaderboard" title="Leaderboard"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v6H3zM13 3h6v6h-6zM3 13h6v6H3zM13 13h6v6h-6z"/></svg><span>Leaderboard</span></a>
-        <a class="nav-link" id="nav-insights" href="#insights" aria-label="Insights" title="Insights"><span>Insights</span></a>
         <a class="nav-link" id="nav-workflows" href="#workflows" aria-label="Workflows" title="Workflows"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 3v16M5 7h7a5 5 0 0 0 5-5M5 13h7a5 5 0 0 1 5 5"/></svg><span>Workflows</span></a>
-        <a class="nav-link" id="nav-operations" href="#dataset" aria-label="Operations" title="Operations"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16M8 3v16"/></svg><span>Operations</span></a>
         <a class="nav-link" id="doc-nav" href="architecture.html" aria-label="Architecture" title="Architecture"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v5H3zM13 14h6v5h-6zM3 14h6v5H3zM6 8v3h10v3M6 11v3"/></svg><span>Architecture</span></a>
     </nav>
     <div class="header-actions">
@@ -37,6 +35,11 @@
             <p class="page-subtitle"><span id="page-description">Systems, measurements, and the evidence behind each result.</span><span class="phase-badge" id="phase-badge" hidden></span></p>
         </div>
         <div class="suite-tabs" id="selectors-suite" role="tablist" aria-label="Benchmark suite"></div>
+    </div>
+    <div class="comparison-controls" id="hardware-controls">
+        <label class="host-field">Host CPU configuration<select id="host-cpu" aria-describedby="host-note"></select></label>
+        <label id="macro-comparison-field">Workload &amp; run<select id="macro-comparison"></select></label>
+        <p id="host-note" role="status"></p>
     </div>
     <div id="insights-view" role="tabpanel" aria-labelledby="tab-macro" hidden>
         <section class="insights-carousel" id="insights-carousel" role="region" aria-roledescription="carousel" aria-labelledby="insights-title">
@@ -107,11 +110,10 @@
                     <div><h2 id="analysis-title">Workflow performance</h2><p>Explore where each system spends its time.</p></div>
                 </header>
                 <div class="analysis-controls">
-                    <label>Hardware &amp; run<select id="analysis-group" aria-describedby="analysis-comparison-note"></select></label>
                     <label>Workflow<select id="analysis-workflow"></select></label>
                 </div>
                 <p class="analysis-context" id="analysis-context" role="status" aria-live="polite" aria-atomic="true"></p>
-                <p class="analysis-note" id="analysis-comparison-note">Changing groups can also change the systems and code revision. Hardware uses recorded CPU and memory values.</p>
+                <p class="analysis-note">These charts use the host configuration and workload selected above.</p>
                 <div class="workflow-charts" id="analysis-charts"></div>
                 <p class="analysis-note" id="analysis-timing-note"></p>
                 <p class="analysis-note">Each chart uses the selected leaderboard records. Select a bar to inspect its evidence.</p>
@@ -120,7 +122,7 @@
             <div id="macro-verb-scaling"></div>
         </div>
         <section class="explorer-section" id="workflows" aria-labelledby="workflows-title">
-            <div class="section-head"><h2 id="workflows-title" tabindex="-1">The workflows</h2><p>Jobs an AI agent runs against a branching database. Pick one to watch its branch history.</p></div>
+            <div class="section-head"><h2 id="workflows-title" tabindex="-1">The workflows</h2><p>Seeded drivers replay each agent scenario against a branching database. Pick one to watch its branch history.</p></div>
             <div class="explorer">
                 <div class="explorer-list" id="selectors-workflow" role="group" aria-label="Workflow"></div>
                 <article class="explorer-stage" aria-labelledby="workflow-name">
@@ -128,10 +130,9 @@
                     <p class="stage-caption" id="workflow-caption"></p>
                     <figure class="stage-figure"><div class="scene" id="workflow-scene"></div><figcaption class="diagram-disclaimer">Illustrative branch history, not a trace of any attempt: commit spacing and counts are not measured.</figcaption></figure>
                     <div class="stage-facts">
-                        <div id="workflow-ops-block"><h3>Branch operations</h3><ul class="op-chips" id="workflow-ops"></ul></div>
+                        <div id="workflow-ops-block"><h3>Operations</h3><ul class="op-chips" id="workflow-ops"></ul></div>
                         <div><h3>Completion time</h3><div id="workflow-results"></div></div>
                     </div>
-                    <details class="inline-more" id="workflow-text"><summary>Read the history as text</summary><p id="workflow-alt"></p></details>
                 </article>
             </div>
         </section>
@@ -178,6 +179,7 @@
                         <div><dt>Rank</dt><dd>By the chosen score only. Tied scores share a rank. There is no overall score.</dd></div>
                     </dl>
                     <code class="method-equation">ratio = (time + 10 ms) / (fastest + 10 ms)</code>
+                    <p class="fine">This suite times connector-level operations. It is not the paper's branch-operation microbenchmark (§4.2). The site shows that microbenchmark as Verb scaling.</p>
                     <p class="fine">Load uses no shift. Ranks use unrounded scores. Suite <span id="suite-badge"></span> · <span id="method"></span>. <a class="text-link" id="doc-scoring" href="architecture.html#what-we-test">Suites and cohorts</a></p>
                 </div>
             </details>
@@ -205,7 +207,7 @@
                     <dl class="rule-list">
                         <div><dt>Completion time</dt><dd>Starts once the schema and seed data are in place. Stops when the last workflow step has finished and any background traffic has stopped. Setup and database cleanup are recorded separately.</dd></div>
                         <div><dt>On the board</dt><dd>A run starts only after validation: committed sources, all six workflows, a runnable system and a free port. A finished run is shown only if it also validates: sources unchanged, server stopped, every database cleaned up and every attempt's evidence readable. Excluded runs appear here with their reasons.</dd></div>
-                        <div><dt>Rank</dt><dd>By one workflow's completion time at a time, among systems run with the same workload, benchmark revision, runtime and machine. Tied times share a rank. There is no overall score.</dd></div>
+                        <div><dt>Rank</dt><dd>By one workflow's completion time at a time, among systems run with the same workload, operation mode (native-only or simulation enabled), benchmark revision, runtime and machine. Tied times share a rank. There is no overall score.</dd></div>
                         <div><dt>Cell shading</dt><dd>Deeper shading is closer to the fastest time in its column. The check marks the fastest.</dd></div>
                     </dl>
                     <dl class="status-rules" id="status-rules"></dl>
@@ -219,6 +221,12 @@
 </section>
 </main>
 <footer class="site-footer shell"><span>BranchBench2 <span aria-hidden="true">·</span> Open benchmarks, every attempt published.</span><nav aria-label="Benchmark resources"><a id="methodology-footer" href="#methodology">Methodology</a><a id="doc-footer" href="architecture.html#what-we-test">What we measure</a></nav></footer>
+<aside id="workflow-preview" class="workflow-preview" popover="manual" aria-labelledby="workflow-preview-title">
+    <div class="preview-heading"><h3 id="workflow-preview-title"></h3><button id="close-workflow-preview" class="preview-close" type="button" aria-label="Close workflow preview">Close</button></div>
+    <p id="workflow-preview-caption"></p>
+    <div id="workflow-preview-scene"></div>
+    <a id="workflow-preview-link" class="text-link">Explore workflow</a>
+</aside>
 <dialog id="run-dialog" class="dialog" aria-labelledby="run-title" aria-describedby="run-subtitle">
     <header class="dialog-head">
         <div class="dialog-title"><h2 id="run-title"></h2><p id="run-subtitle"></p></div>
@@ -234,6 +242,7 @@
 <script src="js/scenes.js"></script>
 <script src="js/micro.js"></script>
 <script src="js/macro.js"></script>
+<script src="js/hardware.js"></script>
 <script src="js/matrix.js"></script>
 <script src="js/insights.js"></script>
 <script src="js/analysis.js"></script>

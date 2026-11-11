@@ -389,7 +389,7 @@ class Contract(unittest.TestCase):
                                    outcome=outcome("failed", ["2 of 8 work units failed"], 3, 1.5),
                                    evidence=evidence_summary(good_evidence(run_id="bb_1000000b", scenario="ops_agent", elapsed_sec=3,
                                                                            work={"expected": 8, "succeeded": 6, "failed": 2, "skipped": 0}))))
-        self.write(campaign_record(**newer, attempts={"rl_env": "bb_1000000a", "ops_agent": "bb_1000000b"}, aborted="stopped after S5 Ops agent: cleanup failed"))
+        self.write(campaign_record(**newer, attempts={"rl_env": "bb_1000000a", "ops_agent": "bb_1000000b"}, aborted="stopped after S5 Operations agent: cleanup failed"))
         (self.board / "dolt" / "macro" / "20261010").mkdir(parents=True)
         (self.board / "dolt" / "macro" / "20261010" / "bb_deadbeef.json").write_text("not json")
         (self.board / "dolt" / "macro" / "20261010" / "campaign_deadbeef.json").write_text("[]")
@@ -402,7 +402,7 @@ class Contract(unittest.TestCase):
         self.assertEqual(sorted(x["source"].split("/")[-1] for x in excluded), ["bb_1000000c.json", "bb_deadbeef.json", "campaign_89abcdef.json", "campaign_deadbeef.json"])
         self.assertIn("no campaign record", next(x["reason"] for x in excluded if "bb_1000000c" in x["source"]))
         reason = self.reason(excluded, "89abcdef")
-        for part in ("failed validation: ", "campaign aborted: stopped after S5 Ops agent", "subset run: 2 of 6 workflows selected", "database cleanup not verified: S5 Ops agent"):
+        for part in ("failed validation: ", "campaign aborted: stopped after S5 Operations agent", "subset run: 2 of 6 workflows selected", "database cleanup not verified: S5 Operations agent"):
             self.assertIn(part, reason)
         self.assertNotIn("not verified: S1", reason)
         full = {**older, "id": "fedcba98", "preset": "full", "started": "2026-10-11T10:00:00+00:00"}
@@ -459,7 +459,7 @@ class Contract(unittest.TestCase):
         self.assertEqual(len(excluded), 2, "the invalid attempt file and the campaign it breaks")
         self.assertIn("invalid", next(x["reason"] for x in excluded if x["source"].endswith("bb_10000001.json")))
         reason = self.reason(excluded, CAMPAIGN["id"])
-        for part in ("evidence missing or unreadable: ", "S5 Ops agent", "S4 Dev agent", "not run: S2 Context management, S3 Multi-agent, S6 Data agent"):
+        for part in ("evidence missing or unreadable: ", "S5 Operations agent", "S4 Agentic development", "not run: S2 Agent context management, S3 Multi-agent collaboration, S6 Data agent"):
             self.assertIn(part, reason)
         self.assertNotIn("not run: S4", reason, "named attempts are unreadable, never 'not run'")
 
@@ -478,7 +478,7 @@ class Contract(unittest.TestCase):
         self.assertIn("server stop pending", self.reason(excluded, "00000001"))
         aborted = self.reason(excluded, "89abcdef")
         self.assertIn("campaign aborted: RunError", aborted)
-        self.assertIn("not run: S1 RL environment, S2 Context management, S3 Multi-agent, S4 Dev agent, S5 Ops agent, S6 Data agent", aborted)
+        self.assertIn("not run: S1 Agentic RL environment, S2 Agent context management, S3 Multi-agent collaboration, S4 Agentic development, S5 Operations agent, S6 Data agent", aborted)
 
 
 class Runner(unittest.TestCase):
