@@ -228,7 +228,7 @@ function warmupChart(ctx) {
 function boardGroup(title, ctx, suffix = 'no') {
     const section = node('section', 'board-group'), heading = node('div', 'group-heading');
     heading.append(node('h2', '', title), node('span', 'group-count', `${matrixCount(ctx.measured)} · ${matrixSortNote(sortName(state.sort))}`));
-    if (Object.values(ctx.scores).some(s => s.scored.length >= 2)) heading.append(heatKey('Shading: darker mint is closer to the best score in its column'));
+    if (Object.values(ctx.scores).some(s => s.scored.length >= 2)) heading.append(heatKey('Shading: deeper violet is closer to the best score in its column', 'column'));
     section.append(heading, matrixScrolling(summaryTable(title, ctx, suffix)));
     const notes = Object.entries(ctx.scores).flatMap(([key, result]) => [
         ...result.dropped.length ? [`${SORTS[key]}: no measurements for ${result.dropped.map(r => r.label).join(', ')}.`] : [],
@@ -385,7 +385,7 @@ function renderMicro() {
     el('clear-empty-filters').hidden = !filtered;
     const profiles = uniq(shown.map(e => e.execution_profile || 'local_single_host'));
     const groups = profiles.map(prof => ({
-        title: profiles.length > 1 ? `Operations (${prof})` : 'Operations',
+        title: profiles.length > 1 ? PROFILE_LABELS[prof] : 'Operations',
         ctx: microContext(shown.filter(e => (e.execution_profile || 'local_single_host') === prof)),
         named: profiles.length > 1,
         suffix: prof === 'local_single_host' ? 'no' : `no-${prof}`,

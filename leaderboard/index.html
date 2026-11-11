@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f5f6f4">
+<meta name="theme-color" content="#eeedf1">
 <meta name="description" content="An open, reproducible benchmark for database branching. Agent workflows end to end, and branch, read, write and load operations, across self-hosted and managed-service systems.">
 <title>BranchBench2 leaderboard</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%236451af'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="app-page">
@@ -15,29 +15,36 @@
     <a class="brand" href="#leaderboard" aria-label="BranchBench2 home">
         <svg class="brand-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="currentColor"/><path d="M12 9v20m0-10h7q7 0 7-7V9"/><g><circle cx="12" cy="9" r="3"/><circle cx="12" cy="29" r="3"/><circle cx="26" cy="9" r="3"/></g></svg>
         <span class="brand-name">BranchBench2<span class="brand-period">.</span></span>
-        <span class="phase-badge" id="phase-badge" hidden></span>
     </a>
-    <nav class="header-nav" aria-label="Main navigation"><a class="nav-link" id="nav-board" aria-current="page" href="#agent-workflows"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v6H3zM13 3h6v6h-6zM3 13h6v6H3zM13 13h6v6h-6z"/></svg><span>Leaderboard</span></a><a class="nav-link" id="nav-workflows" href="#workflows"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 3v16M5 7h7a5 5 0 0 0 5-5M5 13h7a5 5 0 0 1 5 5"/></svg><span>Workflows</span></a><a class="nav-link" id="nav-operations" href="#dataset"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16M8 3v16"/></svg><span>Operations</span></a><a class="nav-link" id="doc-nav" href="architecture.html"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v5H3zM13 14h6v5h-6zM3 14h6v5H3zM6 8v3h10v3M6 11v3"/></svg><span>Architecture</span></a></nav>
-    <div class="header-actions"><a class="button" href="https://github.com/branch-bench/BranchBench2">Engine source <span aria-hidden="true">↗</span></a><a class="button button-primary" id="nav-run" href="run.html">Run a benchmark</a></div>
+    <nav class="header-nav" aria-label="Main navigation">
+        <a class="nav-link" id="nav-board" aria-current="page" href="#agent-workflows" aria-label="Leaderboard" title="Leaderboard"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v6H3zM13 3h6v6h-6zM3 13h6v6H3zM13 13h6v6h-6z"/></svg><span>Leaderboard</span></a>
+        <a class="nav-link" id="nav-workflows" href="#workflows" aria-label="Workflows" title="Workflows"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 3v16M5 7h7a5 5 0 0 0 5-5M5 13h7a5 5 0 0 1 5 5"/></svg><span>Workflows</span></a>
+        <a class="nav-link" id="nav-operations" href="#dataset" aria-label="Operations" title="Operations"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16M8 3v16"/></svg><span>Operations</span></a>
+        <a class="nav-link" id="doc-nav" href="architecture.html" aria-label="Architecture" title="Architecture"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v5H3zM13 14h6v5h-6zM3 14h6v5H3zM6 8v3h10v3M6 11v3"/></svg><span>Architecture</span></a>
+    </nav>
+    <div class="header-actions">
+        <a class="button" href="https://github.com/branch-bench/BranchBench2" aria-label="Engine source" title="Engine source"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 6l-5 5 5 5m6-10 5 5-5 5"/></svg></a>
+        <a class="button button-primary" id="nav-run" href="run.html" aria-label="Run a benchmark" title="Run a benchmark"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M7 4l11 7-11 7z"/></svg></a>
+    </div>
 </header>
 <main class="shell" id="main-content">
 <section id="leaderboard" aria-labelledby="leaderboard-title">
     <div class="page-header">
-        <h1 class="page-title" id="leaderboard-title" tabindex="-1">Leaderboard</h1>
-        <p class="page-subtitle">Compare database systems across workloads, operations, and configurations.</p>
+        <div>
+            <h1 class="page-title" id="leaderboard-title" tabindex="-1">Leaderboard</h1>
+            <p class="page-subtitle"><strong class="page-product">BranchBench2</strong><span>Database branching benchmark</span><span class="phase-badge" id="phase-badge" hidden></span></p>
+        </div>
+        <div class="suite-tabs" id="selectors-suite" role="tablist" aria-label="Benchmark suite"></div>
     </div>
     <article class="board-card" aria-label="Benchmark rankings">
-        <div class="matrix-topline">
-            <div class="suite-tabs" id="selectors-suite" role="tablist" aria-label="Benchmark suite"></div>
-            <a class="matrix-method-link" id="nav-method" href="#methodology">How to read the results <span aria-hidden="true">↗</span></a>
-        </div>
         <div class="matrix-toolbar">
-            <label class="matrix-search"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span class="sr-only">Search systems and configurations</span><input id="matrix-search" type="search" placeholder="Search systems or configurations" autocomplete="off"></label>
-            <button class="button" id="matrix-filter-toggle" type="button" aria-expanded="false" aria-controls="micro-filters">Filters</button>
-            <details class="chip matrix-columns" id="matrix-columns"><summary><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M7 3v14M13 3v14"/></svg><span id="column-count">Columns</span></summary>
+            <label class="matrix-search"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><span class="sr-only">Search systems and configurations</span><input id="matrix-search" type="search" placeholder="Search systems" autocomplete="off"></label>
+            <button class="button matrix-filter-toggle" id="matrix-filter-toggle" type="button" aria-expanded="false" aria-controls="micro-filters"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8m-5 5h2"/></svg>Filters</button>
+            <div class="segmented matrix-try" id="matrix-try" role="group" aria-label="Try selection"><div id="selectors-mode"></div></div>
+            <details class="chip matrix-columns" id="matrix-columns"><summary><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M7 3v14M13 3v14"/></svg><span>Columns</span><span class="column-count" id="column-count"></span></summary>
                 <div class="chip-menu columns-menu"><div class="columns-menu-head"><h2>Visible columns</h2><p>Visibility does not change scores. Pin one dimension beside the system name.</p><label><span class="sr-only">Find a column</span><input id="column-search" type="search" placeholder="Find a column" autocomplete="off"></label></div><div id="column-options"></div><div class="column-actions"><button id="columns-all" type="button">Show all</button><button id="columns-reset" type="button">Reset columns</button></div></div>
             </details>
-            <button class="button share-button" id="matrix-share" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 12 4-4M7 14l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M13 6l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg>Share view</button>
+            <button class="button share-button" id="matrix-share" type="button" aria-label="Share view" title="Share view"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m8 12 4-4M7 14l-1 1a4 4 0 0 1-5-5l4-4a4 4 0 0 1 5 0M13 6l1-1a4 4 0 0 1 5 5l-4 4a4 4 0 0 1-5 0"/></svg><span>Share view</span></button>
             <span class="share-status" id="matrix-share-status" role="status"></span>
         </div>
         <div class="suite-view" id="macro-view" role="tabpanel" aria-labelledby="tab-macro">
@@ -47,25 +54,26 @@
                 <details class="chip" id="macro-chip-machine"><summary><span class="chip-label">Machine</span> <span class="chip-value" id="macro-value-machine"></span></summary><div class="chip-menu" id="macro-selectors-machine" role="group" aria-label="Machine"></div></details>
                 <details class="chip" id="macro-chip-tag"><summary><span class="chip-label">Capabilities</span> <span class="chip-value" id="macro-value-tag"></span></summary><div class="chip-menu" id="macro-selectors-tag" role="group" aria-label="Capabilities"></div></details>
                 <button class="chip-reset" id="macro-reset-filters" type="button" hidden>Reset filters</button>
-                <p class="filter-meta"><span id="macro-shown" aria-live="polite"></span> · <span id="macro-updated"></span></p>
             </div>
             <div id="macro-groups"></div>
         </div>
         <div class="suite-view" id="micro-view" role="tabpanel" aria-labelledby="tab-micro" hidden>
             <div class="filter-bar" id="micro-filters">
-                <div class="segmented" role="group" aria-label="Try selection"><div id="selectors-mode"></div></div>
                 <details class="chip" id="chip-hosted"><summary><span class="chip-label">Hosting</span> <span class="chip-value" id="value-hosted"></span></summary><div class="chip-menu" id="selectors-hosted" role="group" aria-label="Hosting"></div></details>
                 <details class="chip" id="chip-system"><summary><span class="chip-label">Systems</span> <span class="chip-value" id="value-system"></span></summary><div class="chip-menu" id="selectors-system" role="group" aria-label="Systems"></div></details>
                 <details class="chip" id="chip-machine"><summary><span class="chip-label">Machine</span> <span class="chip-value" id="value-machine"></span></summary><div class="chip-menu" id="selectors-machine" role="group" aria-label="Machine"></div></details>
                 <details class="chip" id="chip-tag"><summary><span class="chip-label">Capabilities</span> <span class="chip-value" id="value-tag"></span></summary><div class="chip-menu" id="selectors-tag" role="group" aria-label="Capabilities"></div></details>
                 <details class="chip" id="score-inputs"><summary><span class="chip-label">Score inputs</span><span class="chip-value" id="score-input-count"></span></summary><div class="chip-menu" id="score-input-options" role="group" aria-label="Reads and writes score inputs"></div></details>
                 <button class="chip-reset" id="reset-filters" type="button" hidden>Reset filters</button>
-                <p class="filter-meta"><span id="shown" aria-live="polite"></span> · <span id="updated"></span></p>
             </div>
             <div class="empty-state" id="empty-state" hidden><div><h2 class="empty-title" id="empty-title"></h2><p class="empty-description" id="empty-description"></p></div><button class="button" id="clear-empty-filters" type="button" hidden>Reset filters</button></div>
             <div id="groups"></div>
         </div>
-        <div class="matrix-footer"><span id="matrix-summary"></span><span>No overall score. Each dimension stands on its own.</span></div>
+        <footer class="matrix-footer">
+            <p class="filter-meta" id="macro-meta" hidden><span id="macro-shown" aria-live="polite"></span> · <span id="macro-updated"></span></p>
+            <p class="filter-meta" id="micro-meta"><span id="shown" aria-live="polite"></span> · <span id="updated"></span></p>
+            <a class="matrix-method-link" id="nav-method" href="#methodology">Methodology <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5 4h7v7"/></svg></a>
+        </footer>
     </article>
 
     <div class="suite-more" id="macro-more">

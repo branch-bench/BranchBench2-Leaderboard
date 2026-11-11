@@ -22,6 +22,11 @@ const seconds = value => value === null ? 'Failed' : `${value.toLocaleString('en
 const ordinal = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const gib = (bytes, digits) => typeof bytes === 'number' ? `${(bytes / 2 ** 30).toFixed(digits)} GiB` : null;
 const uniq = values => [...new Set(values)].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+const PROFILE_LABELS = {
+    local_single_host: 'Local single-host',
+    economic_single_vm: 'Economic single-VM',
+    paper_separated_vms: 'Paper separated VMs',
+};
 
 // Colors are defined once, as tokens in styles.css. Code that paints pixels itself (the Canvas scenes) reads them from there.
 const tokenCache = new Map();
@@ -71,12 +76,21 @@ function parts(items, className = '') {
 const compared = times => times.filter(t => t !== null).length >= 2;
 function shade(cell, fastest, value) {
     cell.classList.add('heat');
-    cell.style.setProperty('--strength', (0.025 + (value === 0 ? 1 : fastest / value) * 0.27).toFixed(3));
+    const ratio = value === 0 ? 1 : fastest / value;
+    // The square root keeps useful differences visible among slower results.
+    cell.style.setProperty('--strength', (0.05 + 0.51 * Math.sqrt(ratio)).toFixed(3));
 }
 // The key to the shading, shown beside every table or panel that shades.
-function heatKey(label) {
+function heatKey(label, dimension) {
     const key = node('span', 'heat-key'); key.setAttribute('role', 'img'); key.setAttribute('aria-label', label);
-    key.append(node('span', '', 'Slower'), node('span', 'heat-ramp'), node('span', '', 'Faster'));
+    const ramp = node('span', 'heat-ramp');
+    ramp.setAttribute('aria-hidden', 'true');
+    for (const strength of [0.05, 0.18, 0.31, 0.44, 0.56]) {
+        const sample = node('span', 'heat');
+        sample.style.setProperty('--strength', strength);
+        ramp.append(sample);
+    }
+    key.append(node('span', 'heat-scope', `Per ${dimension}`), ramp, node('span', '', 'Faster'));
     return key;
 }
 
@@ -249,7 +263,7 @@ function dotPlot(label, rows, systems, ticks, at) {
 function breakdownSection(title, heading, note, table, charts) {
     const section = node('section', 'breakdown-group'), grid = node('div', 'breakdown'), matrix = node('figure', 'panel heatmap-panel'), caption = node('div', 'panel-head'), side = node('div', 'breakdown-side');
     if (title) section.append(node('h2', 'breakdown-title', title));
-    caption.append(node('h3', '', heading), heatKey('Shading: darker mint is closer to the fastest time within each row'));
+    caption.append(node('h3', '', heading), heatKey('Shading: deeper violet is closer to the fastest time within each row', 'row'));
     matrix.append(caption, node('p', 'panel-note', note), scrolling(table, 'Scroll sideways to compare systems.'));
     side.append(...charts); grid.append(matrix, side); section.append(grid);
     return section;

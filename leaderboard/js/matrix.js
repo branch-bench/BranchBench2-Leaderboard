@@ -27,7 +27,11 @@ function matrixCatalog() {
 }
 function matrixColumns() {
     const view = matrixView(), columns = matrixCatalog().filter(c => view.columns ? view.columns.has(c.id) : c.default);
-    return [...columns.filter(c => c.id === view.pin), ...columns.filter(c => c.id !== view.pin)];
+    const ordered = [...columns.filter(c => c.id === view.pin), ...columns.filter(c => c.id !== view.pin)];
+    return ordered.map((column, index) => ({
+        ...column,
+        startsGroup: index > 0 && (ordered[index - 1].id === view.pin || column.group !== ordered[index - 1].group),
+    }));
 }
 function matrixMatches(e) {
     const words = matrixView().search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -52,7 +56,7 @@ function matrixRows(table, order, key) {
     return order.slice(page * 50, (page + 1) * 50);
 }
 function matrixScrolling(table) {
-    const wrap = scrolling(table, 'Scroll sideways to compare all dimensions. System names stay fixed.');
+    const wrap = scrolling(table, 'Scroll for more columns');
     const {key, page, total} = table.matrixPage;
     if (total <= 50) return wrap;
     const nav = node('nav', 'matrix-pagination'); nav.setAttribute('aria-label', `${table.getAttribute('aria-label')}: pages`);
@@ -83,25 +87,38 @@ function matrixColumnHead(c, suffix, choose) {
     }, id);
     if (!c.numeric) th.children[0].setAttribute('aria-label', `${c.label}${active ? `, sorted ${descending ? 'descending' : 'ascending'}` : ''}; sort ${active && !descending ? 'descending' : 'ascending'}`);
     th.classList.add('matrix-col');
+    if (c.startsGroup) th.classList.add('metric-group-start');
     if (view.pin === c.id) th.classList.add('pinned-col');
     th.title = c.row?.title || (c.score ? 'Relative score. Hiding a column does not change this score.' : c.group);
     return th;
 }
 function matrixHeaders(table, head, columns) {
     table.classList.add('matrix');
-    const groups = node('tr', 'matrix-groups'), identity = colHead('System / configuration', 'system-col');
+    const groups = node('tr', 'matrix-groups'), identity = colHead('Configuration', 'system-col');
     groups.append(identity);
     let previous = null;
     for (const c of columns) {
         const group = c.id === matrixView().pin ? 'Pinned' : c.group;
-        if (previous?.textContent === group) previous.colSpan += 1;
-        else { previous = colHead(group, c.id === matrixView().pin ? 'pinned-col' : ''); previous.setAttribute('scope', 'colgroup'); previous.colSpan = 1; groups.append(previous); }
+        if (previous && !c.startsGroup) {
+            previous.colSpan += 1;
+        } else {
+            const [name, unit] = group.split(' · ');
+            previous = colHead(name, c.id === matrixView().pin ? 'pinned-col' : '');
+            if (unit === 'seconds') previous.append(node('span', 'matrix-group-unit', 's'));
+            if (c.score && c.id !== matrixView().pin) previous.classList.add('matrix-score-group');
+            previous.title = group;
+            previous.setAttribute('scope', 'colgroup');
+            previous.setAttribute('aria-label', group);
+            previous.colSpan = 1;
+            groups.append(previous);
+        }
     }
     groups.append(colHead('Evidence', 'action-col'));
     table.children[0].replaceChildren(groups, head);
 }
 function matrixCell(td, column, e, open, suffix) {
     td.classList.add('matrix-cell');
+    if (column.startsGroup) td.classList.add('metric-group-start');
     if (matrixView().pin === column.id) td.classList.add('pinned-col');
     const button = node('button', 'cell-inspect'); button.type = 'button';
     button.id = slug('cell', suffix, e.system, e.machine, e.campaign_id || e.run_id || e.date, column.id);
@@ -144,11 +161,11 @@ function matrixNoMatches(body, count) {
 function renderMatrixTools() {
     const columns = matrixCatalog(), view = matrixView(), visible = matrixColumns();
     el('matrix-search').value = view.search;
-    el('matrix-filter-toggle').setAttribute('aria-controls', `${state.suite}-filters`);
-    el('matrix-filter-toggle').setAttribute('aria-expanded', String(view.filters));
+    const filterToggle = el('matrix-filter-toggle');
+    filterToggle.setAttribute('aria-controls', `${state.suite}-filters`);
+    filterToggle.setAttribute('aria-expanded', String(view.filters));
     el(`${state.suite}-filters`).classList.toggle('filters-expanded', view.filters);
-    el('column-count').textContent = `${visible.length} columns`;
-    el('matrix-summary').textContent = `${visible.length} of ${columns.length} dimensions · ${view.search ? 'Search hides rows, not score inputs' : 'Select a value to inspect its evidence'}`;
+    el('column-count').textContent = `${visible.length}/${columns.length}`;
     el('matrix-share-status').textContent = '';
     renderColumnOptions();
 }
@@ -190,7 +207,11 @@ function applyMatrixHash(params) {
     view.sort = matrixCatalog().some(c => c.id === params.metric && visible.has(c.id) && !c.score && !c.workflow) ? params.metric : ''; view.descending = params.direction === 'desc';
 }
 function wireMatrix() {
-    el('matrix-filter-toggle').addEventListener('click', () => { matrixView().filters = !matrixView().filters; renderMatrixTools(); });
+    el('matrix-filter-toggle').addEventListener('click', () => {
+        matrixView().filters = !matrixView().filters;
+        renderMatrixTools();
+        syncScrollHints();
+    });
     el('matrix-search').addEventListener('input', event => { matrixView().search = event.target.value; matrixView().pages = {}; writeHash(boardHash()); render(); });
     el('column-search').addEventListener('input', renderColumnOptions);
     wireChips([el('matrix-columns')]);

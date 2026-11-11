@@ -220,7 +220,7 @@ function macroGroup(g, keys) {
     const title = g.nativeOnly ? 'Agent workflows (Native-only)' : g.profileLabel ? `Agent workflows (${g.profileLabel})` : 'Agent workflows';
     heading.append(node('h2', '', title),
         node('span', 'group-count', `${matrixCount(g.rows)} · ${matrixSortNote(workflow(state.rank).name)}`));
-    if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Shading: darker mint is closer to the fastest completion time in its column'));
+    if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Shading: deeper violet is closer to the fastest completion time in its column', 'column'));
     box.append(heading, macroTable(g, keys));
     return box;
 }
@@ -274,7 +274,7 @@ function renderMacro() {
             group: `${first.group}${first.native_only ? '-native-only' : ''}${prof !== 'local_single_host' ? `-${prof}` : ''}`,
             rows,
             nativeOnly: Boolean(first.native_only),
-            profileLabel: !first.native_only && stdCohorts.length > 1 ? prof : '',
+            profileLabel: !first.native_only && stdCohorts.length > 1 ? PROFILE_LABELS[prof] : '',
         };
     });
     // Without any campaign the table shell stays, with one honest row: no fabricated result.

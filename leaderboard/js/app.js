@@ -83,16 +83,15 @@ function reveal(focus = false) {
     if (box.top < 0 || box.top > window.innerHeight * .6) el(id).scrollIntoView({block: 'start'});
     if (focus) el(id === 'dataset' && params.operation ? `operation-${state.op}` : id === 'workflows' && params.workflow ? `workflow-${state.workflow}` : HEADINGS[id]).focus({preventScroll: true});
 }
-// The suites are tabs on the board card: arrow keys, Home and End move between them, and the active tab alone is in the tab order.
-const SUITES = {macro: ['Agent workflows', () => plural(Object.keys(SCENARIOS).length, 'agent workflow')], micro: ['Operations', () => plural(suiteRows.length, 'operation')]};
+// Arrow keys, Home and End move between suites. Only the active tab is in the tab order.
+const SUITES = {macro: 'Agent workflows', micro: 'Operations'};
 function selectSuite(k) { state.suite = k; writeHash(boardHash()); render(); el(`tab-${k}`).focus(); }
 function renderTabs() {
-    el('selectors-suite').replaceChildren(...Object.entries(SUITES).map(([k, [name, sub]]) => {
-        const tab = node('button', 'suite-tab'), copy = node('span', 'suite-copy');
+    el('selectors-suite').replaceChildren(...Object.entries(SUITES).map(([k, name]) => {
+        const tab = node('button', 'suite-tab');
         tab.type = 'button'; tab.id = `tab-${k}`; tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', String(state.suite === k)); tab.setAttribute('aria-controls', `${k}-view`); tab.tabIndex = state.suite === k ? 0 : -1;
-        copy.append(node('span', 'suite-name', name), node('span', 'suite-desc', sub()));
-        tab.append(icon(ICON[k], 'icon suite-icon'), copy);
+        tab.append(icon(ICON[k], 'icon suite-icon'), name);
         tab.addEventListener('click', () => selectSuite(k));
         tab.addEventListener('keydown', event => { const to = {ArrowLeft: 'macro', ArrowRight: 'micro', Home: 'macro', End: 'micro'}[event.key]; if (to) { event.preventDefault(); selectSuite(to); } });
         return tab;
@@ -107,7 +106,11 @@ function render() {
     if (!PROD) el('nav-run').href = state.suite === 'macro' ? 'run.html#agent-workflows' : 'run.html';  // the wizard opens on the suite in view
     el('nav-method').href = state.suite === 'macro' ? '#macro-guide' : '#methodology';
     renderTabs(); renderMatrixTools();
-    for (const k of Object.keys(SUITES)) el(`${k}-view`).hidden = el(`${k}-more`).hidden = state.suite !== k;
+    for (const k of Object.keys(SUITES)) {
+        const inactive = state.suite !== k;
+        el(`${k}-view`).hidden = el(`${k}-more`).hidden = el(`${k}-meta`).hidden = inactive;
+    }
+    el('matrix-try').hidden = state.suite !== 'micro';
     if (state.suite === 'macro') renderMacro(); else renderMicro();
     scrollers.filter(([box]) => box.children[0].classList.contains('matrix')).forEach(([box], index) => {
         if (positions[index]) [box.scrollLeft, box.scrollTop] = positions[index];
