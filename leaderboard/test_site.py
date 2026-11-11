@@ -59,6 +59,8 @@ class Board(unittest.TestCase):
         for name in site.PAGES["local"]:
             (self.board / name).parent.mkdir(exist_ok=True)
             (self.board / name).write_text(f"<!-- {name} -->")
+        for rel in site.FONTS:
+            shutil.copy(BOARD / rel, self.board / rel)
         (self.board / "workflow-diagrams").mkdir()
         for rel in site.WORKFLOW_DIAGRAMS:
             shutil.copy(BOARD / rel, self.board / rel)  # the real rendered maps: binary assets the site must carry byte for byte
@@ -142,7 +144,7 @@ class Local(Board):
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
         self.assertEqual((data["data"], data["excluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
-        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock, Markdown or raw record")
+        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock, Markdown or raw record")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["local", "prod"], "the two phases are isolated directories")
         self.assertTrue((local / "run.html").exists(), "building prod did not touch local")
         alpha = self.assemble("alpha")
@@ -181,6 +183,19 @@ class Local(Board):
     def test_the_page_loads_exactly_the_published_scripts_in_order(self):
         """A script the page loads but the site leaves out would 404 in production; the order is the load order."""
         self.assertEqual(tuple(re.findall(r'<script src="(js/[^"]+)"></script>', (BOARD / "index.html").read_text())), site.SCRIPTS)
+
+    def test_all_phases_bundle_the_font_and_license_without_review_assets(self) -> None:
+        (self.board / "fonts" / "draft.woff2").write_bytes(b"review only")
+        (self.board / "references").mkdir()
+        (self.board / "references" / "paper.pdf").write_bytes(b"private draft")
+        (self.board / "mock.css").write_text("/* review only */")
+        for phase in site.PHASES:
+            target = self.assemble(phase)
+            for rel in site.FONTS:
+                self.assertEqual((target / rel).read_bytes(), (BOARD / rel).read_bytes())
+            self.assertEqual([rel for rel in self.files(target) if rel.startswith("fonts/")], sorted(site.FONTS))
+            self.assertFalse((target / "references").exists())
+            self.assertFalse((target / "mock.css").exists())
 
     def test_pages_name_scripts_and_styles_by_content(self):
         """A changed script or stylesheet gets a new URL, so a browser never runs a cached old file against a new page."""
@@ -380,7 +395,7 @@ class Manifest(Board):
         data = self.read(self.assemble("prod"))
         self.assertEqual([e["source"] for e in data["data"]], [official])
         self.assertTrue(all("source" in e for e in data["data"]), "no mock row stands in for an unpublished system")
-        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]))
+        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.WORKFLOW_DIAGRAMS]))
         for newer in ({"error": "newer unpublished failure"}, self.payload(date="2026-10-01")):
             self.write(newer, day_dir="20261001")
             data = self.read(self.assemble("prod"))

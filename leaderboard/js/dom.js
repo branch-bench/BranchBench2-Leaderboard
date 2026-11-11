@@ -1,6 +1,6 @@
 /* Shared helpers for the leaderboard page: DOM building, number formats, design tokens, tables and the
    small controls every board reuses. The page loads plain scripts in order (dom, details, scenes, micro,
-   macro, app). They share one global scope and, unlike ES modules, still run from a file:// preview. */
+   macro, matrix, insights, analysis, app). They share one global scope and, unlike ES modules, still run from a file:// preview. */
 const el = id => document.getElementById(id);
 function node(tag, className = '', text) {
     const element = document.createElement(tag);
@@ -22,6 +22,11 @@ const seconds = value => value === null ? 'Failed' : `${value.toLocaleString('en
 const ordinal = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const gib = (bytes, digits) => typeof bytes === 'number' ? `${(bytes / 2 ** 30).toFixed(digits)} GiB` : null;
 const uniq = values => [...new Set(values)].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
+const PROFILE_LABELS = {
+    local_single_host: 'Local single-host',
+    economic_single_vm: 'Economic single-VM',
+    paper_separated_vms: 'Paper separated VMs',
+};
 
 // Colors are defined once, as tokens in styles.css. Code that paints pixels itself (the Canvas scenes) reads them from there.
 const tokenCache = new Map();
@@ -46,18 +51,12 @@ function bestMark(text = 'Fastest') {
     mark.append(icon(ICON.check));
     return mark;
 }
-// A thin bar whose length is a share of its track; the number beside it carries the value.
-function bar(share, className = 'bar') {
-    const track = node('span', className), fill = node('span', 'bar-fill'); track.setAttribute('aria-hidden', 'true');
-    fill.style.width = `${Math.max(2, Math.min(100, share * 100)).toFixed(1)}%`;
+// Raw durations use a zero-based linear scale. Exact values remain beside the bars.
+function durationBar(time, maximum) {
+    const track = node('span', 'duration-track'), fill = node('span', 'duration-fill');
+    track.setAttribute('aria-hidden', 'true');
+    fill.style.width = `${(time / maximum * 100).toFixed(3)}%`;
     track.append(fill);
-    return track;
-}
-// Every bar on the page means the same thing: its length is a time against the slowest compared time, so a longer bar
-// is slower, and the tick marks the fastest. With nothing to compare there is no bar.
-function timeBar(time, slowest, fastest) {
-    const track = bar(time / slowest, 'bar time-bar'), tick = node('span', 'bar-tick');
-    tick.style.left = `${(fastest / slowest * 100).toFixed(1)}%`; track.append(tick);
     return track;
 }
 // Meta lines wrap between items, never inside one: a date or a machine name stays whole, and a line never ends on a separator.
@@ -66,17 +65,26 @@ function parts(items, className = '') {
     items.filter(Boolean).forEach((text, i) => { if (i) line.append(' '); line.append(node('span', 'nowrap', i ? `· ${text}` : text)); });
     return line;
 }
-// Heat: how close a time is to the fastest in its row or column, painted with the --heat token at that strength. Only a
-// row or column with at least two times is a comparison, so only there does a cell get a background or a fastest mark.
+// Five tints of the information color show closeness to the fastest comparable result.
+// Only a row or column with at least two times receives shading or a fastest mark.
 const compared = times => times.filter(t => t !== null).length >= 2;
 function shade(cell, fastest, value) {
     cell.classList.add('heat');
-    cell.style.setProperty('--strength', (0.03 + (value === 0 ? 1 : fastest / value) * 0.1).toFixed(3));
+    const ratio = value === 0 ? 1 : fastest / value;
+    // The square root keeps useful differences visible among slower results.
+    cell.setAttribute('data-heat', String(Math.max(1, Math.ceil(Math.sqrt(ratio) * 5))));
 }
-// The key to the shading, shown beside every table or panel that shades.
-function heatKey(label) {
+// The key to the five performance tints, shown beside each comparison.
+function heatKey(label, dimension) {
     const key = node('span', 'heat-key'); key.setAttribute('role', 'img'); key.setAttribute('aria-label', label);
-    key.append(node('span', '', 'Slower'), node('span', 'heat-ramp'), node('span', '', 'Faster'));
+    const ramp = node('span', 'heat-ramp');
+    ramp.setAttribute('aria-hidden', 'true');
+    for (const level of [1, 2, 3, 4, 5]) {
+        const sample = node('span', 'heat');
+        sample.setAttribute('data-heat', String(level));
+        ramp.append(sample);
+    }
+    key.append(node('span', 'heat-scope', `Per ${dimension}`), ramp, node('span', '', 'Closer to fastest'));
     return key;
 }
 
@@ -153,14 +161,12 @@ function ranksOf(sorted, key, value) {
     return rank;
 }
 
-// A named system has one identity color, its --sys-* token, for its icon and its chart marks. The stylesheet binds icons
-// by data-system; a chart mark of any other system takes a series color by its position in the data.
 const systemSlug = e => e.system.toLowerCase().replace(/\s+/g, '-');
 const slug = (...words) => words.map(w => encodeURIComponent(w)).join(':');  // a stable id from a row's identity; distinct identities never share one
-// A system's own token, else a series color by its place in the microbench data; a row from elsewhere takes the neutral one.
-function seriesColor(e) {
-    const named = `--sys-${systemSlug(e)}`;
-    return token(named) ? `var(${named})` : data.includes(e) ? `var(--series-${data.indexOf(e) % 4 + 1})` : 'var(--sys-other)';
+// A shared marker shape keeps chart legends and plots readable without category hues.
+function seriesShape(e) {
+    const entries = [...data, ...(typeof macroCampaigns === 'undefined' ? [] : macroCampaigns)];
+    return ['circle', 'square', 'diamond', 'triangle'][Math.max(0, entries.indexOf(e)) % 4];
 }
 function systemIcon(e) {
     const mark = node('span', 'system-icon', e.system.slice(0, 1));
@@ -195,7 +201,7 @@ function systemHeader(rank, e, name, meta) {
     return rowHead(identity, 'system-cell');
 }
 
-// The row's one control, in its last column: it opens that row's details. Nothing else in a row is clickable.
+// The final column opens the whole run. Individual measurement cells open their selected evidence.
 function detailsButton(name, open, id) {
     const button = node('button', 'details-button', 'Details'); button.type = 'button'; button.id = id;
     button.setAttribute('aria-haspopup', 'dialog'); button.setAttribute('aria-label', `${name} details`);
@@ -204,21 +210,31 @@ function detailsButton(name, open, id) {
 }
 // Measured times on one scale, fastest first; the fastest is marked only when there is another time to beat. A system
 // without a time is named after them with its outcome, never drawn as a bar.
-function resultName(e, name) { const span = node('span', 'result-name'); span.append(systemIcon(e), node('span', '', name)); return span; }
+function resultName(e, name) { const span = node('span', 'result-name'); span.title = name; span.append(systemIcon(e), node('span', '', name)); return span; }
 function resultBars(label, timed, missing = [], nameOf = e => e.system) {
-    const list = node('ol', 'result-bars'), slowest = timed.length ? timed.at(-1).t : 0, comparison = timed.length >= 2; list.setAttribute('aria-label', label);
+    const chart = node('div', 'duration-comparison'), list = node('ol', 'result-bars');
+    const slowest = timed.length ? timed.at(-1).t : 0, comparison = timed.length >= 2, scaled = comparison && slowest > 0;
+    list.setAttribute('aria-label', `${label}. Shorter duration is faster.`);
+    if (scaled) {
+        const axis = node('div', 'duration-axis'), scale = node('span', 'duration-scale');
+        axis.setAttribute('aria-hidden', 'true');
+        scale.append(node('span', '', seconds(0)), node('span', '', seconds(slowest)));
+        axis.append(node('span', 'duration-instruction', 'Shorter is faster'), scale, node('span', 'duration-value-label', 'Time'), node('span'));
+        chart.append(axis);
+    }
     for (const {e, t} of timed) {
-        const li = node('li'); li.append(resultName(e, nameOf(e)), comparison && slowest ? timeBar(t, slowest, timed[0].t) : node('span'), node('span', 'metric-value', seconds(t)));
-        if (comparison && t === timed[0].t) li.append(bestMark());
+        const li = node('li'); li.append(resultName(e, nameOf(e)), scaled ? durationBar(t, slowest) : node('span'), node('span', 'metric-value', seconds(t)));
+        if (comparison && t === timed[0].t) li.append(node('span', 'duration-fastest', 'Fastest'));
         list.append(li);
     }
     for (const {e, word} of missing) { const li = node('li'); li.append(resultName(e, nameOf(e)), node('span'), node('span', 'cell-missing', word)); list.append(li); }
-    return list;
+    chart.append(list);
+    return chart;
 }
-// A chart's legend names each system beside its color, so identity never rests on color alone.
+// A chart's legend names each configuration beside the same marker used in its plots.
 function chartLegend(systems, nameOf = e => e.system) {
     const legend = node('div', 'chart-legend');
-    for (const e of systems) { const item = node('span', 'chart-key'), dot = node('span', 'chart-swatch'); dot.style.backgroundColor = seriesColor(e); dot.setAttribute('aria-hidden', 'true'); item.append(dot, node('span', '', nameOf(e))); legend.append(item); }
+    for (const e of systems) { const item = node('span', 'chart-key'), dot = node('span', 'chart-swatch'); dot.setAttribute('data-shape', seriesShape(e)); dot.setAttribute('aria-hidden', 'true'); item.append(dot, node('span', '', nameOf(e))); legend.append(item); }
     return legend;
 }
 // A dot plot: a track per row and a dot per system on one horizontal axis, where `at(value)` is a position along it. Each
@@ -238,18 +254,18 @@ function dotPlot(label, rows, systems, ticks, at) {
         for (const d of row.dots) {
             const dot = node('span', 'dotplot-dot'); dot.title = d.title;
             dot.style.left = at(d.value); dot.style.top = `calc(50% + ${((systems.indexOf(d.e) - (n - 1) / 2) * step).toFixed(1)}px)`;
-            dot.style.backgroundColor = seriesColor(d.e); track.append(dot);
+            dot.setAttribute('data-shape', seriesShape(d.e)); track.append(dot);
         }
         line.append(node('span', 'dotplot-label', row.label), track); plot.append(line);
     }
     plot.append(axis);
     return plot;
 }
-// The evidence behind a board, below its card: a heatmap panel beside a column of charts, the two columns ending on one line.
+// A full-width measurement table precedes its paired comparison charts.
 function breakdownSection(title, heading, note, table, charts) {
     const section = node('section', 'breakdown-group'), grid = node('div', 'breakdown'), matrix = node('figure', 'panel heatmap-panel'), caption = node('div', 'panel-head'), side = node('div', 'breakdown-side');
     if (title) section.append(node('h2', 'breakdown-title', title));
-    caption.append(node('h3', '', heading), heatKey('Shading: darker mint is closer to the fastest time within each row'));
+    caption.append(node('h3', '', heading), heatKey('Deeper shading is closer to the fastest time within each row', 'row'));
     matrix.append(caption, node('p', 'panel-note', note), scrolling(table, 'Scroll sideways to compare systems.'));
     side.append(...charts); grid.append(matrix, side); section.append(grid);
     return section;

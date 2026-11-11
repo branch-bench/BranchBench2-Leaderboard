@@ -131,7 +131,7 @@ function groupStats(g, key) {
 // A cell is its result and nothing else: a time, marked and shaded against the fastest in its column when the column
 // compares at least two times, or the workflow's status.
 function macroCell(tr, c, key, stats) {
-    const status = statusOf(c, key), a = c.attempts[key], t = completion(c, key), td = tr.insertCell(), value = node('span', 'wf-value');
+    const status = statusOf(c, key), t = completion(c, key), td = tr.insertCell(), value = node('span', 'wf-value');
     td.className = `wf-cell status-${status}`;
     if (t !== null) {
         const comparison = compared(stats.timed.map(x => x.t));
@@ -140,28 +140,28 @@ function macroCell(tr, c, key, stats) {
         if (comparison) shade(td, stats.fastest, t);
     } else value.append(statusIcon(status), node('span', 'wf-status', STATUS[status].label));
     td.append(value);
-    const unsupported = unsupportedOps(a.evidence);
-    if (unsupported.length) td.append(node('span', 'wf-note', `Unsupported: ${unsupported.join(', ')}`));
-    if (a.outcome.reasons.length) td.title = a.outcome.reasons.join('; ');
-    else if (status === 'timed_out') td.title = 'The deadline ended the attempt; its partial elapsed time is in the details';
 }
 // The workflow board, a data table: a row per campaign, a column per workflow, sorted by one workflow's completion time from
 // its header, and a last column with how many workflows completed beside the row's Details button.
 function macroTable(g, keys, empty = null) {
     const stats = Object.fromEntries(keys.map(k => [k, groupStats(g, k)])), sortable = g.rows.length > 0;
+    const columns = matrixColumns(), values = matrixStats(columns, g.rows);
     const {table, head, body} = dataTable('board workflow-table', `Agent workflows: completion time per system and workflow${sortable ? `, ranked by ${workflow(state.rank).name}` : ''}`, [colHead('System', 'system-col')]);
-    for (const key of keys) {
-        const th = sortable ? sortHeader(workflow(key).name, key === state.rank, state.rankDesc, descending => { state.rank = key; state.rankDesc = descending; writeHash(boardHash()); }, `rank-${key}-${g.group}`) : colHead(workflow(key).name);
-        th.classList.add('wf-col'); head.append(th);
-    }
+    for (const column of columns) head.append(matrixColumnHead(column, g.group, (key, descending) => { state.rank = key; state.rankDesc = descending; }));
     head.append(colHead('Completed', 'done-col'));  // with the row's Details, the table's action column
+    matrixHeaders(table, head, columns);
     const ranked = stats[state.rank] || groupStats(g, state.rank);
-    const order = sortedRows(ranked.timed.map(x => x.c), g.rows.filter(c => !ranked.rank.has(c)).sort((a, b) => a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine)), state.rankDesc);
-    for (const c of order) {
+    const order = matrixOrder(sortedRows(ranked.timed.map(x => x.c), g.rows.filter(c => !ranked.rank.has(c)).sort((a, b) => a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine)), state.rankDesc), columns);
+    for (const c of matrixRows(table, order, g.group)) {
         const tr = body.insertRow();
         const th = systemHeader(ranked.rank.get(c), c, c.system, [`v${c.version}`, c.started.slice(0, 10), c.native_only ? 'Native-only' : null]); tr.append(th);
         if (!ranked.rank.has(c)) th.title = `Not ranked by ${workflow(state.rank).name}: ${STATUS[statusOf(c, state.rank)].label}`;
-        for (const key of keys) macroCell(tr, c, key, stats[key]);
+        for (const column of columns) {
+            let td;
+            if (column.workflow) { macroCell(tr, c, column.key, stats[column.key]); td = tr.children[tr.children.length - 1]; }
+            else td = matrixValue(tr, column, c, values.get(column.id));
+            matrixCell(td, column, c, (opener, selected) => showCampaign(c, opener, selected), g.group);
+        }
         const cell = tr.insertCell(); cell.className = 'done-cell';
         const verified = keys.filter(k => statusOf(c, k) === 'verified').length, strip = node('span', 'status-strip');
         strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `${verified} of ${keys.length} workflows completed`);
@@ -172,8 +172,9 @@ function macroTable(g, keys, empty = null) {
             ...(c.native_only ? ['native-only'] : []));
         line.append(summary, detailsButton(c.system, opener => showCampaign(c, opener), detailId)); cell.append(line);
     }
-    if (!g.rows.length && empty) { const tr = body.insertRow(); tr.className = 'empty-row'; const td = tr.insertCell(); td.setAttribute('colspan', String(keys.length + 2)); td.append(empty); }
-    return scrolling(table, 'Scroll sideways to see every workflow.');
+    if (!g.rows.length && empty) { const tr = body.insertRow(); tr.className = 'empty-row'; const td = tr.insertCell(); td.setAttribute('colspan', String(columns.length + 2)); td.append(empty); }
+    if (g.rows.length && !order.length) matrixNoMatches(body, columns.length);
+    return matrixScrolling(table);
 }
 const MACRO_CHIPS = {
     macroHosted: ['macro-chip-hosted', 'macro-value-hosted', 'macro-selectors-hosted', k => HOSTING[k] || k],
@@ -214,8 +215,8 @@ function macroGroup(g, keys) {
     const box = node('section', 'board-group'), heading = node('div', 'group-heading');
     const title = g.nativeOnly ? 'Agent workflows (Native-only)' : g.profileLabel ? `Agent workflows (${g.profileLabel})` : 'Agent workflows';
     heading.append(node('h2', '', title),
-        node('span', 'group-count', `${plural(g.rows.length, 'system')} · ranked by ${workflow(state.rank).name} · lower is better`));
-    if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Shading: darker mint is closer to the fastest completion time in its column'));
+        node('span', 'group-count', `${matrixCount(g.rows)} · ${matrixSortNote(workflow(state.rank).name)}`));
+    if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Deeper shading is closer to the fastest completion time in each column', 'column'));
     box.append(heading, macroTable(g, keys));
     return box;
 }
@@ -269,13 +270,15 @@ function renderMacro() {
             group: `${first.group}${first.native_only ? '-native-only' : ''}${prof !== 'local_single_host' ? `-${prof}` : ''}`,
             rows,
             nativeOnly: Boolean(first.native_only),
-            profileLabel: !first.native_only && stdCohorts.length > 1 ? prof : '',
+            profileLabel: !first.native_only && stdCohorts.length > 1 ? PROFILE_LABELS[prof] : '',
         };
     });
     // Without any campaign the table shell stays, with one honest row: no fabricated result.
     el('macro-groups').replaceChildren(...macroGroupsShown.length ? macroGroupsShown.map(g => macroGroup(g, keys))
         : [macroTable({group: '', rows: []}, keys, node('span', 'empty-cell', chosen.length ? 'No matches. Adjust or reset the filters.' : 'No published results yet. Results appear here once a validated run is published.'))]);
-    el('macro-breakdowns').replaceChildren(...macroGroupsShown.map(g => macroBreakdown(g, Boolean(g.nativeOnly || g.profileLabel || macroGroupsShown.length > 1))), ...(MACRO.verbs.length ? [verbsScalingSection(MACRO.verbs)] : []));
+    renderMacroAnalysis(macroGroupsShown);
+    el('macro-verb-scaling').replaceChildren(...(MACRO.verbs.length ? [verbsScalingSection(MACRO.verbs)] : []));
+    renderInsights(macroGroupsShown);
     const allExcluded = [...MACRO.excluded.map(x => ({label: `${x.system} / ${x.source.split('/').at(-1)}`, href: PHASE === 'prod' ? null : x.source, reason: x.reason})),
         ...MACRO.verbsExcluded.map(x => ({label: `verbs / ${x.source}`, href: PHASE === 'prod' ? null : x.source, reason: x.reason}))];
     el('macro-excluded').replaceChildren(...allExcluded.length ? [excludedPanel('macro-excluded-panel', 'Runs not on the board', allExcluded)] : []);  // production never links a file it does not serve
@@ -283,16 +286,23 @@ function renderMacro() {
 }
 // A row's details, all in one place: its rank, each workflow against the fastest with that workflow's evidence behind
 // its own disclosure, the other runs of this system on this machine, then provenance.
-function showCampaign(c, opener) {
+function showCampaign(c, opener, selected = null) {
     const g = macroGroupsShown.find(x => x.rows.includes(c)) || {group: c.group, rows: [c]};
     const keys = Object.keys(SCENARIOS), rankStats = groupStats(g, state.rank);
     const body = openDetails(c.system, `v${c.version} · ${c.machine} · ${c.started.slice(0, 10)}`, c.source, opener);
+    if (selected) body.append(node('p', 'selection-context', `Inspecting ${selected.label} · ${selected.key ? 'The selected workflow is expanded below.' : 'Recorded configuration. See the run provenance below.'}`));
+    if (selected && !selected.key) body.append(metaGrid([[selected.label, selected.value(c) ?? 'Not recorded']]));
     const r = rankStats.rank.get(c), t = completion(c, state.rank), reason = c.attempts[state.rank].outcome.reasons[0], alone = rankStats.timed.length === 1;
     body.append(node('p', r ? 'verdict' : 'verdict verdict-unranked', r ? `${ordinal(r)} of ${rankStats.timed.length} by ${workflow(state.rank).name}: ${seconds(t)}${alone ? ', the only completed time in this comparison' : t === rankStats.fastest ? ', the fastest' : rankStats.fastest > 0 ? `, ×${(t / rankStats.fastest).toFixed(2)} the fastest` : ''}.`
         : `Not ranked by ${workflow(state.rank).name}: ${STATUS[statusOf(c, state.rank)].label}${reason ? `, ${reason}` : ''}.`));
-    detailsSection(body, 'Workflows', `${coverageText(c)}. Bars share one scale per workflow and the tick marks the fastest time in this comparison. Open a workflow for its evidence.`);
+    detailsSection(body, 'Workflows', `${coverageText(c)}. Completion times are compared separately within each workflow. Open a workflow for its recorded evidence.`);
     const list = node('div', 'why-list');
-    for (const key of keys) list.append(workflowDetails(c, key, groupStats(g, key)));
+    let selectedEvidence = null;
+    for (const key of keys) {
+        const item = workflowDetails(c, key, groupStats(g, key));
+        if (selected?.key === key) { item.open = true; selectedEvidence = item; }
+        list.append(item);
+    }
     body.append(list);
     const others = [...campaignSlots().values()].find(slot => slot.includes(c)) || [];
     if (others.length > 1) {
@@ -313,6 +323,7 @@ function showCampaign(c, opener) {
     body.append(disclosure('Provenance', metaGrid(provenance(c))));
     if (c.tags && c.tags.length) body.append(tagList(c.tags));
     showDetails();
+    if (selectedEvidence) selectedEvidence.scrollIntoView({block: 'nearest'});
 }
 // One workflow in the details: its time and rank against the fastest, or its status and first reason; open for the evidence.
 function workflowDetails(c, key, stats) {
@@ -321,9 +332,8 @@ function workflowDetails(c, key, stats) {
     const name = node('span', 'why-name'); name.append(node('strong', '', workflow(key).name), node('span', 'row-meta', SCENARIOS[key]));
     const value = node('span', 'why-value');
     if (time !== null) {
-        const slowest = Math.max(...stats.timed.map(x => x.t)), comparison = stats.timed.length >= 2;
+        const comparison = stats.timed.length >= 2;
         value.append(node('span', 'metric-value', seconds(time)), node('span', 'row-meta', comparison ? `${ordinal(stats.rank.get(c))} of ${stats.timed.length}` : 'the only completed time'));
-        if (comparison && slowest) name.append(timeBar(time, slowest, stats.fastest));
     } else value.append(chip(status), node('span', 'row-meta', c.attempts[key].outcome.reasons[0] || ''));
     summary.append(name, value, icon(ICON.chevron, 'icon why-chevron'));
     item.append(summary, attemptBody(c.attempts[key]));
@@ -337,6 +347,8 @@ function attemptBody(a) {
     fact('Status', chip(a.outcome.status), a.outcome.status === 'verified' ? 'All required work verified' : '');  // a failure's first reason already heads this workflow's row
     fact('Completion time', a.outcome.status === 'verified' ? timeOf(a.outcome.completion_sec) : '—', a.outcome.status === 'verified' ? 'Workflow running time including the stop of background traffic; schema and seed setup and database cleanup excluded' : typeof a.outcome.elapsed_sec !== 'number' ? 'No elapsed time recorded' : `Partial elapsed ${seconds(a.outcome.elapsed_sec)}, not a completion time`);
     fact('Setup time', timeOf(a.outcome.setup_sec), 'Schema and seed data, before the clock starts');
+    const unsupported = unsupportedOps(e);
+    if (unsupported.length) fact('Unsupported operations', unsupported.join(', '), 'Recorded by this workflow attempt');
     box.append(outcome);
     if (a.outcome.reasons.length > 1) box.append(tagList(a.outcome.reasons.slice(1), 'attempt-reasons'));  // the others, each named once
     const work = e.work && typeof e.work === 'object' ? e.work : {}, errors = Array.isArray(e.worker_errors) ? e.worker_errors : null, verbs = e.failed_verbs && typeof e.failed_verbs === 'object' ? e.failed_verbs : {};
@@ -388,10 +400,10 @@ function attemptBody(a) {
     if (Array.isArray(e.backend_observations) && e.backend_observations.length) for (const obs of e.backend_observations) if (typeof obs === 'string') opParts.push(node('p', 'fine', `Observation: ${obs}`));
     if (e.backend_observations && typeof e.backend_observations === 'object' && !Array.isArray(e.backend_observations)) for (const [k, v] of Object.entries(e.backend_observations)) opParts.push(node('p', 'fine', `Observation (${k}): ${v}`));
     if (e.metrics && typeof e.metrics === 'object') opParts.push(metaGrid(Object.entries(e.metrics).filter(([, v]) => typeof v !== 'object').map(([k, v]) => [k, typeof v === 'number' ? Number(v.toFixed(4)) : v])));
-    const unsupported = unsupportedOps(e);
-    box.append(node('p', 'fine', unsupported.length ? `Unsupported in this attempt: ${unsupported.join(', ')}.` : `${VERBS.filter(v => record(opCounts[v.toUpperCase()]).ok).length} of ${VERBS.length} branch verbs exercised successfully.`), disclosure('Verbs, SQL breakdown and metrics', ...opParts));
+    if (!unsupported.length) box.append(node('p', 'fine', `${VERBS.filter(v => record(opCounts[v.toUpperCase()]).ok).length} of ${VERBS.length} branch verbs exercised successfully.`));
+    box.append(disclosure('Verbs, SQL breakdown and metrics', ...opParts));
     const raw = node('a', 'text-link', 'Raw attempt JSON '); raw.href = a.source; raw.target = '_blank'; raw.rel = 'noopener';
-    const arrow = node('span', '', '↗'); arrow.setAttribute('aria-hidden', 'true'); raw.append(arrow, node('span', 'sr-only', ' (opens in a new tab)'));
+    raw.append(icon(['M6 3.5h6.5V10M12.5 3.5l-9 9']), node('span', 'sr-only', ' (opens in a new tab)'));
     const tail = node('pre', 'log-tail', child.log_tail); tail.tabIndex = 0; tail.setAttribute('aria-label', 'Last lines of the child log');  // it scrolls, so a keyboard must reach it
     const log = child.log_tail ? [node('p', 'fine', 'Last lines of the child log'), tail] : [];
     box.append(disclosure('Attempt record', metaGrid([['Attempt', a.attempt_id], ['Date', a.date], ['Workload identity SHA-256', a.config_sha256], ['Base config SHA-256', a.base_config_sha256],
@@ -410,24 +422,23 @@ function opCounts(a) {
     const valid = n => n && ['ok', 'failed', 'unsupported'].every(k => counter(n[k])) && typeof n.ok_seconds === 'number' && Number.isFinite(n.ok_seconds) && n.ok_seconds >= 0;
     return counts && typeof counts === 'object' && Object.values(counts).every(valid) ? counts : null;
 }
-// Branch operations: each system's mean time per successful call over every workflow it ran, so an operation that failed
-// and ended a workflow early still shows, with its failures under its time. A row is an operation some system here called.
-function verbTable(campaigns) {
-    const totals = campaigns.map(c => Object.fromEntries(VERBS.map(verb => [verb, Object.values(c.attempts).map(opCounts).filter(Boolean).map(counts => counts[verb.toUpperCase()]).filter(Boolean)
-        .reduce((t, n) => ({ok: t.ok + n.ok, failed: t.failed + n.failed, unsupported: t.unsupported + n.unsupported, seconds: t.seconds + n.ok_seconds}), {ok: 0, failed: 0, unsupported: 0, seconds: 0})])));
+// Include partial attempts in the selected workflow, with failures below each successful-call mean.
+function verbTable(campaigns, key) {
+    const counts = campaigns.map(c => opCounts(c.attempts[key]) || {});
     const {table, body} = dataTable('heatmap', 'Branch operations: mean time per successful call, per system', ['Operation', ...campaigns.map(c => {
         const identity = node('span', 'system-identity'); identity.append(systemIcon(c), node('span', 'system-name', c.system));
         const th = colHead(identity); th.title = `${c.machine} · ${c.started.slice(0, 10)}`;
         return th;
     })]);
     for (const verb of VERBS) {
-        const cells = totals.map(t => t[verb]), means = cells.map(n => n.ok ? n.seconds / n.ok : null), comparison = compared(means), fastest = Math.min(...means.filter(m => m !== null));
+        const cells = counts.map(c => c[verb.toUpperCase()] || {ok: 0, failed: 0, unsupported: 0, ok_seconds: 0});
+        const means = cells.map(n => n.ok ? n.ok_seconds / n.ok : null), comparison = compared(means), fastest = Math.min(...means.filter(m => m !== null));
         if (!cells.some(n => n.ok + n.failed + n.unsupported)) continue;
         const tr = body.insertRow(); tr.append(rowHead(verb[0].toUpperCase() + verb.slice(1), 'row-label'));
         cells.forEach((n, i) => {
             const td = tr.insertCell(), mean = means[i], calls = n.ok + n.failed + n.unsupported, best = comparison && mean === fastest;
             td.className = mean !== null ? best ? 'cell-best' : '' : calls ? 'cell-missing' : 'cell-absent';
-            td.title = calls ? `${fmt(n.ok)} of ${plural(calls, 'call')} succeeded${n.ok ? `, ${seconds(n.seconds)} in all` : ''}` : 'Not called in any workflow';
+            td.title = calls ? `${fmt(n.ok)} of ${plural(calls, 'call')} succeeded${n.ok ? `, ${seconds(n.ok_seconds)} in all` : ''}` : 'Not called in this workflow';
             if (mean !== null && comparison) shade(td, fastest, mean);
             if (best) td.append(bestMark('Fastest in this row'));
             td.append(node('span', 'metric-value', mean !== null ? `${(mean * 1000).toFixed(1)} ms` : !calls ? 'Not called' : n.failed ? 'Failed' : 'Unsupported'));
@@ -438,33 +449,6 @@ function verbTable(campaigns) {
     if (!body.children.length) { const tr = body.insertRow(); tr.className = 'empty-row'; const td = tr.insertCell(); td.setAttribute('colspan', String(campaigns.length + 1)); td.append(node('span', 'empty-cell', 'No branch operations recorded.')); }
     return table;
 }
-// Time in branch operations: for each completed workflow, the share of its operation time spent in the nine branch
-// operations rather than in agent steps. Operation time adds up concurrent workers' calls, so only the share compares.
-function shareChart(campaigns) {
-    const card = node('figure', 'panel dotplot-panel'), keys = Object.keys(SCENARIOS);
-    card.append(node('h3', '', 'Time in branch operations'), node('p', 'panel-note', 'Share of each completed workflow\'s successful operation time (branch verbs plus EXEC, including background traffic) spent in branch operations.'));
-    const rows = keys.map(key => ({label: workflow(key).name, dots: campaigns.flatMap(c => {
-        const counts = statusOf(c, key) === 'verified' && opCounts(c.attempts[key]);
-        if (!counts) return [];
-        const branch = VERBS.reduce((sum, verb) => sum + (counts[verb.toUpperCase()]?.ok_seconds ?? 0), 0), total = branch + (counts.EXEC?.ok_seconds ?? 0);
-        return total ? [{e: c, value: branch / total, title: `${c.system} · ${workflow(key).name}: ${Math.round(branch / total * 100)}% in branch operations, ${seconds(branch)} of ${seconds(total)}`}] : [];
-    })}));
-    const shares = rows.flatMap(r => r.dots.map(d => d.value)), percent = v => `${Math.round(v * 100)}%`;
-    if (!shares.length) { card.append(node('p', 'chart-empty', 'No completed workflow recorded its operation time.')); return card; }
-    const shown = campaigns.filter(c => rows.some(r => r.dots.some(d => d.e === c))), gaps = rows.some(r => r.dots.length < campaigns.length);
-    card.append(dotPlot(`Share of operation time in branch operations across ${plural(keys.length, 'workflow')}, from ${percent(Math.min(...shares))} to ${percent(Math.max(...shares))}.`, rows, campaigns,
-        [0, 0.25, 0.5, 0.75, 1].map(v => ({value: v, text: percent(v)})), v => `${(v * 100).toFixed(2)}%`),
-        chartLegend(shown), node('p', 'panel-note', `Operation time adds up every worker's calls, so it can exceed the completion time.${gaps ? ' A workflow that did not complete has no dot.' : ''}`));
-    return card;
-}
-// The evidence behind a comparison group, below the card: its branch operations beside where its operation time goes,
-// systems in name order.
-function macroBreakdown(g, named) {
-    const c = g.rows[0], campaigns = [...g.rows].sort((a, b) => a.system.localeCompare(b.system));
-    return breakdownSection(named ? [g.nativeOnly ? 'Native-only mode' : g.profileLabel || null, (c.environment || {}).cpu, c.machine, `revision ${c.commit.slice(0, 7)}`].filter(Boolean).join(' · ') : null, 'Branch operations',
-        'Mean time per successful call over every workflow each system ran, shaded within each row.', verbTable(campaigns), [shareChart(campaigns)]);
-}
-
 // ---------------------------------------------------------------- Workflow definitions
 const DIAGRAM_HEIGHTS = {rl_env: 360, context_mgmt: 400, multi_agent: 352, dev_agent: 352, ops_agent: 376, data_agent: 400};  // CSS px of each 2x PNG
 function diagramImage(key, spec) {

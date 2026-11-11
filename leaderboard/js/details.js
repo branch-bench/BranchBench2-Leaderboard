@@ -4,7 +4,10 @@
 const detailsDialog = el('run-dialog');
 let detailsOpener = null;
 function openDetails(title, subtitle, source, opener) {
+    const previous = el(detailsOpener);
+    if (previous) previous.removeAttribute('aria-expanded');
     detailsOpener = opener.id;
+    opener.setAttribute('aria-expanded', 'true');
     el('run-title').textContent = title; el('run-subtitle').replaceChildren(parts(subtitle.split(' · ')));
     el('run-source').hidden = !source; if (source) el('run-source').href = source; else el('run-source').removeAttribute('href');
     const body = el('run-body'); body.replaceChildren();
@@ -19,7 +22,7 @@ function showDetails() {
 }
 function wireDetails() {
     el('close-run').addEventListener('click', () => detailsDialog.close());
-    detailsDialog.addEventListener('close', () => { const opener = el(detailsOpener); if (opener) opener.focus(); });
+    detailsDialog.addEventListener('close', () => { const opener = el(detailsOpener); if (opener) { opener.removeAttribute('aria-expanded'); opener.focus(); } });
     detailsDialog.addEventListener('click', event => {  // a click on the backdrop, outside the panel, closes it
         if (event.target !== detailsDialog) return;
         const box = detailsDialog.getBoundingClientRect();

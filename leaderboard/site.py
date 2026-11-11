@@ -47,11 +47,12 @@ from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 PHASES = ("prod", "alpha", "local")
 SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
-SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "app"))
+SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "matrix", "insights", "analysis", "app"))
+FONTS = ("fonts/roboto-latin-variable.woff2", "fonts/Roboto-OFL.txt")
 PAGES = {
-    "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
-    "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
-    "local": ("index.html", "run.html", "architecture.html", "styles.css", *SCRIPTS),
+    "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),
+    "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),
+    "local": ("index.html", "run.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),
 }
 # The six agent-workflow process maps, rendered from workflow-diagrams/source.html, which itself is a build input and is never published.
 WORKFLOW_DIAGRAMS = tuple(f"workflow-diagrams/{key}.png" for key in ("rl_env", "context_mgmt", "multi_agent", "dev_agent", "ops_agent", "data_agent"))

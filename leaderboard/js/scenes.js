@@ -177,6 +177,11 @@ function mountScene(key, raw, alt, host, fallback) {
     scene.done = Boolean(motion && motion.matches) || played.has(key);  // the complete history at once: no frame loop, no viewport watching
     draw();
     scene.ro = new ResizeObserver(draw); scene.ro.observe(host);  // a static or finished scene still follows its host's width and the device pixel ratio
+    document.fonts.ready.then(() => {
+        if (scene.key !== key || !canvas.isConnected) return;
+        compiled.layoutKey = null;
+        draw();
+    });
     if (scene.done) return;
     const frame = now => {
         scene.elapsed = (now - scene.started) / 1000; scene.raf = 0;
