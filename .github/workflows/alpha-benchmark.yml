@@ -9,6 +9,15 @@ on:
         description: Comma-separated systems to rerun at the current pin. Empty follows engine main.
         required: false
         type: string
+      lane:
+        description: Benchmark lane. Scheduled runs use micro.
+        required: true
+        default: micro
+        type: choice
+        options:
+          - micro
+          - macro
+          - all
 
 permissions:
   contents: write
@@ -55,12 +64,14 @@ jobs:
       - name: Benchmark on a fresh worker and publish to the alpha frontend
         id: benchmark
         if: steps.select.outputs.systems != ''
+        env:
+          BENCHMARK_LANE: ${{ inputs.lane || 'micro' }}
         run: |
           uv sync --frozen
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
-            --systems "${{ steps.select.outputs.systems }}" --preset mini --lane micro --batch-deadline-min 60
+            --systems "${{ steps.select.outputs.systems }}" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 60
 
       - name: Remove compute after success, failure, or cancellation
         if: always() && steps.benchmark.outcome != 'skipped'

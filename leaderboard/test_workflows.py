@@ -15,7 +15,11 @@ class Workflows(unittest.TestCase):
         self.assertIn("runs-on: [self-hosted, branchbench-controller]", workflow)
         self.assertIn("git ls-remote https://github.com/branch-bench/BranchBench2.git refs/heads/main", workflow)
         self.assertIn("aws_alpha.sh run", workflow)
-        self.assertIn("--preset mini --lane micro", workflow)
+        self.assertIn("BENCHMARK_LANE: ${{ inputs.lane || 'micro' }}", workflow)
+        self.assertIn('--preset mini --lane "$BENCHMARK_LANE"', workflow)
+        self.assertIn("default: micro", workflow)
+        for lane in ("micro", "macro", "all"):
+            self.assertIn(f"          - {lane}", workflow)
         self.assertIn("if: always() && steps.benchmark.outcome != 'skipped'", workflow)
         self.assertIn("aws_alpha.sh collapse", workflow)
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
