@@ -178,6 +178,12 @@ class Launcher(unittest.TestCase):
                 self.assertEqual(request("/README.md")[0], 404, "Markdown documentation is not a page")
                 self.assertEqual(request("/requirements/README.md")[0], 404)
                 self.assertEqual(request("/mock/tiger.json")[0], 404, "a mock file is not a record and is never served")
+                for name in ("dolt-8-micro", "dolt-8-campaign", "dolt-8-rl_env"):
+                    status, payload = request(f"/demo/{name}.json")
+                    self.assertEqual(status, 200 if local else 404, "demo evidence is local-only")
+                    if local:
+                        self.assertTrue(json.loads(payload)["demo"])
+                self.assertEqual(request("/demo/")[0], 404)
                 self.assertEqual(request(f"/{board.smoke}")[0], 200 if non_prod else 404, "a smoke campaign is never served by production")
                 self.assertEqual(request(f"/{board.smoke_attempt}")[0], 200 if non_prod else 404)
                 self.assertEqual(request(f"/{board.unpublished}")[0], 200 if non_prod else 404, "a valid result the manifest does not name is not downloadable in production")

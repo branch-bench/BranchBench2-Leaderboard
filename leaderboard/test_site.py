@@ -132,11 +132,10 @@ class Local(Board):
         self.write_campaign(dict(CAMPAIGN))
         local = self.assemble("local")
         data = self.read(local)
-        self.assertEqual(data["site"], {"phase": "local"})
+        self.assertEqual(data["site"], {"phase": "local", "demo": True})
         self.assertEqual(sorted(data["systems"]), connector_names())
-        self.assertEqual([(e["system"], "source" in e) for e in data["data"]], [("Doltgres", True), ("Neon", False), ("Tiger Cloud", False), ("Xata", False)], "mock rows follow the real ones and link to no record")
-        self.assertFalse([k for e in data["data"] for k in ("mock", "basis", "note") if k in e], "a mock row looks like any other row")
-        self.assertEqual([c["preset"] for c in data["macroCampaigns"]], ["mini"], "a quick campaign is a result on the machine that ran it")
+        self.assertEqual([(e["system"], "source" in e) for e in data["data"] if not e.get("demo")], [("Doltgres", True), ("Neon", False), ("Tiger Cloud", False), ("Xata", False)], "existing rows remain unchanged beside the demo cohorts")
+        self.assertEqual([c["preset"] for c in data["macroCampaigns"] if not c.get("demo")], ["mini"], "a quick campaign is a result on the machine that ran it")
         self.assertIn("run.html", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page"); self.assertNotIn("mock/neon.json", self.files(local))
         self.assertIn("dolt/results/20260930/box.json", self.files(local))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(local))
@@ -157,6 +156,37 @@ class Local(Board):
         self.assertIn("dolt/results/20260930/box.json", self.files(alpha))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["alpha", "local", "prod"], "all three phases are isolated directories")
+
+    def test_demo_cohorts_are_local_and_keep_downloadable_evidence_separate(self):
+        local = self.assemble("local")
+        data = self.read(local)
+        rows = [row for row in data["data"] if row.get("demo")]
+        campaigns = data["macroCampaigns"]
+        self.assertEqual((len(rows), len(campaigns)), (14, 14))
+        for cpus in (8, 16):
+            micro = [row for row in rows if row["environment"]["cpus"] == cpus]
+            macro = [row for row in campaigns if row["environment"]["cpus"] == cpus]
+            self.assertEqual({row["system"] for row in micro}, {row["system"] for row in macro})
+            self.assertEqual(len(micro), 7)
+            self.assertEqual(len({json.dumps(row["environment"], sort_keys=True) for row in micro + macro}), 1)
+        attempts = [attempt for campaign in campaigns for attempt in campaign["attempts"].values()]
+        self.assertEqual({attempt["outcome"]["status"] for attempt in attempts}, {"verified", "incomplete", "failed", "timed_out"})
+        self.assertTrue(any(attempt["evidence"]["unsupported_ops"] for attempt in attempts))
+        for record in rows + campaigns + attempts:
+            self.assertTrue(record["source"].startswith("demo/"))
+            raw = json.loads((local / record["source"]).read_text())
+            self.assertTrue(raw["demo"])
+            self.assertIn("not benchmark measurements", raw["note"])
+        self.assertFalse((self.board / "demo").exists(), "fixtures never become benchmark inputs")
+        for phase in ("alpha", "prod"):
+            target = self.assemble(phase)
+            published = self.read(target)
+            self.assertNotIn("demo", published["site"])
+            self.assertFalse(any(row.get("demo") for row in published["data"] + published["macroCampaigns"]))
+            self.assertFalse((target / "demo").exists())
+        self.publish({"micro": [rows[0]["source"]], "macro": []})
+        with self.assertRaises(site.SiteError):
+            self.assemble("prod")
 
     def test_every_shipped_page_links_only_to_shipped_files_and_never_to_markdown(self):
         """A relative href or src on a shipped page resolves to a file of the same phase,
@@ -499,7 +529,7 @@ class Manifest(Board):
         self.publish({"micro": [], "macro": [rel, twin]})
         with self.assertRaisesRegex(site.SiteError, "selected more than once|also selected at"):
             self.assemble("prod")
-        self.assertEqual(len(self.read(self.assemble("local"))["macroCampaigns"]), 1, "the default build is unchanged: the newest record of a campaign wins")
+        self.assertEqual(len([c for c in self.read(self.assemble("local"))["macroCampaigns"] if not c.get("demo")]), 1, "the newest measured record of a campaign still wins")
         self.publish({"micro": [], "macro": [rel]})
         self.write_macro(attempt_payload(attempt_id="bb_1000ffff", scenario="rl_env", campaign=campaign, date="2026-10-11"), day=self.day)
         with self.assertRaisesRegex(site.SiteError, "2 attempts in one campaign"):

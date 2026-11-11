@@ -290,6 +290,7 @@ function showCampaign(c, opener, selected = null) {
     const g = macroGroupsShown.find(x => x.rows.includes(c)) || {group: c.group, rows: [c]};
     const keys = Object.keys(SCENARIOS), key = selected?.key || state.rank, rankStats = groupStats(g, key);
     const body = openDetails(c.system, `v${c.version} · ${c.machine} · ${c.started.slice(0, 10)}`, c.source, opener);
+    if (c.demo) body.append(node('p', 'notice', 'Demo data. Timings and outcomes are illustrative, not measured.'));
     if (selected && !selected.key) {
         const configuration = resultHeading(body, selected.label);
         configuration.append(metaGrid([[selected.label, selected.value(c) ?? 'Not recorded']]));

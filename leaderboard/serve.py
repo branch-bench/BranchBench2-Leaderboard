@@ -129,7 +129,8 @@ class Handler(SimpleHTTPRequestHandler):
                   and ((parts[1] == "results" and parts[3].endswith(".json"))
                        or (parts[1] == "macro" and parts[3].endswith(".json")
                            and any(r.fullmatch(parts[3].removesuffix(".json")) for r in (ATTEMPT_RE, CAMPAIGN_FILE_RE)))))
-        if ((path not in STATIC[self.phase] and not result)
+        demo = self.phase == "local" and len(parts) == 2 and parts[0] == "demo" and parts[1].endswith(".json")
+        if ((path not in STATIC[self.phase] and not result and not demo)
                 or not Path(self.translate_path(path)).resolve().is_relative_to((site.SITE / self.phase).resolve())):
             self.send_error(404)
             return None

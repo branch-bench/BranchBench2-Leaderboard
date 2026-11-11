@@ -147,6 +147,7 @@ function render() {
     syncScrollHints();
 }
 
+el('demo-notice').hidden = PHASE !== 'local' || !site.demo;
 if (PROD) el('nav-run').remove();  // production has no run wizard
 if (PHASE === 'prod') el('phase-badge').remove();
 else {

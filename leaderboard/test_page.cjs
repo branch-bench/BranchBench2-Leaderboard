@@ -142,7 +142,7 @@ function mount(data = [], excluded = [], macro = null, hash = '', phase = 'local
     elements.get('workflow-scene').clientWidth = width;
     document.body = new Element('body', document); document.documentElement = new Element('html', document);
     const setTimeout = (callback, ms) => timers.push({callback, ms}), clearTimeout = id => { if (id) timers[id - 1] = null; };
-    const context = vm.createContext({URLSearchParams, document, suite, data, excluded, setTimeout, clearTimeout, site: {phase},
+    const context = vm.createContext({URLSearchParams, document, suite, data, excluded, setTimeout, clearTimeout, site: {phase, demo: data.some(e => e.demo) || macro?.campaigns.some(c => c.demo)},
         ...(macro ? {macroSuite: macro.suite, macroCampaigns: macro.campaigns, macroExcluded: macro.excluded, verbs: macro.verbs || []} : {}),
         requestAnimationFrame: callback => frames.push(callback), cancelAnimationFrame: id => { frames[id - 1] = null; },
         performance: {now: () => clock.now}, getComputedStyle: e => ({getPropertyValue: computed, transform: e.style.transform}),
@@ -395,8 +395,7 @@ const bare = mount([entry('Measured', 0.06, ['sql']), {...entry('Sample', 0.001,
 classNodes(bodyRows(bare.byClass('summary')[0])[0], 'details-button')[0].click();
 assert.deepEqual([bare.el('run-title').textContent, bare.el('run-source').hidden, classNodes(bare.el('run-body'), 'inline-more').length, classNodes(bare.el('run-body'), 'notice').length], ['Sample', true, 1, 0]);
 
-// Agent workflows: a separate lane with explicit states, never a score. Every campaign the page receives passed
-// validation in the build, so a row is a result and nothing else: no flag, no caveat, no comparability state.
+// Agent workflows use explicit outcome states, never a score. Measured campaigns pass validation in the build.
 const KEYS = ['rl_env', 'context_mgmt', 'multi_agent', 'dev_agent', 'ops_agent', 'data_agent'];
 const NAMES_6 = ['Agentic RL environment', 'Agent context management', 'Multi-agent collaboration', 'Agentic development', 'Operations agent', 'Data agent'];
 const checks = (passed, failed = 0, notApplicable = 0, enabled = true) => ({enabled, checked: passed + failed, passed, failed, not_applicable: notApplicable, results: [
@@ -925,6 +924,22 @@ assert.equal(alpha.elements.get('phase-badge').textContent, 'alpha');
 assert.equal(alpha.elements.get('phase-badge').getAttribute('data-phase'), 'alpha');
 assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag === 'a').href, 'dolt/macro/20261010/campaign_deadbeef.json', 'Alpha links bundled excluded records');
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
+{
+    const demoData = [{...data[0], demo: true}];
+    const demoMacro = {...macroData, campaigns: [{...macroData.campaigns[0], demo: true}]};
+    const preview = mount(demoData, [], demoMacro, '#agent-workflows');
+    assert.equal(preview.el('demo-notice').hidden, false, 'Local demo comparisons are labeled before the table');
+    classNodes(cellOf('Dolt', 'rl_env', preview), 'cell-inspect')[0].click();
+    assert.match(preview.el('run-body').children[0].textContent, /Demo data.*illustrative, not measured/);
+    preview.el('close-run').click();
+    preview.el('selectors-suite').children[1].click();
+    classNodes(bodyRows(preview.byClass('summary')[0])[0], 'details-button')[0].click();
+    assert.match(preview.el('run-body').children[0].textContent, /Demo data.*illustrative, not measured/);
+    assert.equal(macroPage.el('demo-notice').hidden, true, 'Measured data does not get a demo label');
+    for (const phase of ['alpha', 'prod']) {
+        assert.equal(mount(demoData, [], demoMacro, '', phase).el('demo-notice').hidden, true, 'The demo banner is local-only');
+    }
+}
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
 for (const token of ['Stage 1', 'Stage 2', 'Microbench lane', 'Macrobench lane', 'Stage 4', 'Stage 5', 'aws_alpha.sh', 'aws_worker.sh', 'site.py', 'BranchBench2-Leaderboard', 'PreparedTarget', 'SuiteRequest', 'Adapters, connectors, metadata', 'Alpha benchmark workflow', 'Pin commit to main', 'Controller runner', 'Fresh EC2 worker', 'Private S3 bucket', 'Explicit work accounting']) {

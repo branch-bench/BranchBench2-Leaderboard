@@ -18,8 +18,8 @@ alpha carries what build() and build_macro.build() find (every validated micro r
       and all raw records, without mock rows or the local macOS wizard.
 local carries what build() and build_macro.build() find: the newest micro result per
       system and machine (an invalid or failed newest file is listed as excluded), every
-      campaign that passes validation and the wizard, plus the rows of leaderboard.mock,
-      the one module that knows about mock data.
+      campaign that passes validation and the wizard, plus hosted mock rows and two
+      labeled demo CPU cohorts from leaderboard.mock. Demo records stay in .site/local.
 
 All phases use the same page and the same ingestion; this module only selects and
 copies. Output goes only to <board>/.site/<phase>: it is prepared in a staging
@@ -276,10 +276,11 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
     try:
         macro_suite = {"suite": MACRO_SUITE, "scenarios": SCENARIOS, "outcomes": list(OUTCOMES), "verbs": list(VERBS)}
         js = lambda pairs: "".join(f"const {name} = {json.dumps(value, indent=1)};\n" for name, value in pairs)
-        rows = entries + (mock.entries(board) if phase == "local" else [])
+        demo_rows, demo_campaigns, demo_records = mock.demo(suite, catalog) if phase == "local" else ([], [], {})
+        rows = entries + (mock.entries(board) if phase == "local" else []) + demo_rows
         (staging / "data.js").write_text(
             js((
-                ("site", {"phase": phase}),
+                ("site", {"phase": phase, **({"demo": True} if phase == "local" else {})}),
                 ("suite", suite),
                 ("systems", runnable),
                 ("data", rows),
@@ -288,7 +289,10 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
                 ("verbsExcluded", verbs_excluded),
             ))
         )
-        (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns), ("macroExcluded", macro_excluded))))
+        (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns + demo_campaigns), ("macroExcluded", macro_excluded))))
+        for rel, record in demo_records.items():
+            (staging / rel).parent.mkdir(exist_ok=True)
+            (staging / rel).write_text(json.dumps(record, indent=2) + "\n")
         for rel in [*PAGES[phase], *WORKFLOW_DIAGRAMS, *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):
