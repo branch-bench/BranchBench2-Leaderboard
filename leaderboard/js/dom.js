@@ -71,7 +71,7 @@ function parts(items, className = '') {
 const compared = times => times.filter(t => t !== null).length >= 2;
 function shade(cell, fastest, value) {
     cell.classList.add('heat');
-    cell.style.setProperty('--strength', (0.03 + (value === 0 ? 1 : fastest / value) * 0.1).toFixed(3));
+    cell.style.setProperty('--strength', (0.025 + (value === 0 ? 1 : fastest / value) * 0.27).toFixed(3));
 }
 // The key to the shading, shown beside every table or panel that shades.
 function heatKey(label) {

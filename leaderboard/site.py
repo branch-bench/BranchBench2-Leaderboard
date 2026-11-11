@@ -47,7 +47,7 @@ from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 PHASES = ("prod", "alpha", "local")
 SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
-SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "app"))
+SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "matrix", "app"))
 PAGES = {
     "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
     "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS),

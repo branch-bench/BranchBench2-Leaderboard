@@ -149,19 +149,23 @@ function macroCell(tr, c, key, stats) {
 // its header, and a last column with how many workflows completed beside the row's Details button.
 function macroTable(g, keys, empty = null) {
     const stats = Object.fromEntries(keys.map(k => [k, groupStats(g, k)])), sortable = g.rows.length > 0;
+    const columns = matrixColumns(), values = matrixStats(columns, g.rows);
     const {table, head, body} = dataTable('board workflow-table', `Agent workflows: completion time per system and workflow${sortable ? `, ranked by ${workflow(state.rank).name}` : ''}`, [colHead('System', 'system-col')]);
-    for (const key of keys) {
-        const th = sortable ? sortHeader(workflow(key).name, key === state.rank, state.rankDesc, descending => { state.rank = key; state.rankDesc = descending; writeHash(boardHash()); }, `rank-${key}-${g.group}`) : colHead(workflow(key).name);
-        th.classList.add('wf-col'); head.append(th);
-    }
+    for (const column of columns) head.append(matrixColumnHead(column, g.group, (key, descending) => { state.rank = key; state.rankDesc = descending; }));
     head.append(colHead('Completed', 'done-col'));  // with the row's Details, the table's action column
+    matrixHeaders(table, head, columns);
     const ranked = stats[state.rank] || groupStats(g, state.rank);
-    const order = sortedRows(ranked.timed.map(x => x.c), g.rows.filter(c => !ranked.rank.has(c)).sort((a, b) => a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine)), state.rankDesc);
-    for (const c of order) {
+    const order = matrixOrder(sortedRows(ranked.timed.map(x => x.c), g.rows.filter(c => !ranked.rank.has(c)).sort((a, b) => a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine)), state.rankDesc), columns);
+    for (const c of matrixRows(table, order, g.group)) {
         const tr = body.insertRow();
         const th = systemHeader(ranked.rank.get(c), c, c.system, [`v${c.version}`, c.started.slice(0, 10), c.native_only ? 'Native-only' : null]); tr.append(th);
         if (!ranked.rank.has(c)) th.title = `Not ranked by ${workflow(state.rank).name}: ${STATUS[statusOf(c, state.rank)].label}`;
-        for (const key of keys) macroCell(tr, c, key, stats[key]);
+        for (const column of columns) {
+            let td;
+            if (column.workflow) { macroCell(tr, c, column.key, stats[column.key]); td = tr.children[tr.children.length - 1]; }
+            else td = matrixValue(tr, column, c, values.get(column.id));
+            matrixCell(td, column, c, (opener, selected) => showCampaign(c, opener, selected), g.group);
+        }
         const cell = tr.insertCell(); cell.className = 'done-cell';
         const verified = keys.filter(k => statusOf(c, k) === 'verified').length, strip = node('span', 'status-strip');
         strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', `${verified} of ${keys.length} workflows completed`);
@@ -172,8 +176,9 @@ function macroTable(g, keys, empty = null) {
             ...(c.native_only ? ['native-only'] : []));
         line.append(summary, detailsButton(c.system, opener => showCampaign(c, opener), detailId)); cell.append(line);
     }
-    if (!g.rows.length && empty) { const tr = body.insertRow(); tr.className = 'empty-row'; const td = tr.insertCell(); td.setAttribute('colspan', String(keys.length + 2)); td.append(empty); }
-    return scrolling(table, 'Scroll sideways to see every workflow.');
+    if (!g.rows.length && empty) { const tr = body.insertRow(); tr.className = 'empty-row'; const td = tr.insertCell(); td.setAttribute('colspan', String(columns.length + 2)); td.append(empty); }
+    if (g.rows.length && !order.length) matrixNoMatches(body, columns.length);
+    return matrixScrolling(table);
 }
 const MACRO_CHIPS = {
     macroHosted: ['macro-chip-hosted', 'macro-value-hosted', 'macro-selectors-hosted', k => HOSTING[k] || k],
@@ -214,7 +219,7 @@ function macroGroup(g, keys) {
     const box = node('section', 'board-group'), heading = node('div', 'group-heading');
     const title = g.nativeOnly ? 'Agent workflows (Native-only)' : g.profileLabel ? `Agent workflows (${g.profileLabel})` : 'Agent workflows';
     heading.append(node('h2', '', title),
-        node('span', 'group-count', `${plural(g.rows.length, 'system')} · ranked by ${workflow(state.rank).name} · lower is better`));
+        node('span', 'group-count', `${matrixCount(g.rows)} · ${matrixSortNote(workflow(state.rank).name)}`));
     if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Shading: darker mint is closer to the fastest completion time in its column'));
     box.append(heading, macroTable(g, keys));
     return box;
@@ -283,16 +288,23 @@ function renderMacro() {
 }
 // A row's details, all in one place: its rank, each workflow against the fastest with that workflow's evidence behind
 // its own disclosure, the other runs of this system on this machine, then provenance.
-function showCampaign(c, opener) {
+function showCampaign(c, opener, selected = null) {
     const g = macroGroupsShown.find(x => x.rows.includes(c)) || {group: c.group, rows: [c]};
     const keys = Object.keys(SCENARIOS), rankStats = groupStats(g, state.rank);
     const body = openDetails(c.system, `v${c.version} · ${c.machine} · ${c.started.slice(0, 10)}`, c.source, opener);
+    if (selected) body.append(node('p', 'selection-context', `Inspecting ${selected.label} · ${selected.key ? 'The selected workflow is expanded below.' : 'Recorded configuration. See the run provenance below.'}`));
+    if (selected && !selected.key) body.append(metaGrid([[selected.label, selected.value(c) ?? 'Not recorded']]));
     const r = rankStats.rank.get(c), t = completion(c, state.rank), reason = c.attempts[state.rank].outcome.reasons[0], alone = rankStats.timed.length === 1;
     body.append(node('p', r ? 'verdict' : 'verdict verdict-unranked', r ? `${ordinal(r)} of ${rankStats.timed.length} by ${workflow(state.rank).name}: ${seconds(t)}${alone ? ', the only completed time in this comparison' : t === rankStats.fastest ? ', the fastest' : rankStats.fastest > 0 ? `, ×${(t / rankStats.fastest).toFixed(2)} the fastest` : ''}.`
         : `Not ranked by ${workflow(state.rank).name}: ${STATUS[statusOf(c, state.rank)].label}${reason ? `, ${reason}` : ''}.`));
     detailsSection(body, 'Workflows', `${coverageText(c)}. Bars share one scale per workflow and the tick marks the fastest time in this comparison. Open a workflow for its evidence.`);
     const list = node('div', 'why-list');
-    for (const key of keys) list.append(workflowDetails(c, key, groupStats(g, key)));
+    let selectedEvidence = null;
+    for (const key of keys) {
+        const item = workflowDetails(c, key, groupStats(g, key));
+        if (selected?.key === key) { item.open = true; selectedEvidence = item; }
+        list.append(item);
+    }
     body.append(list);
     const others = [...campaignSlots().values()].find(slot => slot.includes(c)) || [];
     if (others.length > 1) {
@@ -313,6 +325,7 @@ function showCampaign(c, opener) {
     body.append(disclosure('Provenance', metaGrid(provenance(c))));
     if (c.tags && c.tags.length) body.append(tagList(c.tags));
     showDetails();
+    if (selectedEvidence) selectedEvidence.scrollIntoView({block: 'nearest'});
 }
 // One workflow in the details: its time and rank against the fastest, or its status and first reason; open for the evidence.
 function workflowDetails(c, key, stats) {

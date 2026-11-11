@@ -10,7 +10,7 @@ const vm = require('node:vm');
 class Element {
     constructor(tag, document) {
         this.tag = tag; this.ownerDocument = document; this.children = []; this.style = {setProperty(name, value) { this[name] = String(value); }};
-        this.attributes = {}; this.listeners = {}; this.hidden = false;
+        this.attributes = {}; this.listeners = {}; this.hidden = false; this.value = '';
     }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
@@ -142,7 +142,7 @@ const click = id => { const element = document.getElementById(id); assert.ok(ele
 const select = (page, id, value) => { const element = page.el(id); element.value = value; element.change(); assert.equal(page.document.activeElement, element, `${id} keeps focus after a change`); };
 const check = (page, id) => { const box = page.document.getElementById(id); assert.ok(box, id); box.checked = !box.checked; box.change(); assert.equal(page.document.activeElement.id, id, 'A rebuilt checkbox keeps focus'); };
 const firstText = th => typeof th.children[0] === 'string' ? th.children[0] : th.children[0].textContent;
-const headRow = table => table.children.find(e => e.tag === 'thead').children[0].children;
+const headRow = table => table.children.find(e => e.tag === 'thead').children.at(-1).children;
 const bodyRows = table => table.children.find(e => e.tag === 'tbody').children;
 const inside = (page, id, name) => classNodes(page.el(id), name);
 const nameOf = row => classNodes(row, 'system-name')[0];
@@ -216,7 +216,7 @@ assert.equal(elements.get('nav-run').removed, undefined, 'The local phase links 
 assert.doesNotMatch(html, /dev-banner|Development preview|Development diagnostics|Illustrative previews|popover|class="eyebrow"/, 'No preview or development framing, no popovers, no kicker labels');
 const tabs = elements.get('selectors-suite').children;
 assert.equal(elements.get('selectors-suite').getAttribute('role'), 'tablist');
-assert.deepEqual(tabs.map(t => t.textContent), ['Macrobench6 agent workflows', `Microbench${suite.rows.length} operations`]);
+assert.deepEqual(tabs.map(t => t.textContent), ['Agent workflows6 agent workflows', `Operations${suite.rows.length} operations`]);
 assert.deepEqual(tabs.map(t => [t.getAttribute('role'), t.getAttribute('aria-selected'), t.tabIndex, t.getAttribute('aria-controls')]), [['tab', 'false', -1, 'macro-view'], ['tab', 'true', 0, 'micro-view']], 'Only the active tab is in the tab order');
 assert.equal(elements.get('micro-view').getAttribute('role'), 'tabpanel'); assert.equal(elements.get('micro-view').getAttribute('aria-labelledby'), 'tab-micro');
 const key = (page, id, name) => { for (const callback of page.document.getElementById(id).listeners.keydown) callback({key: name, preventDefault() {}}); };
@@ -243,16 +243,16 @@ for (const mode of ['first', 'best']) {
     assert.equal(byClass('summary').length, 1, 'One ranking table per hosting group');
     assert.deepEqual(tableScores(page), [[['×1.00', '×1.00', '×1.00'], ['×1.75', '×1.75', '×2.00']]], 'Branch, reads/writes and load scores side by side');
     const table = byClass('summary')[0];
-    assert.deepEqual(headRow(table).map(th => th.textContent.replace('?', '')), ['System', 'First query', 'Reads & writes', 'Load', 'Details'], 'The last column is the row action');
-    assert.deepEqual(headRow(table).map(th => th.getAttribute('aria-sort')), [null, 'ascending', null, null, null], 'The rank is explicitly tied to the first-query score');
+    assert.deepEqual(headRow(table).map(th => th.textContent.replace('?', '')), ['System', 'First query', 'Reads & writes', 'Load', 'Time to first query', 'Branch create', 'Branch connect', 'Point read', 'Range read', 'Insert', 'Point update', 'Range update', 'Load', 'Provisioning', 'Hosting', 'Version', 'Details'], 'The last column is the row action');
+    assert.deepEqual(headRow(table).map(th => th.getAttribute('aria-sort')), [null, 'ascending', ...Array(15).fill(null)], 'The rank is explicitly tied to the first-query score');
     assert.equal(classNodes(table, 'help-trigger').length, 0, 'A header only sorts; the definitions live below the board');
-    assert.deepEqual(headRow(table).map(th => classNodes(th, 'sort-icon').length), [0, 1, 1, 1, 0], 'Every sortable header shows that it sorts');
-    for (const row of bodyRows(table)) { assert.equal(row.children.length, 5); assert.equal(classNodes(row.children[4], 'details-button').length, 1); assert.equal(row.children[0].tag, 'th'); assert.equal(row.children[0].scope, 'row'); for (const td of row.children.slice(1)) assert.equal(td.tag, 'td'); }
+    assert.deepEqual(headRow(table).map(th => classNodes(th, 'sort-icon').length), [0, ...Array(15).fill(1), 0], 'Every sortable header shows that it sorts');
+    for (const row of bodyRows(table)) { assert.equal(row.children.length, 17); assert.equal(classNodes(row.children.at(-1), 'details-button').length, 1); assert.equal(row.children[0].tag, 'th'); assert.equal(row.children[0].scope, 'row'); for (const td of row.children.slice(1)) assert.equal(td.tag, 'td'); }
     assert.deepEqual(bodyRows(table).map(row => classNodes(row, 'rank-number')[0].textContent), ['1', '2']);
     assert.deepEqual(bodyRows(table).map(row => nameOf(row).textContent), ['Tagless', 'Measured']);
     assert.deepEqual(bodyRows(table).map(row => classNodes(row, 'system-meta')[0].children.filter(c => typeof c !== 'string').map(c => c.className)), [['nowrap', 'nowrap'], ['nowrap', 'nowrap']], 'Meta lines wrap between items, never inside one');
     assert.deepEqual(byClass('score-time').map(e => e.textContent), ['0.030s', 'composite', '0.030s', '0.060s', 'composite', '0.060s'], 'A single-workload score shows its elapsed time; a composite says so');
-    assert.deepEqual(byClass('score-cell').map(td => td.style['--strength']), ['0.130', '0.130', '0.130', '0.087', '0.087', '0.080'], 'Scores are shaded against the best in their column, as on the workflow board');
+    assert.deepEqual(byClass('score-cell').map(td => td.style['--strength']), ['0.295', '0.295', '0.295', '0.179', '0.179', '0.160'], 'Scores are shaded against the best in their column, as on the workflow board');
     assert.deepEqual(byClass('score-cell').map(td => classNodes(td, 'best-mark').length), [1, 1, 1, 0, 0, 0], 'The best score in each column is marked');
     assert.equal(byClass('bar').length, 0, 'No bars in the table: a cell is its value');
     assert.ok(table.getAttribute('aria-label').includes('ranked by First query score'));
@@ -272,16 +272,17 @@ for (const mode of ['first', 'best']) {
     const ticks = classNodes(inside(page, 'breakdowns', 'chart-panel')[0], 'chart-tick').map(t => t.textContent);
     assert.deepEqual(ticks, ['×1', '×1.1', '×1.2', '×1.5', '×2', '×1', '×1.1', '×1.2', '×1.5', '×2'], 'Each logarithmic axis gets its own range and readable ticks');
     assert.equal(bodyRows(matrix).length, suite.rows.length + 2);
-    assert.equal(descendants(matrix).filter(e => e.tag === 'input' && e.type === 'checkbox').length, 5, 'Inclusion checkboxes stay in the workload matrix');
+    assert.equal(descendants(elements.get('score-input-options')).filter(e => e.tag === 'input' && e.type === 'checkbox').length, 5, 'Score-input choices remain available in the toolbar');
+    assert.equal(inside(page, 'breakdowns', 'analysis-disclosure')[0].open, undefined, 'Supplemental timing tables do not duplicate the primary matrix by default');
     for (const th of headRow(matrix).slice(1)) assert.match(th.title, /^test · 2026-/);
     assert.equal(classNodes(matrix, 'bar').length, 0, 'Timing cells show raw times, never bars or another ratio');
-    assert.deepEqual(heatmapColors(page), Array.from({length: suite.rows.length + 2}, () => ['0.130', '0.080']).flat());
+    assert.deepEqual(heatmapColors(page), Array.from({length: suite.rows.length + 2}, () => ['0.295', '0.160']).flat());
     assert.equal(classNodes(matrix, 'best-mark').length, suite.rows.length + 2, 'Fastest cells have a non-color indicator');
     assert.deepEqual(classNodes(matrix, 'workload-link').map(a => a.href), [...suite.rows.map(r => `#dataset?operation=${r.op}`), '#dataset?operation=load', '#dataset?operation=provision'], 'Every workload name links to its definition');
     assert.equal(classNodes(matrix, 'help-trigger').length, 0, 'No "?" tab stops between the checkboxes');
     for (const t of [...byClass('summary'), matrix]) {
         assert.ok(t.getAttribute('aria-label'), 'Tables have accessible names');
-        for (const th of descendants(t).filter(e => e.tag === 'th')) assert.ok(['col', 'row'].includes(th.scope));
+        for (const th of descendants(t).filter(e => e.tag === 'th')) assert.ok(['col', 'row', 'colgroup'].includes(th.getAttribute('scope') || th.scope));
     }
     assert.match(elements.get('operation-facts').children[1].textContent, new RegExp(`the board shows the ${mode === 'first' ? 'first try' : 'best repeat'}$`), 'The definition says which try the board shows');
 }
@@ -309,13 +310,13 @@ for (const mode of ['first', 'best']) {
 }
 // The rank metric is chosen from the score column headers; the other scores stay in place.
 click('sort-load-no');
-assert.deepEqual(headRow(byClass('summary')[0]).map(th => th.getAttribute('aria-sort')), [null, null, null, 'ascending', null]);
+assert.deepEqual(headRow(byClass('summary')[0]).map(th => th.getAttribute('aria-sort')), [null, null, null, 'ascending', ...Array(13).fill(null)]);
 assert.ok(byClass('summary')[0].getAttribute('aria-label').includes('ranked by Load score'));
 click('sort-data-no');
 assert.equal(run('state.sort'), 'data'); assert.equal(document.activeElement.id, 'sort-data-no', 'A header keeps focus after ranking by it');
-assert.deepEqual(headRow(byClass('summary')[0]).map(th => th.getAttribute('aria-sort')), [null, null, 'ascending', null, null]);
+assert.deepEqual(headRow(byClass('summary')[0]).map(th => th.getAttribute('aria-sort')), [null, null, 'ascending', ...Array(14).fill(null)]);
 click('sort-data-no');
-assert.deepEqual(headRow(byClass('summary')[0]).map(th => th.getAttribute('aria-sort')), [null, null, 'descending', null, null], 'Sorting the sorted score again flips the order');
+assert.deepEqual(headRow(byClass('summary')[0]).map(th => th.getAttribute('aria-sort')), [null, null, 'descending', ...Array(14).fill(null)], 'Sorting the sorted score again flips the order');
 assert.deepEqual(bodyRows(byClass('summary')[0]).map(row => nameOf(row).textContent), ['Measured', 'Tagless']);
 click('sort-data-no');
 assert.match(byClass('summary')[0].children[1].children[0].children[2].title, /composite of several workloads/);
@@ -337,7 +338,7 @@ elements.get('dataset').getBoundingClientRect = () => ({top: 2400});  // the def
 follow(page, inside(page, 'breakdowns', 'workload-link').find(a => a.textContent === 'Point read').href);
 assert.equal(run('state.op'), 'read'); assert.equal(run('window.location.hash'), '#dataset?operation=read');
 assert.ok(elements.get('dataset').scrolledIntoView >= 1); assert.equal(document.activeElement.id, 'operation-read');
-assert.equal(descendants(elements.get('breakdowns')).find(e => e.id === 'row-3-no').getAttribute('aria-label'), 'Count Point read in the reads & writes score', 'A checkbox without a visible label still says what it counts');
+assert.equal(descendants(elements.get('score-input-options')).find(e => e.id === 'row-3-no').getAttribute('aria-label'), 'Count Point read in the reads & writes score', 'A checkbox without a visible label still says what it counts');
 
 // The details dialog: why this position first, then every try, the environment, and provenance behind a disclosure.
 const [firstRow, secondRow] = bodyRows(byClass('summary')[0]);
@@ -433,22 +434,22 @@ assert.equal(boards().length, 1, 'One unified table for all campaigns');
 assert.deepEqual(classNodes(macroEl('macro-groups'), 'group-heading').map(h => [h.children[0].textContent, h.children[1].textContent]),
     [['Agent workflows', '3 systems · ranked by Evaluate agent rollouts · lower is better']]);
 for (const table of boards()) {
-    assert.deepEqual(headRow(table).map(firstText), ['System', ...NAMES_6, 'Completed'], 'Workflows are columns, named by the job; the upstream id is secondary');
+    assert.deepEqual(headRow(table).map(firstText), ['System', ...NAMES_6, 'Hosting', 'Version', 'Completed'], 'Workflows are columns, named by the job; the upstream id is secondary');
     assert.deepEqual(headRow(table).slice(1, 7).map(th => [th.children.length, classNodes(th, 'sort-label')[0].textContent, classNodes(th, 'sort-button')[0].title]), NAMES_6.map(name => [1, name, name]), 'A header is one sort button: its label, clamped to two lines, with the full name as its title');
-    assert.deepEqual(headRow(table).map(th => th.getAttribute('aria-sort')), [null, 'ascending', null, null, null, null, null, null]);
-    assert.equal(classNodes(table, 'sort-button').length, 6); assert.equal(classNodes(table, 'sort-icon').length, 6, 'Every workflow header shows that it sorts'); assert.equal(classNodes(table, 'help-trigger').length, 0, 'A header only sorts; the definitions live below the board');
+    assert.deepEqual(headRow(table).map(th => th.getAttribute('aria-sort')), [null, 'ascending', ...Array(8).fill(null)]);
+    assert.equal(classNodes(table, 'sort-button').length, 8); assert.equal(classNodes(table, 'sort-icon').length, 8, 'Every workflow header shows that it sorts'); assert.equal(classNodes(table, 'help-trigger').length, 0, 'A header only sorts; the definitions live below the board');
     assert.equal(table.getAttribute('aria-label'), 'Agent workflows: completion time per system and workflow, ranked by Evaluate agent rollouts');
-    for (const row of bodyRows(table)) { assert.equal(row.children.length, 8); assert.equal(row.children[0].tag, 'th'); assert.equal(row.children[0].scope, 'row'); for (const td of row.children.slice(1)) assert.equal(td.tag, 'td'); }
+    for (const row of bodyRows(table)) { assert.equal(row.children.length, 10); assert.equal(row.children[0].tag, 'th'); assert.equal(row.children[0].scope, 'row'); for (const td of row.children.slice(1)) assert.equal(td.tag, 'td'); }
 }
 assert.deepEqual(rowsOf().map(r => [classNodes(r, 'rank-number')[0].textContent, nameOf(r).textContent, classNodes(r, 'system-meta')[0].textContent]),
     [['1', 'Dolt', 'v1.81.2 · 2026-10-10'], ['2', 'MatrixOne', 'v1.81.2 · 2026-10-09'], ['3', 'Doltgres', 'v1.81.2 · 2026-10-10']], 'The newest run of each system and machine in one unified ranking');
 assert.equal(classNodes(macroEl('macro-groups'), 'flag').length, 0, 'No caveat flag on any row');
 assert.deepEqual(rowsOf().map(r => classNodes(r, 'hosting-badge')[0].textContent), ['Self-hosted', 'Self-hosted', 'Self-hosted'], 'Hosting badge on every row');
 assert.deepEqual(rowsOf().map(r => classNodes(r, 'spec-badge')[0].textContent), ['8 CPUs · 16 GiB', '4 CPUs · 8 GiB', '8 CPUs · 16 GiB'], 'Hardware spec badge on every row');
-// One control per row: the Details button. The name is text, and no cell or row responds to a click.
+// Result cells open evidence. The system name stays text and the row itself has no click target.
 for (const row of rowsOf()) {
     assert.equal(nameOf(row).tag, 'span');
-    assert.deepEqual(descendants(row).filter(e => e.tag === 'button').map(b => [b.className, b.textContent, b.getAttribute('aria-label'), b.getAttribute('aria-haspopup')]),
+    assert.deepEqual(descendants(row).filter(e => e.tag === 'button' && e.className === 'details-button').map(b => [b.className, b.textContent, b.getAttribute('aria-label'), b.getAttribute('aria-haspopup')]),
         [['details-button', 'Details', `${nameOf(row).textContent} details`, 'dialog']]);
     assert.ok(descendants(row.children.at(-1)).includes(detailsOf(row)), 'Details sits last, beside the completion count');
     assert.equal(row.listeners.click, undefined);
@@ -458,10 +459,10 @@ assert.deepEqual(KEYS.map(k => cellText('Dolt', k)), Array(6).fill('10.000s'));
 assert.deepEqual(KEYS.map(k => cellText('Doltgres', k)), ['20.000s', 'IncompleteUnsupported: MERGE, REBASE', 'Failed', 'Timed out', '5.000s', '20.000s'], 'One deduplicated unsupported-operation note');
 assert.deepEqual(KEYS.map(k => classNodes(cellOf('Doltgres', k), 'best-mark').length), [0, 0, 0, 0, 1, 0], 'Each column marks its own fastest time');
 assert.deepEqual(KEYS.map(k => classNodes(cellOf('Dolt', k), 'best-mark').length), [1, 0, 0, 0, 0, 1], 'A time with nothing to compare against is never the fastest');
-assert.deepEqual(KEYS.map(k => cellOf('Dolt', k).style['--strength']), ['0.130', undefined, undefined, undefined, '0.080', '0.130'], 'Only a column that compares two times is shaded');
-assert.deepEqual(KEYS.map(k => cellOf('MatrixOne', k).style['--strength']), ['0.097', undefined, undefined, undefined, '0.063', '0.097']);
+assert.deepEqual(KEYS.map(k => cellOf('Dolt', k).style['--strength']), ['0.295', undefined, undefined, undefined, '0.160', '0.295'], 'Only a column that compares two times is shaded');
+assert.deepEqual(KEYS.map(k => cellOf('MatrixOne', k).style['--strength']), ['0.205', undefined, undefined, undefined, '0.115', '0.205']);
 assert.ok(rowsOf().every(r => r.children.slice(1).every(td => !/\bsorted\b/.test(td.className))), 'No column is tinted for being sorted');
-assert.deepEqual(KEYS.map(k => cellOf('Doltgres', k).style['--strength']), ['0.080', undefined, undefined, undefined, '0.130', '0.080'], 'A status is never shaded');
+assert.deepEqual(KEYS.map(k => cellOf('Doltgres', k).style['--strength']), ['0.160', undefined, undefined, undefined, '0.295', '0.160'], 'A status is never shaded');
 assert.equal(cellOf('Doltgres', 'dev_agent').title, 'timed_out reason', 'The reason is one hover away; the partial time is in the details');
 assert.equal(classNodes(cellOf('Doltgres', 'context_mgmt'), 'status-icon')[0].tag, 'svg', 'Status icons are drawn, not glyphs');
 assert.deepEqual(rowsOf().map(r => classNodes(r, 'done-count')[0].textContent), ['6 / 6', '3 / 6', '3 / 6']);
@@ -490,7 +491,7 @@ assert.deepEqual(classNodes(macroEl('macro-breakdowns'), 'breakdown-title').map(
     assert.deepEqual(bodyRows(verbs).map(r => r.children.map(c => c.textContent)), [['Branch', '50.0 ms', '100.0 ms'], ['Rebase', '200.0 ms4 failed of 13 calls', 'Failed12 failed of 12 calls']],
         'Only operations some system called, each a mean per successful call, with its failures under it');
     assert.deepEqual(bodyRows(verbs).map(r => r.children.slice(1).map(td => [td.className.split(' ').filter(c => c !== 'heat').join(' '), td.style['--strength'], classNodes(td, 'best-mark').length])),
-        [[['cell-best', '0.130', 1], ['', '0.080', 0]], [['', undefined, 0], ['cell-missing', undefined, 0]]], 'A row with two times shades and marks its fastest; one time compares nothing');
+        [[['cell-best', '0.295', 1], ['', '0.160', 0]], [['', undefined, 0], ['cell-missing', undefined, 0]]], 'A row with two times shades and marks its fastest; one time compares nothing');
     assert.equal(bodyRows(verbs)[0].children[2].title, '40 of 40 calls succeeded, 4.000s in all', 'The malformed attempt adds no calls');
     assert.deepEqual(classNodes(chart, 'dotplot-row').map(r => r.children[0].textContent), NAMES_6);
     assert.deepEqual(classNodes(chart, 'dotplot-tick').map(t => [t.textContent, t.style.left]), [['0%', '0.00%'], ['25%', '25.00%'], ['50%', '50.00%'], ['75%', '75.00%'], ['100%', '100.00%']]);
@@ -700,13 +701,13 @@ assert.deepEqual(classNodes(ranked.el('macro-groups'), 'group-heading')[0].child
 assert.deepEqual(rankedRows().map(r => [nameOf(r).textContent, classNodes(r, 'rank-number')[0].textContent]), [['Dolt', '1'], ['Tie', '1'], ['Doltgres', '3'], ['Late', '—']], 'Tied times share a rank; the next rank skips; a failed workflow is listed last, unranked');
 assert.deepEqual([classNodes(rankedRows()[3].children[0], 'sr-only')[0].textContent, rankedRows()[3].children[0].title], ['Not ranked, ', 'Not ranked by Evaluate agent rollouts: Failed'], 'An unranked row says so, and why');
 assert.deepEqual(rankedRows().map(r => classNodes(r.children[1], 'best-mark').length), [1, 1, 0, 0]);
-assert.deepEqual(rankedRows().map(r => r.children[1].style['--strength']), ['0.130', '0.130', '0.080', undefined]);
+assert.deepEqual(rankedRows().map(r => r.children[1].style['--strength']), ['0.295', '0.295', '0.160', undefined]);
 assert.deepEqual(rankedRows().map(r => classNodes(r.children[2], 'best-mark').length), [0, 0, 0, 1], 'The run that failed one workflow is still the fastest in another');
-assert.deepEqual(headRow(rankedBoard()).map(th => th.getAttribute('aria-sort')), [null, 'ascending', null, null, null, null, null, null]);
+assert.deepEqual(headRow(rankedBoard()).map(th => th.getAttribute('aria-sort')), [null, 'ascending', ...Array(8).fill(null)]);
 // The rank metric: a select in the filter bar and each workflow header; the definitions below keep their own selection.
 ranked.document.getElementById('rank-ops_agent-aaaa11112222').click();
 assert.equal(ranked.run('window.location.hash'), '#agent-workflows?workflow=ops_agent');
-assert.deepEqual(headRow(rankedBoard()).map(th => th.getAttribute('aria-sort')), [null, null, null, null, null, 'ascending', null, null]);
+assert.deepEqual(headRow(rankedBoard()).map(th => th.getAttribute('aria-sort')), [null, null, null, null, null, 'ascending', ...Array(4).fill(null)]);
 assert.equal(ranked.run('state.workflow'), 'rl_env', 'Ranking never changes the definition selection');
 ranked.document.getElementById('rank-rl_env-aaaa11112222').click();
 assert.equal(ranked.run('window.location.hash'), '#agent-workflows');
@@ -802,7 +803,7 @@ for (const [hash, rank, note] of [['#agent-workflows?workflow=%&view=old', 'rl_e
 }
 assert.equal(mount(data, [], macroData, '#agent-workflows?a%ZZ=1&b=%C3&c=ok').run('JSON.stringify(parseHash().params)'), '{"c":"ok"}', 'Only the well-formed pair is kept');
 // Empty datasets are honest: no fabricated rows, one sentence in the table shell, and no rank control without a result.
-const emptyRow = page => { const tables = boards(page); assert.equal(tables.length, 1); assert.deepEqual(headRow(tables[0]).map(firstText), ['System', ...NAMES_6, 'Completed'], 'The table shell stays'); const rows = bodyRows(tables[0]); assert.equal(rows.length, 1); assert.equal(rows[0].className, 'empty-row'); assert.equal(rows[0].children[0].getAttribute('colspan'), '8'); return rows[0].children[0]; };
+const emptyRow = page => { const tables = boards(page); assert.equal(tables.length, 1); assert.deepEqual(headRow(tables[0]).map(firstText), ['System', ...NAMES_6, 'Hosting', 'Version', 'Completed'], 'The table shell stays'); const rows = bodyRows(tables[0]); assert.equal(rows.length, 1); assert.equal(rows[0].className, 'empty-row'); assert.equal(rows[0].children[0].getAttribute('colspan'), '10'); return rows[0].children[0]; };
 for (const [macro, note] of [[null, 'no workflow data built'], [{suite: macroData.suite, campaigns: [], excluded: []}, 'no campaigns']]) {
     const empty = mount(data, [], macro, '#agent-workflows');
     assert.equal(emptyRow(empty).textContent, 'No published results yet. Results appear here once a validated run is published.', note);
@@ -821,7 +822,7 @@ assert.equal(many.elements.get('workflow-scene').children[0].className, 'diagram
 assert.equal(many.elements.get('workflow-scene').children[0].textContent, 'Diagram not available. See the attempt details.');
 assert.equal(many.elements.get('workflow-caption').hidden, true, 'No invented caption'); assert.equal(many.elements.get('workflow-ops-block').hidden, true, 'No invented operations'); assert.equal(many.elements.get('workflow-text').hidden, true);
 assert.equal(many.observers.intersection.length, 0, 'Nothing is animated for an unknown workflow');
-assert.equal(headRow(boards(many)[0]).length, 11, 'Nine workflow columns between system and completion');
+assert.equal(headRow(boards(many)[0]).length, 13, 'Nine workflows and two configuration columns between system and completion');
 assert.equal(classNodes(many.elements.get('macro-groups'), 'done-count')[0].textContent, '9 / 9');
 
 // Production and alpha: the same page with no developer wizard affordances; alpha also links its excluded records.
@@ -1334,7 +1335,7 @@ zeroData[2].result = suite.rows.map(() => [null, null, null]);
 const zeros = mount(zeroData);
 const timingRows = bodyRows(classNodes(zeros.el('breakdowns'), 'heatmap')[0]);
 for (const row of timingRows.slice(0, suite.rows.length)) {
-    assert.equal(classNodes(row, 'cell-best')[0].style['--strength'], '0.130', 'Zero is a valid fastest timing');
+    assert.equal(classNodes(row, 'cell-best')[0].style['--strength'], '0.295', 'Zero is a valid fastest timing');
     assert.equal(classNodes(row, 'cell-missing')[0].style['--strength'], undefined, 'Missing values are not heatmap values');
 }
 for (const strength of heatmapColors(zeros).filter(Boolean)) {
@@ -1366,3 +1367,83 @@ async function checkLivePreview() {
 }
 checkLivePreview().then(() => console.log('Page regression checks passed'))
     .catch(error => { console.error(error); process.exitCode = 1; });
+
+// Matrix presentation must not change calculations or publication semantics.
+{
+    const entries = [entry('Tagless', .03, []), entry('Measured', .06, ['sql'])];
+    const board = mount(entries, [], macroData, '#microbench');
+    const originalScores = tableScores(board), originalHeat = heatmapColors(board);
+    const table = () => board.byClass('summary')[0];
+    const search = board.el('matrix-search');
+    search.value = 'Measured';
+    for (const callback of search.listeners.input) callback({target: search});
+    assert.deepEqual(bodyRows(table()).map(row => nameOf(row).textContent), ['Measured']);
+    assert.deepEqual(tableScores(board), [[originalScores[0][1]]], 'Search retains scores against the complete filtered cohort');
+    assert.deepEqual(heatmapColors(board), originalHeat, 'Search never alters score inputs or timing baselines');
+    assert.match(board.run('boardHash()'), /q=Measured/);
+    board.document.getElementById('visible-read').checked = false; board.document.getElementById('visible-read').change();
+    assert.equal(board.run("matrixColumns().some(c => c.id === 'read')"), false);
+    assert.equal(board.run('countedData().length'), 5, 'Hiding a measurement cannot remove it from the score');
+    assert.deepEqual(tableScores(board), [[originalScores[0][1]]]);
+    board.document.getElementById('pin-load').click();
+    assert.equal(board.run('matrixColumns()[0].id'), 'load', 'Pinning places the selected dimension beside the system identity');
+    const hash = board.run('boardHash()');
+    const restored = mount(entries, [], macroData, hash);
+    assert.equal(restored.run('boardHash()'), hash, 'Shared view restores search, visibility, and pinning');
+    assert.equal(restored.run('countedData().length'), 5);
+    const selected = classNodes(bodyRows(table())[0], 'cell-inspect')[0]; selected.click();
+    assert.equal(board.el('run-dialog').open, true);
+    assert.match(board.el('run-body').textContent, /Inspecting Load/);
+    board.el('close-run').click();
+    assert.equal(board.document.activeElement.id, selected.id, 'Closing evidence returns focus to the exact cell');
+    board.el('columns-all').click();
+    assert.equal(board.run('matrixColumns().length'), 22, 'All measured and recorded dimensions can be compared together');
+    board.el('columns-reset').click();
+    assert.equal(board.run('matrixColumns().length'), 15);
+    search.value = 'no such system'; for (const callback of search.listeners.input) callback({target: search});
+    assert.match(table().textContent, /No systems match/);
+    assert.equal(tableScores(board)[0].length, 1, 'An empty search renders one honest empty state');
+    const invalid = mount(entries, [], macroData, '#microbench?columns=constructor&pin=unknown&metric=prototype');
+    assert.equal(invalid.run('matrixColumns().length'), 15);
+    assert.equal(invalid.run('matrixView().sort + matrixView().pin'), '');
+}
+{
+    const board = mount(data, [], macroData, '#agent-workflows?systems=Dolt&columns=rl_env,setup-rl_env,hosting&pin=setup-rl_env');
+    assert.equal(board.run('matrixColumns()[0].id'), 'setup-rl_env');
+    assert.equal(board.run('matrixColumns().length'), 3);
+    const restored = mount(data, [], macroData, board.run('boardHash()'));
+    assert.equal(restored.run('boardHash()'), board.run('boardHash()'), 'Workflow filters and visible setup timings survive a shared link');
+}
+{
+    const entries = Array.from({length: 64}, (_,i) => entry(`System ${i}`, .03 + i / 100, []));
+    const board = mount(entries, [], null, '#microbench');
+    const pager = () => board.byClass('matrix-pagination')[0];
+    assert.equal(bodyRows(board.byClass('summary')[0]).length, 50);
+    assert.match(pager().textContent, /1–50 of 64 systems/);
+    pager().children.at(-1).click();
+    assert.equal(bodyRows(board.byClass('summary')[0]).length, 14);
+    assert.match(pager().textContent, /51–64 of 64 systems/);
+    assert.equal(board.document.activeElement.textContent, 'Previous', 'The last page retains focus on an enabled page control');
+    assert.equal(board.run('microContext(data).scores.branch.scored.length'), 64, 'Pagination does not limit the comparison baseline');
+    const region = board.byClass('scroll')[0]; region.scrollLeft = 600; region.scrollTop = 100;
+    board.run('render()');
+    assert.deepEqual([board.byClass('scroll')[0].scrollLeft, board.byClass('scroll')[0].scrollTop], [600, 100]);
+    const badSort = mount(entries, [], null, '#microbench?metric=score-load');
+    assert.equal(badSort.run('matrixView().sort'), '', 'Native score sorting cannot be overridden by a malformed metric parameter');
+}
+{
+    const board = mount([], [], macroData, '#agent-workflows');
+    const row = bodyRows(boards(board)[0])[0];
+    classNodes(row, 'cell-inspect').find(button => button.getAttribute('aria-label').includes(', Hosting:')).click();
+    assert.match(board.el('run-body').textContent, /Inspecting Hosting · Recorded configuration/);
+    assert.doesNotMatch(board.el('run-body').textContent, /Open its workflow below/);
+    assert.equal(classNodes(board.el('run-body'), 'meta-grid')[0].textContent, 'HostingSelf-hosted');
+    board.el('close-run').click();
+    board.el('matrix-filter-toggle').click();
+    assert.equal(board.el('matrix-filter-toggle').getAttribute('aria-expanded'), 'true');
+    assert.ok(board.el('macro-filters').classList.contains('filters-expanded'));
+    board.el('matrix-filter-toggle').click();
+    assert.equal(board.el('matrix-filter-toggle').getAttribute('aria-expanded'), 'false');
+}
+
+console.log('Matrix presentation checks passed');

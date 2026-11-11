@@ -60,10 +60,21 @@ function renderChips() {
         fitChipMenu(el(`chip-${key}`));
     }
 }
+function renderScoreInputs() {
+    el('score-input-count').textContent = `${countedData().length} / ${VIEWS.data.rows.length}`;
+    el('score-input-options').replaceChildren(node('p', 'score-input-note', 'Choose workloads for the reads & writes score. At least one stays selected.'), ...VIEWS.data.rows.map(row => {
+        const box = node('input'); box.type = 'checkbox'; box.checked = state.ticked.has(row); box.id = `row-${suiteRows.indexOf(row)}-no`;
+        box.setAttribute('aria-label', `Count ${row.label} in the reads & writes score`);
+        if (box.checked && countedData().length === 1) { box.disabled = true; box.title = 'The score counts at least one workload'; }
+        box.addEventListener('change', () => { box.checked ? state.ticked.add(row) : state.ticked.delete(row); writeHash(boardHash()); render(); el(box.id).focus(); });
+        const label = node('label', 'chip-option'); label.append(box, node('span', '', row.label)); return label;
+    }));
+    fitChipMenu(el('score-inputs'));
+}
 function wireMicro() {
     el('reset-filters').addEventListener('click', resetFilters);
     el('clear-empty-filters').addEventListener('click', resetFilters);
-    wireChips(Object.keys(CHIPS).map(key => el(`chip-${key}`)));
+    wireChips([...Object.keys(CHIPS).map(key => el(`chip-${key}`)), el('score-inputs')]);
 }
 
 // Scores: each workload's time against the fastest in its group, (time + shift) / (fastest + shift), and a
@@ -94,21 +105,25 @@ function microContext(measured) {
     return {measured, best, scores, ranks};
 }
 
-// One data table per execution profile: three category scores side by side, sorted by one score from its header, and the
-// row's Details in the last column. A score is shaded and its fastest marked only where at least two systems have one.
+// Each execution profile keeps its own scores and measurement baselines. Search and column visibility only affect presentation.
 function summaryTable(title, ctx, suffix = 'no') {
     const {measured, scores, ranks} = ctx, rank = ranks[state.sort], by = scores[state.sort];
-    const order = sortedRows(by.scored.map(s => s.e), measured.filter(e => !rank.has(e)), state.sortDesc);
-    const {table, body} = dataTable('board summary', `${title}: systems ranked by ${sortName(state.sort)} score, lower is better`, [colHead('System', 'system-col'),
-        ...Object.keys(SORTS).map(key => sortHeader(sortName(key), key === state.sort, state.sortDesc, descending => { state.sort = key; state.sortDesc = descending; writeHash(boardHash()); }, `sort-${key}-${suffix}`)), colHead(node('span', 'sr-only', 'Details'), 'action-col')]);
-    for (const e of order) {
+    const columns = matrixColumns(), stats = matrixStats(columns, measured);
+    const scoreMaps = Object.fromEntries(Object.entries(scores).map(([key, result]) => [key, new Map(result.scored.map(hit => [hit.e, hit]))]));
+    const order = matrixOrder(sortedRows(by.scored.map(s => s.e), measured.filter(e => !rank.has(e)), state.sortDesc), columns);
+    const {table, head, body} = dataTable('board summary', `${title}: systems ranked by ${sortName(state.sort)} score, lower is better`, [colHead('System', 'system-col'),
+        ...columns.map(c => matrixColumnHead(c, suffix, (key, descending) => { state.sort = key; state.sortDesc = descending; })), colHead('Details', 'action-col')]);
+    matrixHeaders(table, head, columns);
+    for (const e of matrixRows(table, order, suffix)) {
         const tr = body.insertRow();
         const th = systemHeader(rank.get(e), e, nameOf(e), [e.machine, e.date]); tr.append(th);
         if (!rank.has(e)) th.title = `Not ranked by ${SORTS[state.sort]}: ${missingText(by, e)}`;
-        for (const key of Object.keys(SORTS)) {
-            const td = tr.insertCell(); td.className = 'score-cell';
-            const hit = scores[key].scored.find(s => s.e === e);
-            if (!hit) { td.append(node('span', 'cell-absent', '—')); td.title = `No ${SORTS[key]} score: ${missingText(scores[key], e)}`; continue; }
+        for (const column of columns) {
+            const open = (opener, selected) => showRun(e, opener, ctx, selected);
+            if (!column.score) { matrixCell(matrixValue(tr, column, e, stats.get(column.id)), column, e, open, suffix); continue; }
+            const key = column.key, td = tr.insertCell(); td.className = 'score-cell';
+            const hit = scoreMaps[key].get(e);
+            if (!hit) { td.append(node('span', 'cell-absent', '—')); td.title = `No ${SORTS[key]} score: ${missingText(scores[key], e)}`; matrixCell(td, column, e, open, suffix); continue; }
             const usable = scores[key].usable, single = usable.length === 1 ? usable[0].value(e) : null;  // only a one-workload score has one elapsed time
             const line = node('span', 'score-line'), comparison = scores[key].scored.length >= 2;
             if (comparison && hit.score === scores[key].scored[0].score) line.append(bestMark('Fastest in this score'));
@@ -116,14 +131,16 @@ function summaryTable(title, ctx, suffix = 'no') {
             if (comparison) shade(td, scores[key].scored[0].score, hit.score);
             td.append(line);
             td.title = `Unrounded ${SORTS[key]} score: ${hit.score}${single === null ? ' · composite of several workloads, no single elapsed time' : ''}`;
+            matrixCell(td, column, e, open, suffix);
         }
         const action = tr.insertCell(); action.className = 'action-cell';
         const detailId = slug('details', e.hosted, e.system, e.machine, ...(e.execution_profile && e.execution_profile !== 'local_single_host' ? [e.execution_profile] : []));
         action.append(detailsButton(nameOf(e), opener => showRun(e, opener, ctx), detailId));
     }
+    if (!order.length) matrixNoMatches(body, columns.length);
     return table;
 }
-function heatmap(title, ctx, suffix) {
+function heatmap(title, ctx) {
     const {measured, best} = ctx, ranked = Object.values(VIEWS).flatMap(view => view.ranked(view.rows));
     const {table, body} = dataTable('heatmap', `${title}: measured workload timings`, ['Workload', ...measured.map(e => {
         const identity = node('span', 'system-identity'); identity.append(systemIcon(e), node('span', 'system-name', measured.filter(x => x.system === e.system).length > 1 ? label(e) : e.system));
@@ -134,13 +151,6 @@ function heatmap(title, ctx, suffix) {
         const tr = body.insertRow(), name = node('div', 'workload-name');
         if (row === suiteRows[3] || row === loadRow) tr.className = 'workload-divider';
         const link = node('a', 'workload-link', row.label); link.href = `#dataset?operation=${row.op}`;  // a workload's name leads to its definition
-        if (VIEWS.data.rows.includes(row)) {
-            const box = node('input'); box.type = 'checkbox'; box.checked = state.ticked.has(row); box.id = `row-${suiteRows.indexOf(row)}-${suffix}`;
-            box.setAttribute('aria-label', `Count ${row.label} in the reads & writes score`);
-            if (box.checked && countedData().length === 1) { box.disabled = true; box.title = 'The score counts at least one workload'; }
-            box.addEventListener('change', () => { box.checked ? state.ticked.add(row) : state.ticked.delete(row); writeHash(boardHash()); render(); el(box.id).focus(); });
-            name.append(box);
-        }
         name.append(link);
         tr.append(rowHead([name, node('span', 'row-meta', (row.batch ? `×${fmt(row.batch)}` : 'Setup') + (ranked.includes(row) ? '' : ' · not in score'))], 'row-label'));
         const comparison = compared(measured.map(e => row.value(e)));
@@ -217,9 +227,9 @@ function warmupChart(ctx) {
 // One board group inside the card: its heading, the ranking table, and a note for every score that could not be computed.
 function boardGroup(title, ctx, suffix = 'no') {
     const section = node('section', 'board-group'), heading = node('div', 'group-heading');
-    heading.append(node('h2', '', title), node('span', 'group-count', `${plural(ctx.measured.length, 'system')} · ranked by ${sortName(state.sort)} · lower is better`));
+    heading.append(node('h2', '', title), node('span', 'group-count', `${matrixCount(ctx.measured)} · ${matrixSortNote(sortName(state.sort))}`));
     if (Object.values(ctx.scores).some(s => s.scored.length >= 2)) heading.append(heatKey('Shading: darker mint is closer to the best score in its column'));
-    section.append(heading, scrolling(summaryTable(title, ctx, suffix)));
+    section.append(heading, matrixScrolling(summaryTable(title, ctx, suffix)));
     const notes = Object.entries(ctx.scores).flatMap(([key, result]) => [
         ...result.dropped.length ? [`${SORTS[key]}: no measurements for ${result.dropped.map(r => r.label).join(', ')}.`] : [],
         ...result.incomplete.map(({e, missing}) => `${nameOf(e)} has no ${SORTS[key]} score: missing ${missing.map(r => r.label).join(', ')}.`)]);
@@ -227,14 +237,19 @@ function boardGroup(title, ctx, suffix = 'no') {
     return section;
 }
 // The evidence behind a group's ranking, below the card: the workload heatmap beside the trade-off and warm-up plots.
-function breakdown(title, ctx, named, suffix = 'no') {
-    return breakdownSection(named ? title : null, 'Workload breakdown', 'Batch totals in seconds, shaded within each row. Tick read/write workloads to choose what the reads & writes score includes.',
-        heatmap(title, ctx, suffix), [tradeoffChart(ctx), warmupChart(ctx)]);
+function breakdown(title, ctx, named) {
+    const box = node('details', 'disclosure analysis-disclosure');
+    box.append(node('summary', '', `${named ? title + ': ' : ''}Measurement details and charts`),
+        breakdownSection(named ? title : null, 'Workload breakdown', 'Batch totals in seconds, shaded within each row. Score inputs are selected in the matrix toolbar.',
+            heatmap(title, ctx), [tradeoffChart(ctx), warmupChart(ctx)]));
+    box.addEventListener('toggle', syncScrollHints);
+    return box;
 }
 
 // A system's details: why it sits where it does, every try, the environment, then provenance behind a disclosure.
-function showRun(e, opener, ctx) {
+function showRun(e, opener, ctx, selection = null) {
     const body = openDetails(e.system, `${HOSTING[e.hosted]} · ${e.machine} · ${e.date} · ${e.version ? `v${e.version}` : 'version not recorded'}`, e.source, opener);
+    if (selection) body.append(node('p', 'selection-context', `Inspecting ${selection.label} · ${selection.score ? 'Relative score. See the calculation below.' : selection.row ? selection.row.title : 'Recorded configuration. See the environment below.'}`));
     whyMicro(body, e, ctx);
     detailsSection(body, 'Every try', `Batch totals in seconds. Best repeat is the faster of tries 2 and 3; both must succeed. The column marked used is the leaderboard's current selection.`);
     const selected = state.mode === 'first' ? 0 : suite.tries;
@@ -359,7 +374,7 @@ function renderDataset() {
     el('updated').textContent = latest ? `Last run ${latest}` : 'No published runs yet';
 }
 function renderMicro() {
-    renderChips();
+    renderChips(); renderScoreInputs();
     choice(el('selectors-mode'), {first: 'First try', best: 'Best repeat'}, 'mode', () => writeHash(boardHash()));
     const shown = data.filter(e => Object.values(FILTERS).every(f => f(e))), filtered = Object.keys(CHIPS).some(k => Object.values(state[k]).some(v => !v));
     el('reset-filters').hidden = !filtered;
@@ -376,7 +391,7 @@ function renderMicro() {
         suffix: prof === 'local_single_host' ? 'no' : `no-${prof}`,
     }));
     el('groups').replaceChildren(...groups.map(g => boardGroup(g.title, g.ctx, g.suffix)));
-    el('breakdowns').replaceChildren(...groups.map(g => breakdown(g.title, g.ctx, g.named, g.suffix)));
+    el('breakdowns').replaceChildren(...groups.map(g => breakdown(g.title, g.ctx, g.named)));
     el('excluded').replaceChildren(...excluded.length ? [excludedPanel('excluded-panel', PHASE === 'prod' ? 'Runs without a result' : 'Excluded results',
         excluded.map(x => ({label: `${x.system} / ${x.machine}`, href: x.source, reason: x.reason})), !data.length)] : []);  // with no result at all, the reasons are the news
     renderOperations(groups);
