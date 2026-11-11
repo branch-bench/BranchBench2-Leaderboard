@@ -47,8 +47,7 @@ from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 PHASES = ("prod", "alpha", "local")
 SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
-SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "matrix", "app"))
-FONTS = ("fonts/archivo-variable-latin.woff2", "fonts/OFL.txt")
+SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "app"))
 PAGES = {
     "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
     "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS),
@@ -289,7 +288,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
             ))
         )
         (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns), ("macroExcluded", macro_excluded))))
-        for rel in [*PAGES[phase], *FONTS, *WORKFLOW_DIAGRAMS, *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
+        for rel in [*PAGES[phase], *WORKFLOW_DIAGRAMS, *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):
                 (staging / rel).write_text(stamped(board, plain_file(board, rel).read_text()))

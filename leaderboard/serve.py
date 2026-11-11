@@ -7,7 +7,7 @@ From the repository root:
 
 All assemble the phase's site first (leaderboard.site), then serve only that
 directory. Production serves index.html, architecture.html, styles.css, the two data
-files, the page scripts, the local font and license, the six workflow diagram PNGs and the published raw records.
+files, the page scripts, the six workflow diagram PNGs and the published raw records.
 It has no wizard or launcher routes. Alpha serves the same pages with every validated
 record, without mock rows or launcher routes. Local adds run.html and the launcher.
 """
@@ -29,7 +29,7 @@ from leaderboard.validate_macro import ATTEMPT_RE, CAMPAIGN_FILE_RE, PRESETS, SC
 
 ROOT = BOARD.parent
 PYTHON = str(ROOT / ".venv/bin/python") if (ROOT / ".venv/bin/python").exists() else sys.executable
-STATIC = {phase: {"/", "/data.js", "/macro-data.js", *(f"/{rel}" for rel in (*site.PAGES[phase], *site.FONTS, *site.WORKFLOW_DIAGRAMS))} for phase in site.PHASES}
+STATIC = {phase: {"/", "/data.js", "/macro-data.js", *(f"/{rel}" for rel in (*site.PAGES[phase], *site.WORKFLOW_DIAGRAMS))} for phase in site.PHASES}
 SUITES = ("micro", "macro")
 BUILD = ["-m", "leaderboard.site", "--phase", "local"]  # the wizard only runs in the local phase
 

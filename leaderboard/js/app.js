@@ -4,7 +4,6 @@ const PROD = PHASE !== 'local';
 const allOn = values => Object.fromEntries(values.map(v => [v, true]));
 // The page opens on the agent workflows once a campaign is published, else on the microbench. Each suite keeps its own selections.
 const state = {
-    matrix: {micro: newMatrixView(), macro: newMatrixView()},
     suite: MACRO.campaigns.length ? 'macro' : 'micro', rank: Object.keys(SCENARIOS)[0], rankDesc: false, workflow: Object.keys(SCENARIOS)[0], campaign: new Set(),
     macroHosted: allOn(Object.keys(HOSTING)), macroSystem: allOn(uniq(MACRO.campaigns.map(c => c.system))),
     macroMachine: allOn(uniq(MACRO.campaigns.map(c => c.machine))), macroTag: allOn(uniq(MACRO.campaigns.flatMap(c => c.tags || []))),
@@ -41,26 +40,19 @@ function applyHash() {
             for (const value of Object.keys(state[key])) state[key][value] = !kept || kept.has(value);
         }
     }
-    if (path === 'microbench') applyMatrixHash(params);
     if (path === 'macro-guide') state.suite = 'macro';
     if (path !== 'agent-workflows') return;
     state.suite = 'macro';
     state.rank = Object.hasOwn(SCENARIOS, params.workflow) ? params.workflow : Object.keys(SCENARIOS)[0]; state.rankDesc = params.order === 'desc';
     state.campaign = new Set((params.campaign || '').split(',').filter(Boolean));
-    for (const [key, param] of Object.entries(FILTER_PARAMS)) {
-        const map = state[`macro${key[0].toUpperCase()}${key.slice(1)}`], selected = param in params ? new Set(params[param].split(',')) : null;
-        for (const value of Object.keys(map)) map[value] = !selected || selected.has(value);
-    }
-    applyMatrixHash(params);
 }
 // A board's link carries only what differs from its default view, so the plain link stays plain.
 const query = parts => parts.filter(Boolean).map((p, i) => (i ? '&' : '?') + p).join('');
 const kept = map => Object.keys(map).filter(v => map[v]);
 const boardHash = () => state.suite === 'macro'
-    ? '#agent-workflows' + query([state.rank !== Object.keys(SCENARIOS)[0] && `workflow=${state.rank}`, state.rankDesc && 'order=desc', state.campaign.size && `campaign=${[...state.campaign].map(encodeURIComponent).join(',')}`, ...matrixHashParts(),
-        ...Object.entries(FILTER_PARAMS).map(([key, param]) => { const map = state[`macro${key[0].toUpperCase()}${key.slice(1)}`]; return kept(map).length < Object.keys(map).length && `${param}=${kept(map).map(encodeURIComponent).join(',')}`; })])
+    ? '#agent-workflows' + query([state.rank !== Object.keys(SCENARIOS)[0] && `workflow=${state.rank}`, state.rankDesc && 'order=desc', state.campaign.size && `campaign=${[...state.campaign].join(',')}`])
     : '#microbench' + query([state.mode === 'best' && 'try=best', state.sort !== 'branch' && `sort=${state.sort}`, state.sortDesc && 'order=desc',
-        countedData().length < VIEWS.data.rows.length && `workloads=${countedData().map(r => r.op).join(',')}`, ...matrixHashParts(),
+        countedData().length < VIEWS.data.rows.length && `workloads=${countedData().map(r => r.op).join(',')}`,
         ...Object.entries(FILTER_PARAMS).map(([key, param]) => kept(state[key]).length < Object.keys(state[key]).length && `${param}=${kept(state[key]).map(encodeURIComponent).join(',')}`)]);
 const workflowsHash = () => `#workflows?workflow=${state.workflow}`;
 const operationHash = () => `#dataset?operation=${state.op}`;
@@ -72,49 +64,34 @@ function writeHash(hash) { if (window.location.hash !== hash) window.history.rep
 const TARGETS = {leaderboard: 'leaderboard', 'agent-workflows': 'leaderboard', microbench: 'leaderboard', workflows: 'workflows', dataset: 'dataset', methodology: 'methodology', 'macro-guide': 'macro-guide'};
 const HEADINGS = {leaderboard: 'leaderboard-title', workflows: 'workflows-title', dataset: 'dataset-title', methodology: 'methodology-summary', 'macro-guide': 'macro-guide-summary'};
 function reveal(focus = false) {
-    const {path, params} = parseHash(), id = TARGETS[path];
-    const active = path === 'dataset' ? 'nav-operations' : path === 'workflows' ? 'nav-workflows' : 'nav-board';
-    for (const key of ['nav-board', 'nav-workflows', 'nav-operations']) {
-        if (key === active) el(key).setAttribute('aria-current', 'page'); else el(key).removeAttribute('aria-current');
-    }
-    if (!id) return;
+    const {path, params} = parseHash(), id = TARGETS[path]; if (!id) return;
     if (id === 'dataset') { if (!params.operation) el('dataset-details').open = true; } else if (id === 'methodology' || id === 'macro-guide') el(id).open = true;
     const box = el(id).getBoundingClientRect();
     if (box.top < 0 || box.top > window.innerHeight * .6) el(id).scrollIntoView({block: 'start'});
     if (focus) el(id === 'dataset' && params.operation ? `operation-${state.op}` : id === 'workflows' && params.workflow ? `workflow-${state.workflow}` : HEADINGS[id]).focus({preventScroll: true});
 }
-// Arrow keys, Home and End move between suites. Only the active tab is in the tab order.
-const SUITES = {macro: 'Macrobench', micro: 'Microbench'};
+// The suites are tabs on the board card: arrow keys, Home and End move between them, and the active tab alone is in the tab order.
+const SUITES = {macro: ['Macrobench', () => plural(Object.keys(SCENARIOS).length, 'agent workflow')], micro: ['Microbench', () => plural(suiteRows.length, 'operation')]};
 function selectSuite(k) { state.suite = k; writeHash(boardHash()); render(); el(`tab-${k}`).focus(); }
 function renderTabs() {
-    el('selectors-suite').replaceChildren(...Object.entries(SUITES).map(([k, name]) => {
-        const tab = node('button', 'suite-tab');
+    el('selectors-suite').replaceChildren(...Object.entries(SUITES).map(([k, [name, sub]]) => {
+        const tab = node('button', 'suite-tab'), copy = node('span', 'suite-copy');
         tab.type = 'button'; tab.id = `tab-${k}`; tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', String(state.suite === k)); tab.setAttribute('aria-controls', `${k}-view`); tab.tabIndex = state.suite === k ? 0 : -1;
-        tab.append(icon(ICON[k], 'icon suite-icon'), name);
+        copy.append(node('span', 'suite-name', name), node('span', 'suite-desc', sub()));
+        tab.append(icon(ICON[k], 'icon suite-icon'), copy);
         tab.addEventListener('click', () => selectSuite(k));
         tab.addEventListener('keydown', event => { const to = {ArrowLeft: 'macro', ArrowRight: 'micro', Home: 'macro', End: 'micro'}[event.key]; if (to) { event.preventDefault(); selectSuite(to); } });
         return tab;
     }));
 }
-let renderedSuite = null;
 function render() {
-    const positions = renderedSuite === state.suite ? scrollers.filter(([box]) => box.children[0].classList.contains('matrix')).map(([box]) => [box.scrollLeft, box.scrollTop]) : [];
-    renderedSuite = state.suite;
     scrollers = [];
     el('nav-board').href = boardHash(); el('nav-workflows').href = workflowsHash(); el('nav-operations').href = operationHash();
     if (!PROD) el('nav-run').href = state.suite === 'macro' ? 'run.html#agent-workflows' : 'run.html';  // the wizard opens on the suite in view
-    el('nav-method').href = state.suite === 'macro' ? '#macro-guide' : '#methodology';
-    renderTabs(); renderMatrixTools();
-    for (const k of Object.keys(SUITES)) {
-        const inactive = state.suite !== k;
-        el(`${k}-view`).hidden = el(`${k}-more`).hidden = el(`${k}-meta`).hidden = inactive;
-    }
-    el('matrix-try').hidden = state.suite !== 'micro';
+    renderTabs();
+    for (const k of Object.keys(SUITES)) el(`${k}-view`).hidden = el(`${k}-more`).hidden = state.suite !== k;
     if (state.suite === 'macro') renderMacro(); else renderMicro();
-    scrollers.filter(([box]) => box.children[0].classList.contains('matrix')).forEach(([box], index) => {
-        if (positions[index]) [box.scrollLeft, box.scrollTop] = positions[index];
-    });
     syncScrollHints();
 }
 
@@ -125,7 +102,7 @@ else {
     el('phase-badge').setAttribute('data-phase', PHASE);
     el('phase-badge').hidden = false;
 }
-wireDetails(); wireMicro(); wireMacro(); wireMatrix();
+wireDetails(); wireMicro(); wireMacro();
 // A header link to the section already in the URL fires no hashchange, so it reveals and focuses the section itself.
 for (const id of ['nav-board', 'nav-workflows', 'nav-operations']) el(id).addEventListener('click', event => {
     const href = el(id).href; if (href.slice(href.indexOf('#')) !== window.location.hash) return;

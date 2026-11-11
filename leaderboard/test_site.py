@@ -59,9 +59,6 @@ class Board(unittest.TestCase):
         for name in site.PAGES["local"]:
             (self.board / name).parent.mkdir(exist_ok=True)
             (self.board / name).write_text(f"<!-- {name} -->")
-        (self.board / "fonts").mkdir()
-        for rel in site.FONTS:
-            shutil.copy(BOARD / rel, self.board / rel)
         (self.board / "workflow-diagrams").mkdir()
         for rel in site.WORKFLOW_DIAGRAMS:
             shutil.copy(BOARD / rel, self.board / rel)  # the real rendered maps: binary assets the site must carry byte for byte
@@ -145,7 +142,7 @@ class Local(Board):
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
         self.assertEqual((data["data"], data["excluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
-        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock, Markdown or raw record")
+        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock, Markdown or raw record")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["local", "prod"], "the two phases are isolated directories")
         self.assertTrue((local / "run.html").exists(), "building prod did not touch local")
         alpha = self.assemble("alpha")
@@ -195,14 +192,6 @@ class Local(Board):
         second = (self.assemble("alpha") / "index.html").read_text()
         self.assertEqual(re.findall(r'styles\.css\?v=\w+', first), re.findall(r'styles\.css\?v=\w+', second))
         self.assertNotEqual(re.findall(r'app\.js\?v=\w+', first), re.findall(r'app\.js\?v=\w+', second))
-
-    def test_all_phases_carry_the_local_display_font_and_license(self):
-        (self.board / "fonts" / "draft.ttf").write_bytes(b"not a shipping font")
-        for phase in site.PHASES:
-            target = self.assemble(phase)
-            for rel in site.FONTS:
-                self.assertEqual((target / rel).read_bytes(), (BOARD / rel).read_bytes(), f"{phase}: font assets remain intact")
-            self.assertNotIn("fonts/draft.ttf", self.files(target))
 
     def test_both_phases_carry_exactly_the_six_workflow_diagrams(self):
         """The PNGs are copied byte for byte; the HTML they are rendered from and anything
@@ -391,7 +380,7 @@ class Manifest(Board):
         data = self.read(self.assemble("prod"))
         self.assertEqual([e["source"] for e in data["data"]], [official])
         self.assertTrue(all("source" in e for e in data["data"]), "no mock row stands in for an unpublished system")
-        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.WORKFLOW_DIAGRAMS]))
+        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.WORKFLOW_DIAGRAMS]))
         for newer in ({"error": "newer unpublished failure"}, self.payload(date="2026-10-01")):
             self.write(newer, day_dir="20261001")
             data = self.read(self.assemble("prod"))

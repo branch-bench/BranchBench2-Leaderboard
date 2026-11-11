@@ -3,29 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#eeedf1">
+<meta name="theme-color" content="#eceff1">
 <title>Run a benchmark — BranchBench2</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%236451af'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='%23ffffff' stroke-width='3'/%3E%3C/svg%3E">
-<link rel="preload" href="fonts/archivo-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body class="app-page">
+<body>
 <a class="skip-link" href="#wizard">Skip to benchmark setup</a>
 <header class="site-header shell">
-    <a class="brand" href="index.html" aria-label="BranchBench2 home"><svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 5v18M7 14h7a7 7 0 0 0 7-7V5"/><g><circle cx="7" cy="5" r="3"/><circle cx="7" cy="23" r="3"/><circle cx="21" cy="5" r="3"/></g></svg><span class="brand-name">BranchBench2<span class="brand-period">.</span></span></a>
-    <nav class="header-nav" aria-label="Main navigation">
-        <a class="nav-link" href="index.html#agent-workflows" aria-label="Leaderboard" title="Leaderboard"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v6H3zM13 3h6v6h-6zM3 13h6v6H3zM13 13h6v6h-6z"/></svg><span>Leaderboard</span></a>
-        <a class="nav-link" href="index.html#workflows" aria-label="Workflows" title="Workflows"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 3v16M5 7h7a5 5 0 0 0 5-5M5 13h7a5 5 0 0 1 5 5"/></svg><span>Workflows</span></a>
-        <a class="nav-link" href="index.html#dataset" aria-label="Operations" title="Operations"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16M8 3v16"/></svg><span>Operations</span></a>
-        <a class="nav-link" href="architecture.html" aria-label="Architecture" title="Architecture"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v5H3zM13 14h6v5h-6zM3 14h6v5H3zM6 8v3h10v3M6 11v3"/></svg><span>Architecture</span></a>
-    </nav>
-    <div class="header-actions">
-        <a class="button" href="https://github.com/branch-bench/BranchBench2" aria-label="Engine source" title="Engine source"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 6l-5 5 5 5m6-10 5 5-5 5"/></svg></a>
-        <a class="button button-primary" aria-current="page" href="run.html" aria-label="Run a benchmark" title="Run a benchmark"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M7 4l11 7-11 7z"/></svg></a>
-    </div>
+    <a class="brand" href="index.html" aria-label="BranchBench2 home"><svg class="brand-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="currentColor"/><path d="M12 9v20m0-10h7q7 0 7-7V9"/><g><circle cx="12" cy="9" r="3"/><circle cx="12" cy="29" r="3"/><circle cx="26" cy="9" r="3"/></g></svg><span class="brand-name">BranchBench2<span class="brand-period">.</span></span><span class="phase-badge" data-phase="local">local</span></a>
+    <nav class="header-nav" aria-label="Main navigation"><a class="nav-link" href="index.html">Leaderboard</a><a class="nav-link" href="architecture.html">Architecture</a></nav>
+    <div class="header-actions"><a class="button" href="https://github.com/branch-bench/BranchBench2">Engine source <span aria-hidden="true">↗</span></a><a class="button button-primary" aria-current="page" href="run.html">Run a benchmark</a></div>
 </header>
 <main class="shell" id="wizard">
-    <h1 class="page-title">Run a benchmark <span class="phase-badge" data-phase="local">local</span></h1>
+    <h1 class="page-title">Run a benchmark</h1>
     <p class="section-description">Run a single database in isolation on this machine, or prepare engine support and leaderboard registration for the official <code>1 DB = 1 VM</code> leaderboard.</p>
     <p class="run-dataset"><span id="run-dataset"></span> <a class="text-link" id="run-dataset-link" href="index.html#dataset">Dataset and operations</a> · <a class="text-link" href="architecture.html">1 DB = 1 VM architecture</a></p>
     <form id="run-form" class="wizard-layout">
@@ -88,7 +79,7 @@ source .venv/bin/activate</code></pre><p>On macOS, libpq’s tools may need addi
                 <details id="launcher-setup" class="inline-more" open hidden><summary>Enable one-click runs</summary><p>Start the local server once from the repository root, then open this page from it. The published site has no launcher.</p><pre tabindex="0" aria-label="Command that starts the local launcher"><code>python -m leaderboard.serve --phase local</code></pre><p>A page opened as a file can show the script but cannot open Terminal.</p></details>
                 <p class="wizard-run-note" id="run-note"></p>
             </div>
-            <footer class="wizard-actions"><a class="text-link" href="index.html">View leaderboard</a><button id="run-benchmark" class="button button-primary" type="button" disabled>Run in Terminal<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5h6.5V10M12.5 3.5l-9 9"/></svg></button></footer>
+            <footer class="wizard-actions"><a class="text-link" href="index.html">View leaderboard</a><button id="run-benchmark" class="button button-primary" type="button" disabled>Run in Terminal<span aria-hidden="true"> ↗</span></button></footer>
         </section>
     </form>
     <section class="wizard-workflow" aria-labelledby="workflow-title">
@@ -192,10 +183,9 @@ renderSystems();
 // A status region is announced only when its text actually changes, not on every keystroke that rewrites the same words.
 const say = (id, text, state = 'info') => { if (el(id).textContent !== text) el(id).textContent = text; el(id).dataset.state = state; };
 // The launch button's label; the arrow that marks it as leaving the page is drawn, not read aloud.
-const runExternalIcon = el('run-benchmark').querySelector('svg');
 function runLabel(text, leaves = false) {
     el('run-benchmark').textContent = text;
-    if (leaves) el('run-benchmark').append(runExternalIcon);
+    if (leaves) { const arrow = document.createElement('span'); arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = ' ↗'; el('run-benchmark').append(arrow); }
 }
 const localLauncher = location.protocol === 'http:' && location.hostname === '127.0.0.1';
 let previewVersion = 0, previewTimer, preparedRun = null, launching = false;
