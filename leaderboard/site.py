@@ -18,7 +18,7 @@ alpha carries what build() and build_macro.build() find (every validated micro r
       and all raw records, without mock rows or the local macOS wizard.
 local carries what build() and build_macro.build() find: the newest micro result per
       system and machine (an invalid or failed newest file is listed as excluded), every
-      campaign that passes validation and the wizard, plus hosted mock rows and two
+      campaign that passes validation and the wizard, plus two
       labeled demo CPU cohorts from leaderboard.mock. Demo records stay in .site/local.
 
 All phases use the same page and the same ingestion; this module only selects and
@@ -277,7 +277,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         macro_suite = {"suite": MACRO_SUITE, "scenarios": SCENARIOS, "outcomes": list(OUTCOMES), "verbs": list(VERBS)}
         js = lambda pairs: "".join(f"const {name} = {json.dumps(value, indent=1)};\n" for name, value in pairs)
         demo_rows, demo_campaigns, demo_records = mock.demo(suite, catalog) if phase == "local" else ([], [], {})
-        rows = entries + (mock.entries(board) if phase == "local" else []) + demo_rows
+        rows = entries + demo_rows
         (staging / "data.js").write_text(
             js((
                 ("site", {"phase": phase, **({"demo": True} if phase == "local" else {})}),

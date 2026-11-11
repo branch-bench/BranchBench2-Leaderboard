@@ -48,13 +48,12 @@ class Phase(unittest.TestCase):
 
 
 class Board(unittest.TestCase):
-    """A scratch board with every system folder, suite.json, the mocks and helpers for both lanes."""
+    """A scratch board with suite.json and helpers for both lanes."""
 
     def setUp(self):
         self.board = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.board)
         shutil.copy(BOARD / "suite.json", self.board)
-        shutil.copytree(BOARD / "mock", self.board / "mock")
         self.suite = json.loads((BOARD / "suite.json").read_text())
         for name in site.PAGES["local"]:
             (self.board / name).parent.mkdir(exist_ok=True)
@@ -134,7 +133,7 @@ class Local(Board):
         data = self.read(local)
         self.assertEqual(data["site"], {"phase": "local", "demo": True})
         self.assertEqual(sorted(data["systems"]), connector_names())
-        self.assertEqual([(e["system"], "source" in e) for e in data["data"] if not e.get("demo")], [("Doltgres", True), ("Neon", False), ("Tiger Cloud", False), ("Xata", False)], "existing rows remain unchanged beside the demo cohorts")
+        self.assertEqual([(e["system"], "source" in e) for e in data["data"] if not e.get("demo")], [("Doltgres", True)], "measured rows remain unchanged beside the integrated demo cohorts")
         self.assertEqual([c["preset"] for c in data["macroCampaigns"] if not c.get("demo")], ["mini"], "a quick campaign is a result on the machine that ran it")
         self.assertIn("run.html", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page"); self.assertNotIn("mock/neon.json", self.files(local))
         self.assertIn("dolt/results/20260930/box.json", self.files(local))
@@ -162,13 +161,18 @@ class Local(Board):
         data = self.read(local)
         rows = [row for row in data["data"] if row.get("demo")]
         campaigns = data["macroCampaigns"]
-        self.assertEqual((len(rows), len(campaigns)), (14, 14))
+        self.assertEqual((len(rows), len(campaigns)), (20, 20))
         for cpus in (8, 16):
             micro = [row for row in rows if row["environment"]["cpus"] == cpus]
             macro = [row for row in campaigns if row["environment"]["cpus"] == cpus]
             self.assertEqual({row["system"] for row in micro}, {row["system"] for row in macro})
-            self.assertEqual(len(micro), 7)
+            self.assertEqual(len(micro), 10)
+            for records in (micro, macro):
+                self.assertEqual({row["system"] for row in records if row["hosted"] == "yes"}, {"Neon", "Tiger Cloud", "Xata"})
             self.assertEqual(len({json.dumps(row["environment"], sort_keys=True) for row in micro + macro}), 1)
+            for row in micro:
+                self.assertEqual([len(values) for values in row["result"]], [self.suite["tries"]] * len(self.suite["rows"]))
+                self.assertTrue(all(value is None or value > 0 for values in row["result"] for value in values))
         attempts = [attempt for campaign in campaigns for attempt in campaign["attempts"].values()]
         self.assertEqual({attempt["outcome"]["status"] for attempt in attempts}, {"verified", "incomplete", "failed", "timed_out"})
         self.assertTrue(any(attempt["evidence"]["unsupported_ops"] for attempt in attempts))

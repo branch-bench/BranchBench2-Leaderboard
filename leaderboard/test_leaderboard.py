@@ -16,7 +16,6 @@ from unittest import mock
 
 from leaderboard import aws_worker
 from leaderboard.build import build
-from leaderboard.mock import entries as mock_rows
 from leaderboard.connector import (
     Connector,
     connector_names,
@@ -135,25 +134,6 @@ class ResultFiles(unittest.TestCase):
         entries, excluded = build(self.board)
         self.assertEqual(entries, [])
         self.assertIn("suite differs", excluded[0]["reason"])
-
-    def test_a_mock_stands_in_only_until_a_real_file_exists(self) -> None:
-        mock = {"date": "2026-09-30", "machine": "box", "region": "r",
-                "rtt_ms": 20.0, "client_location": "US East", "provision_time": 5.0, "load_time": 9.0,
-                "result": self.payload()["result"]}
-        (self.board / "mock").mkdir()
-        (self.board / "mock" / "neon.json").write_text(json.dumps(mock))
-        self.assertEqual(build(self.board), ([], []), "the build carries real results only")
-        self.assertEqual([(e["system"], e["date"], "source" in e) for e in mock_rows(self.board)], [("Neon", "2026-09-30", False)])
-        self.write({"error": "RunError: neon failed"}, system="neon")
-        self.assertEqual(mock_rows(self.board), [], "a first result file, even an error record, retires the mock")
-
-    def test_committed_mocks_match_the_suite(self) -> None:
-        for path in sorted((BOARD / "mock").glob("*.json")):
-            with self.subTest(path.name):
-                mock = json.loads(path.read_text())
-                self.assertEqual(load_system(path.stem)["hosted"], "yes")
-                self.assertEqual([len(r) for r in mock["result"]], [self.suite["tries"]] * len(self.suite["rows"]))
-                self.assertTrue(all(c > 0 for r in mock["result"] for c in r))
 
     def test_newer_error_hides_older_result(self) -> None:
         self.write(self.payload("2026-09-29"), "20260929")

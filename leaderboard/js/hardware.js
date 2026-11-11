@@ -1,16 +1,19 @@
 /* One recorded host configuration applies to every comparison and both benchmark suites. */
+const isDemoHost = record => typeof site !== 'undefined' && site.phase === 'local' && record.demo === true;
 function hostKey(record) {
     const env = record.environment || {}, profile = record.execution_profile || 'local_single_host';
     const known = typeof env.cpu === 'string' && env.cpu.trim() && Number.isInteger(env.cpus) && env.cpus > 0 && Number.isInteger(env.memory_bytes) && env.memory_bytes > 0;
+    // Fictional local cohorts include every system, but never share a key with measured runs.
+    if (known && isDemoHost(record)) return JSON.stringify(['demo', profile, env.cpu, env.cpus, env.memory_bytes]);
     // Driver hardware does not establish the capacity of a separate database server.
     if (!known || record.hosted === 'yes' || profile === 'paper_separated_vms') return JSON.stringify(['unrecorded', profile, record.system, record.machine, record.source]);
     return JSON.stringify([profile, env.cpu, env.cpus, env.memory_bytes]);
 }
 function hostLabel(record) {
     const env = record.environment || {};
-    if (record.hosted === 'yes' || record.execution_profile === 'paper_separated_vms') return `${record.system} · server CPU not recorded`;
+    if (!isDemoHost(record) && (record.hosted === 'yes' || record.execution_profile === 'paper_separated_vms')) return `${record.system} · server CPU not recorded`;
     if (hostKey(record).startsWith('["unrecorded"')) return `${record.machine} · CPU not recorded · ${record.system}`;
-    return `${env.cpu} · ${env.cpus} logical CPUs · ${gib(env.memory_bytes, 1)} · ${PROFILE_LABELS[record.execution_profile || 'local_single_host']}`;
+    return `${env.cpu} · ${env.cpus} logical CPUs · ${gib(env.memory_bytes, 1)} · ${isDemoHost(record) ? 'Demo comparison' : PROFILE_LABELS[record.execution_profile || 'local_single_host']}`;
 }
 const HOSTS = [...new Map([...MACRO.campaigns, ...data, ...MACRO.verbs].map(record => [hostKey(record), record])).entries()]
     .sort(([a], [b]) => Number(a.startsWith('["unrecorded"')) - Number(b.startsWith('["unrecorded"')));

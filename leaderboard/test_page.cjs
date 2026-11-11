@@ -1507,6 +1507,30 @@ async function checkLivePreview() {
     select(verbsOnly, 'host-cpu', verbsOnly.el('host-cpu').children[1].value);
     assert.match(verbsOnly.el('macro-verb-scaling').textContent, /High.*10\.0 ms/);
 }
+// Hosted demo systems join the default comparison without admitting measured or unknown server hardware.
+{
+    const names = ['Self-hosted demo', 'Neon', 'Tiger Cloud', 'Xata'];
+    const records = [8, 16].flatMap(cpus => names.map((name, i) => ({...entry(name, i + 1, []), demo: true,
+        hosted: i ? 'yes' : 'no', machine: `demo-${cpus}`, environment: {cpu: 'Demo CPU', cpus, memory_bytes: cpus * 2 ** 30}})));
+    const campaigns = records.map((record, i) => campaign(`demo-${i}`, record.system, `system-${i}`, '2026-11-11', six(`demo-${i}`, V, Array(6).fill(i + 1)),
+        {demo: true, hosted: record.hosted, environment: record.environment, machine: record.machine, group: record.machine}));
+    const measured = {...records[0], demo: false, system: 'Measured'};
+    const page = mount([...records, measured], [], {suite: macroData.suite, campaigns, excluded: []}, '#agent-workflows');
+    assert.equal(page.el('host-cpu').children.length, 3, 'Two demo CPU choices and one separate measured configuration');
+    assert.ok(page.el('host-cpu').children.slice(0, 2).every(option => option.textContent.endsWith('Demo comparison')));
+    assert.deepEqual(rowsOf(page).map(row => nameOf(row).textContent), names, 'Hosted systems appear by default in Macrobench');
+    assert.deepEqual(rowsOf(page).map(row => classNodes(row, 'hosting-badge')[0].textContent), ['Self-hosted', ...Array(3).fill('Managed service')]);
+    select(page, 'host-cpu', page.el('host-cpu').children[1].value);
+    assert.equal(rowsOf(page).length, 4, 'The second CPU configuration also includes hosted systems');
+    page.el('tab-micro').click();
+    assert.equal(page.el('shown').textContent, '4 systems');
+    assert.deepEqual(bodyRows(page.byClass('summary')[0]).map(row => nameOf(row).textContent), names);
+    assert.doesNotMatch(page.el('groups').textContent, /Measured/, 'Demo records never share a comparison with measured records');
+    for (const phase of ['alpha', 'prod']) {
+        const published = mount(records.slice(0, 4), [], null, '#microbench', phase);
+        assert.equal(published.el('host-cpu').children.length, 4, 'A demo flag cannot bypass server isolation outside the local phase');
+    }
+}
 // Paper status labels distinguish unsupported operations without hiding other failure outcomes.
 {
     const page = mount(data, [], macroData, '#agent-workflows');

@@ -1,25 +1,17 @@
 """Illustrative data for the local site only.
 
-Until a hosted system has a connector and real runs, leaderboard/mock/<system>.json
-holds sample numbers for it. This module is the only code that reads those files:
-the local site build appends its rows, which the page shows like any other row, and
-the production build never calls it. A system's first result file, even an error
-record, retires its mock.
-
-The generated demo cohorts exercise both suites on two fictional host configurations.
-Their records are written only under .site/local/demo, never into benchmark inputs.
+The demo cohorts include hosted and self-hosted systems in both suites on two
+fictional host configurations. Their records are written only under .site/local/demo,
+never into benchmark inputs. They do not describe provider hardware or capabilities.
 """
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
-from leaderboard.connector import load_system, system_identity
+from leaderboard.connector import system_identity
 from leaderboard.validate_macro import SCENARIOS
 
 DEMO_NOTE = "Illustrative UI data. Timings, outcomes, and hardware are not benchmark measurements."
-DEMO_SYSTEMS = ("dolt_mysql", "dolt", "chronos", "matrixone", "seekdb", "ik_db", "file_copy")
+DEMO_SYSTEMS = ("dolt_mysql", "dolt", "chronos", "matrixone", "seekdb", "ik_db", "file_copy", "neon", "tiger", "xata")
 DEMO_OPS = (
     ("BRANCH", "COMMIT", "DIFF", "DELETE"),
     ("BRANCH", "COMMIT", "MERGE", "REVERT", "REBASE", "DELETE"),
@@ -28,14 +20,6 @@ DEMO_OPS = (
     ("COMMIT", "BRANCH", "DIFF", "RESET", "DELETE"),
     ("BRANCH", "COMMIT", "RESET", "REBASE", "MERGE", "DELETE"),
 )
-
-
-def entries(board: Path) -> list[dict]:
-    """A row per mock whose system has no result file yet: its identity from
-    system.json and the mock's numbers."""
-    measured = {path.parts[-4] for path in board.glob("*/results/*/*.json")}
-    return [{**system_identity(load_system(path.stem)), **json.loads(path.read_text())}
-            for path in sorted((board / "mock").glob("*.json")) if path.stem not in measured]
 
 
 def demo_attempt(identity: str, index: int, elapsed: float, state: str) -> dict:
