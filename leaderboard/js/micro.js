@@ -110,6 +110,7 @@ function summaryTable(title, ctx, suffix = 'no') {
     const {measured, scores, ranks} = ctx, rank = ranks[state.sort], by = scores[state.sort];
     const columns = matrixColumns(), stats = matrixStats(columns, measured);
     const scoreMaps = Object.fromEntries(Object.entries(scores).map(([key, result]) => [key, new Map(result.scored.map(hit => [hit.e, hit]))]));
+    const scoreColors = Object.fromEntries(Object.entries(scores).map(([key, result]) => [key, heatScale(result.scored.map(hit => hit.score))]));
     const order = matrixOrder(sortedRows(by.scored.map(s => s.e), measured.filter(e => !rank.has(e)), state.sortDesc), columns);
     const {table, head, body} = dataTable('board summary', `${title}: systems ranked by ${sortName(state.sort)} score, lower is better`, [colHead('System', 'system-col'),
         ...columns.map(c => matrixColumnHead(c, suffix, (key, descending) => { state.sort = key; state.sortDesc = descending; })), colHead('Details', 'action-col')]);
@@ -128,7 +129,7 @@ function summaryTable(title, ctx, suffix = 'no') {
             const line = node('span', 'score-line'), comparison = scores[key].scored.length >= 2;
             if (comparison && hit.score === scores[key].scored[0].score) line.append(bestMark('Fastest in this score'));
             line.append(node('span', 'score-value', `×${hit.score.toFixed(2)}`), node('span', 'score-time', single === null ? 'composite' : seconds(single)));
-            if (comparison) shade(td, scores[key].scored[0].score, hit.score);
+            if (comparison) shade(td, scoreColors[key], hit.score);
             td.append(line);
             td.title = `Unrounded ${SORTS[key]} score: ${hit.score}${single === null ? ' · composite of several workloads, no single elapsed time' : ''}`;
             matrixCell(td, column, e, open, suffix);
@@ -153,11 +154,11 @@ function heatmap(title, ctx) {
         const link = node('a', 'workload-link', row.label); link.href = `#dataset?operation=${row.op}`;  // a workload's name leads to its definition
         name.append(link);
         tr.append(rowHead([name, node('span', 'row-meta', (row.batch ? `×${fmt(row.batch)}` : 'Setup') + (ranked.includes(row) ? '' : ' · not in score'))], 'row-label'));
-        const comparison = compared(measured.map(e => row.value(e)));
+        const colors = heatScale(measured.map(e => row.value(e))), comparison = Boolean(colors);
         for (const e of measured) {
             const value = row.value(e), td = tr.insertCell(), fastest = comparison && value !== null && value === best.get(row);
             td.className = value === null ? 'cell-missing' : fastest ? 'cell-best' : '';
-            if (value !== null) { if (comparison) shade(td, best.get(row), value); td.title = `${value}s${fastest ? ' · Fastest in this row' : ''}`; }
+            if (value !== null) { if (comparison) shade(td, colors, value); td.title = `${value}s${fastest ? ' · Fastest in this row' : ''}`; }
             if (fastest) td.append(bestMark('Fastest in this row'));
             td.append(node('span', 'metric-value', seconds(value)));
         }

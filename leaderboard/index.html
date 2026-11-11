@@ -8,6 +8,7 @@
 <title>BranchBench2 · Database branching benchmarks</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='%23ffffff' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/roboto-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="app-page">
@@ -37,8 +38,8 @@
         <div class="suite-tabs" id="selectors-suite" role="tablist" aria-label="Benchmark suite"></div>
     </div>
     <div class="comparison-controls" id="hardware-controls">
-        <label class="host-field">Host CPU configuration<select id="host-cpu" aria-describedby="host-note"></select></label>
-        <label id="macro-comparison-field">Workload &amp; run<select id="macro-comparison"></select></label>
+        <div class="select-field host-field"><label for="host-cpu">Host CPU configuration</label><select id="host-cpu" aria-describedby="host-note"></select></div>
+        <div class="select-field" id="macro-comparison-field"><label for="macro-comparison">Benchmark configuration</label><select id="macro-comparison" title="Compare runs with the same workload settings and operation mode."></select></div>
         <p id="host-note" role="status"></p>
     </div>
     <div id="insights-view" role="tabpanel" aria-labelledby="tab-macro" hidden>
@@ -47,7 +48,7 @@
                 <h2 id="insights-title">Explore the results</h2>
                 <div class="insights-controls"><span id="insights-position" role="status" aria-live="polite" aria-atomic="true">1 of 3</span><button id="insights-previous" class="insights-arrow" type="button" aria-label="Previous chart" aria-controls="insights-track"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button><button id="insights-next" class="insights-arrow" type="button" aria-label="Next chart" aria-controls="insights-track"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button></div>
             </header>
-            <div class="insights-settings"><label id="insights-group-field">Comparison group<select id="insights-group"></select></label><label>Chart workload<select id="insights-metric"></select></label><p id="insights-scope" aria-live="polite"></p></div>
+            <div class="insights-settings"><div class="select-field" id="insights-group-field"><label for="insights-group">Comparison group</label><select id="insights-group"></select></div><div class="select-field"><label for="insights-metric">Chart workload</label><select id="insights-metric"></select></div><p id="insights-scope" aria-live="polite"></p></div>
             <div class="insights-track" id="insights-track" tabindex="0" role="group" aria-label="Benchmark charts. Use Left and Right arrow keys to change chart.">
                 <article class="insights-slide" role="group" aria-roledescription="slide" aria-label="1 of 3">
                     <div class="insights-copy"><h3 id="insights-name-0"></h3><p id="insights-description-0"></p><p class="insights-context" id="insights-context-0"></p></div>
@@ -110,7 +111,7 @@
                     <div><h2 id="analysis-title">Workflow performance</h2><p>Explore where each system spends its time.</p></div>
                 </header>
                 <div class="analysis-controls">
-                    <label>Workflow<select id="analysis-workflow"></select></label>
+                    <div class="select-field"><label for="analysis-workflow">Workflow</label><select id="analysis-workflow"></select></div>
                 </div>
                 <p class="analysis-context" id="analysis-context" role="status" aria-live="polite" aria-atomic="true"></p>
                 <p class="analysis-note">These charts use the host configuration and workload selected above.</p>
@@ -237,6 +238,8 @@
 </dialog>
 <script src="data.js"></script>
 <script src="macro-data.js"></script>
+<script src="js/vendor.js"></script>
+<script src="js/controls.js"></script>
 <script src="js/dom.js"></script>
 <script src="js/details.js"></script>
 <script src="js/scenes.js"></script>

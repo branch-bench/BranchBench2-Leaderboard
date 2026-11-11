@@ -26,6 +26,7 @@ function comparisonOptions(select, options, current) {
     }));
     select.value = current;
     select.disabled = !options.length;
+    syncSelect(select);
 }
 function renderHardware() {
     comparisonOptions(el('host-cpu'), HOSTS.map(([key, record]) => [key, hostLabel(record)]), state.host);
@@ -38,10 +39,10 @@ function wireHardware() {
     el('host-cpu').addEventListener('change', event => {
         state.host = event.target.value; state.comparison = ''; state.campaign.clear();
         state.matrix.micro.pages = {}; state.matrix.macro.pages = {};
-        render(); writeHash(boardHash()); el('host-cpu').focus();
+        render(); writeHash(boardHash()); el('host-cpu').tomselect.focus();
     });
     el('macro-comparison').addEventListener('change', event => {
         state.comparison = event.target.value;
-        render(); writeHash(boardHash()); el('macro-comparison').focus();
+        render(); writeHash(boardHash()); el('macro-comparison').tomselect.focus();
     });
 }

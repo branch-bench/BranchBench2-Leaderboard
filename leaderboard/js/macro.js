@@ -139,7 +139,7 @@ function macroCell(tr, c, key, stats) {
         const comparison = compared(stats.timed.map(x => x.t));
         if (comparison && t === stats.fastest) value.append(bestMark('Fastest in this workflow'));
         value.append(node('span', 'metric-value', seconds(t)));
-        if (comparison) shade(td, stats.fastest, t);
+        if (comparison) shade(td, heatScale(stats.timed.map(x => x.t)), t);
     } else value.append(statusIcon(status), node('span', 'wf-status', outcomeLabel(c.attempts[key])));
     td.append(value);
 }
@@ -432,14 +432,14 @@ function verbTable(campaigns, key) {
     })]);
     for (const verb of VERBS) {
         const cells = counts.map(c => c[verb.toUpperCase()] || {ok: 0, failed: 0, unsupported: 0, ok_seconds: 0});
-        const means = cells.map(n => n.ok ? n.ok_seconds / n.ok : null), comparison = compared(means), fastest = Math.min(...means.filter(m => m !== null));
+        const means = cells.map(n => n.ok ? n.ok_seconds / n.ok : null), colors = heatScale(means), comparison = Boolean(colors), fastest = Math.min(...means.filter(m => m !== null));
         if (!cells.some(n => n.ok + n.failed + n.unsupported)) continue;
         const tr = body.insertRow(); tr.append(rowHead(verb[0].toUpperCase() + verb.slice(1), 'row-label'));
         cells.forEach((n, i) => {
             const td = tr.insertCell(), mean = means[i], calls = n.ok + n.failed + n.unsupported, best = comparison && mean === fastest;
             td.className = mean !== null ? best ? 'cell-best' : '' : calls ? 'cell-missing' : 'cell-absent';
             td.title = calls ? `${fmt(n.ok)} of ${plural(calls, 'call')} succeeded${n.ok ? `, ${seconds(n.ok_seconds)} in all` : ''}` : 'Not called in this workflow';
-            if (mean !== null && comparison) shade(td, fastest, mean);
+            if (mean !== null && comparison) shade(td, colors, mean);
             if (best) td.append(bestMark('Fastest in this row'));
             td.append(node('span', 'metric-value', mean !== null ? `${(mean * 1000).toFixed(1)} ms` : !calls ? 'Not called' : n.failed ? 'Failed' : 'Unsupported'));
             const problems = [n.failed ? `${fmt(n.failed)} failed` : '', n.unsupported ? `${fmt(n.unsupported)} unsupported` : ''].filter(Boolean);

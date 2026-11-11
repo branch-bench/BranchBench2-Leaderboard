@@ -47,12 +47,13 @@ from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 PHASES = ("prod", "alpha", "local")
 SITE = BOARD / ".site"
 # The page script, in load order: plain scripts share one global scope and, unlike ES modules, still run from a file:// preview.
-SCRIPTS = tuple(f"js/{name}.js" for name in ("dom", "details", "scenes", "micro", "macro", "hardware", "matrix", "insights", "analysis", "app"))
+SCRIPTS = tuple(f"js/{name}.js" for name in ("vendor", "controls", "dom", "details", "scenes", "micro", "macro", "hardware", "matrix", "insights", "analysis", "app"))
+VENDOR_ASSETS = ("vendor.css", "vendor-LICENSE.txt")
 FONTS = ("fonts/roboto-latin-variable.woff2", "fonts/Roboto-OFL.txt")
 PAGES = {
-    "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),
-    "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),
-    "local": ("index.html", "run.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS),
+    "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
+    "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
+    "local": ("index.html", "run.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
 }
 # The six agent-workflow process maps, rendered from workflow-diagrams/source.html, which itself is a build input and is never published.
 WORKFLOW_DIAGRAMS = tuple(f"workflow-diagrams/{key}.png" for key in ("rl_env", "context_mgmt", "multi_agent", "dev_agent", "ops_agent", "data_agent"))
@@ -90,7 +91,7 @@ def plain_file(board: Path, rel: str) -> Path:
     return path
 
 
-ASSET_RE = re.compile(r'(src|href)="(js/[a-z]+\.js|styles\.css)"')
+ASSET_RE = re.compile(r'(src|href)="(js/[a-z]+\.js|styles\.css|vendor\.css)"')
 
 
 def stamped(board: Path, html: str) -> str:

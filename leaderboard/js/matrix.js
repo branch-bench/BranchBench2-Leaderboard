@@ -140,7 +140,7 @@ function matrixCell(td, column, e, open, suffix) {
 function matrixStats(columns, entries) {
     return new Map(columns.filter(c => c.timing).map(c => {
         const values = entries.map(c.value).filter(v => v !== null);
-        return [c.id, {count: values.length, fastest: values.length ? Math.min(...values) : null}];
+        return [c.id, {count: values.length, fastest: values.length ? Math.min(...values) : null, heat: heatScale(values)}];
     }));
 }
 function matrixValue(tr, column, e, stats) {
@@ -153,7 +153,7 @@ function matrixValue(tr, column, e, stats) {
     else {
         td.append(node('span', column.numeric || column.timing ? 'metric-value' : 'matrix-text', column.timing ? seconds(value) : String(value)));
         if (column.timing) {
-            if (stats.count >= 2) { shade(td, stats.fastest, value); if (value === stats.fastest) td.append(bestMark()); }
+            if (stats.heat) { shade(td, stats.heat, value); if (value === stats.fastest) td.append(bestMark()); }
         }
     }
     return td;

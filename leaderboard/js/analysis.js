@@ -77,6 +77,8 @@ function renderMacroAnalysis(groups, transition = false) {
         }));
         return group;
     }));
+    el('analysis-workflow').value = key;
+    syncSelect(el('analysis-workflow'));
     const context = selected ? [
         uniq(campaigns.map(c => c.environment?.cpu || 'CPU model not recorded')).join(', '),
         uniq(campaigns.map(c => PROFILE_LABELS[c.execution_profile || 'local_single_host'] || c.execution_profile)).join(', '),

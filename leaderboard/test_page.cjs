@@ -82,7 +82,9 @@ const suite = JSON.parse(fs.readFileSync(`${__dirname}/suite.json`, 'utf8'));
 const html = fs.readFileSync(`${__dirname}/index.html`, 'utf8');
 const css = fs.readFileSync(`${__dirname}/styles.css`, 'utf8');
 // The page's scripts, in the order its script tags load them.
-const scripts = [...html.matchAll(/<script src="(js\/[\w-]+\.js)"><\/script>/g)].map(([, src]) => fs.readFileSync(`${__dirname}/${src}`, 'utf8'));
+const scriptPaths = [...html.matchAll(/<script src="(js\/[\w-]+\.js)"><\/script>/g)].map(([, src]) => src);
+const vendor = vm.runInNewContext(fs.readFileSync(`${__dirname}/js/vendor.js`, 'utf8') + '\nBBUI;');
+const scripts = scriptPaths.filter(src => src !== 'js/vendor.js').map(src => fs.readFileSync(`${__dirname}/${src}`, 'utf8'));
 assert.ok(scripts.length > 0 && !/<script>/.test(html), 'The page has no inline script');
 const script = scripts.join('\n');  // source checks read every script at once
 // The :root tokens as getComputedStyle reports them: every var() reference already substituted.
@@ -101,6 +103,18 @@ class FakeObserver {
     constructor(callback, options, registry) { this.callback = callback; this.options = options; this.targets = []; this.disconnected = false; registry.push(this); }
     observe(target) { this.targets.push(target); }
     disconnect() { this.disconnected = true; }
+}
+// Unit tests exercise application state through this boundary. Browser checks use real Tom Select.
+class SelectDouble {
+    constructor(input) { this.input = input; this.control = input; input.tomselect = this; }
+    clear() { this.input.value = ''; }
+    clearOptions() {}
+    clearOptionGroups() {}
+    sync() {}
+    setValue(value) { this.input.value = value; }
+    enable() { this.input.disabled = false; }
+    disable() { this.input.disabled = true; }
+    focus() { this.input.focus(); }
 }
 function mount(data = [], excluded = [], macro = null, hash = '', phase = 'local', {reduced = false, canvas = true, throwing = false, width = 900} = {}) {
     const elements = new Map(), timers = [], listeners = {}, frames = [], observers = {intersection: [], resize: []}, clock = {now: 1000};
@@ -142,7 +156,7 @@ function mount(data = [], excluded = [], macro = null, hash = '', phase = 'local
     elements.get('workflow-scene').clientWidth = width;
     document.body = new Element('body', document); document.documentElement = new Element('html', document);
     const setTimeout = (callback, ms) => timers.push({callback, ms}), clearTimeout = id => { if (id) timers[id - 1] = null; };
-    const context = vm.createContext({URLSearchParams, document, suite, data, excluded, setTimeout, clearTimeout, site: {phase},
+    const context = vm.createContext({URLSearchParams, document, suite, data, excluded, setTimeout, clearTimeout, site: {phase}, BBUI: {...vendor, TomSelect: SelectDouble},
         ...(macro ? {macroSuite: macro.suite, macroCampaigns: macro.campaigns, macroExcluded: macro.excluded, verbs: macro.verbs || []} : {}),
         requestAnimationFrame: callback => frames.push(callback), cancelAnimationFrame: id => { frames[id - 1] = null; },
         performance: {now: () => clock.now}, getComputedStyle: e => ({getPropertyValue: computed, transform: e.style.transform}),
@@ -275,7 +289,7 @@ for (const mode of ['first', 'best']) {
     assert.deepEqual(bodyRows(table).map(row => nameOf(row).textContent), ['Tagless', 'Measured']);
     assert.deepEqual(bodyRows(table).map(row => classNodes(row, 'system-meta')[0].children.filter(c => typeof c !== 'string').map(c => c.className)), [['nowrap', 'nowrap'], ['nowrap', 'nowrap']], 'Meta lines wrap between items, never inside one');
     assert.deepEqual(byClass('score-time').map(e => e.textContent), ['0.030s', 'composite', '0.030s', '0.060s', 'composite', '0.060s'], 'Scores keep their time or composite context in the cell evidence');
-    assert.deepEqual(byClass('score-cell').map(td => td.getAttribute('data-heat')), ['5', '5', '5', '4', '4', '4'], 'Scores are shaded against the best in their column, as on the workflow board');
+    assert.deepEqual(byClass('score-cell').map(td => td.getAttribute('data-heat')), ['5', '5', '5', '1', '1', '1'], 'Each score column uses the full D3 scale from fastest to slowest');
     assert.deepEqual(byClass('score-cell').map(td => classNodes(td, 'best-mark').length), [1, 1, 1, 0, 0, 0], 'The best score in each column is marked');
     assert.equal(byClass('bar').length, 0, 'No bars in the table: a cell is its value');
     assert.ok(table.getAttribute('aria-label').includes('ranked by First query score'));
@@ -298,7 +312,7 @@ for (const mode of ['first', 'best']) {
     assert.equal(descendants(elements.get('score-input-options')).filter(e => e.tag === 'input' && e.type === 'checkbox').length, 5, 'Score inputs are separate from column visibility');
     for (const th of headRow(matrix).slice(1)) assert.match(th.title, /^test · 2026-/);
     assert.equal(classNodes(matrix, 'bar').length, 0, 'Timing cells show raw times, never bars or another ratio');
-    assert.deepEqual(heatmapColors(page), Array.from({length: suite.rows.length + 2}, () => ['5', '4']).flat());
+    assert.deepEqual(heatmapColors(page), Array.from({length: suite.rows.length + 2}, () => ['5', '1']).flat());
     assert.equal(classNodes(matrix, 'best-mark').length, suite.rows.length + 2, 'Fastest cells have a non-color indicator');
     assert.deepEqual(classNodes(matrix, 'workload-link').map(a => a.href), [...suite.rows.map(r => `#dataset?operation=${r.op}`), '#dataset?operation=load', '#dataset?operation=provision'], 'Every workload name links to its definition');
     assert.equal(classNodes(matrix, 'help-trigger').length, 0, 'No "?" tab stops between the checkboxes');
@@ -479,10 +493,10 @@ assert.deepEqual(KEYS.map(k => cellText('Dolt', k)), Array(6).fill('10.000s'));
 assert.deepEqual(KEYS.map(k => cellText('Doltgres', k)), ['20.000s', 'Unsupported', 'Failed', 'Timed out', '5.000s', '20.000s'], 'The status stays concise. Operation failures appear in evidence');
 assert.deepEqual(KEYS.map(k => classNodes(cellOf('Doltgres', k), 'best-mark').length), [0, 0, 0, 0, 1, 0], 'Each column marks its own fastest time');
 assert.deepEqual(KEYS.map(k => classNodes(cellOf('Dolt', k), 'best-mark').length), [1, 0, 0, 0, 0, 1], 'A time with nothing to compare against is never the fastest');
-assert.deepEqual(KEYS.map(k => cellOf('Dolt', k).getAttribute('data-heat')), ['5', null, null, null, '4', '5'], 'Only a column that compares two times is shaded');
-assert.deepEqual(KEYS.map(k => cellOf('MatrixOne', k).getAttribute('data-heat')), ['5', null, null, null, '3', '5']);
+assert.deepEqual(KEYS.map(k => cellOf('Dolt', k).getAttribute('data-heat')), ['5', null, null, null, '3', '5'], 'Only a column that compares two times is shaded');
+assert.deepEqual(KEYS.map(k => cellOf('MatrixOne', k).getAttribute('data-heat')), ['3', null, null, null, '1', '3']);
 assert.ok(rowsOf().every(r => r.children.slice(1).every(td => !/\bsorted\b/.test(td.className))), 'No column is tinted for being sorted');
-assert.deepEqual(KEYS.map(k => cellOf('Doltgres', k).getAttribute('data-heat')), ['4', null, null, null, '5', '4'], 'A status is never shaded');
+assert.deepEqual(KEYS.map(k => cellOf('Doltgres', k).getAttribute('data-heat')), ['1', null, null, null, '5', '1'], 'A status is never shaded');
 assert.match(classNodes(cellOf('Doltgres', 'dev_agent'), 'cell-inspect')[0].getAttribute('aria-label'), /Timed out.*Open evidence/, 'The status links to its recorded reason and partial time');
 assert.equal(classNodes(cellOf('Doltgres', 'context_mgmt'), 'status-icon')[0].tag, 'svg', 'Status icons are drawn, not glyphs');
 assert.deepEqual(rowsOf().map(r => classNodes(r, 'done-count')[0].textContent), ['6 / 6', '3 / 6', '3 / 6']);
@@ -612,6 +626,7 @@ assert.match(css, /\.status-chip \{[^}]*overflow-wrap: anywhere/); assert.doesNo
         if (selector !== ':root') report('styles.css', sheet, m.index, m[0], `${selector} `);
     }
     for (const [, src] of html.matchAll(/<script src="(js\/[\w-]+\.js)"><\/script>/g)) {
+        if (src === 'js/vendor.js') continue;  // Third-party color libraries are not authored CSS-token consumers.
         const code = fs.readFileSync(`${__dirname}/${src}`, 'utf8').replace(/^\s*\/\/.*$|\/\*[\s\S]*?\*\//gm, m => m.replace(/[^\n]/g, ' '));
         for (const m of code.matchAll(literal)) report(src, code, m.index, m[0], '');
     }
@@ -773,11 +788,11 @@ const rankedData = {suite: macroData.suite, excluded: [], campaigns: [timed('d00
 const ranked = mount(data, [], rankedData, '#agent-workflows');
 const rankedRows = () => rowsOf(ranked), rankedBoard = () => boards(ranked)[0];
 assert.equal(boards(ranked).length, 1, 'One comparison group, one table');
-assert.deepEqual(classNodes(ranked.el('macro-groups'), 'group-heading')[0].children.map(c => c.textContent), ['Agent workflows', '4 systems · ranked by Agentic RL environment · lower is better', 'Per columnCloser to fastest'], 'One unified table heading with shading key');
+assert.deepEqual(classNodes(ranked.el('macro-groups'), 'group-heading')[0].children.map(c => c.textContent), ['Agent workflows', '4 systems · ranked by Agentic RL environment · lower is better', 'Per columnSlowerFaster'], 'One unified table heading with shading key');
 assert.deepEqual(rankedRows().map(r => [nameOf(r).textContent, classNodes(r, 'rank-number')[0].textContent]), [['Dolt', '1'], ['Tie', '1'], ['Doltgres', '3'], ['Late', '—']], 'Tied times share a rank; the next rank skips; a failed workflow is listed last, unranked');
 assert.deepEqual([classNodes(rankedRows()[3].children[0], 'sr-only')[0].textContent, rankedRows()[3].children[0].title], ['Not ranked, ', 'Not ranked by Agentic RL environment: Failed'], 'An unranked row says so, and why');
 assert.deepEqual(rankedRows().map(r => classNodes(r.children[1], 'best-mark').length), [1, 1, 0, 0]);
-assert.deepEqual(rankedRows().map(r => r.children[1].getAttribute('data-heat')), ['5', '5', '4', null]);
+assert.deepEqual(rankedRows().map(r => r.children[1].getAttribute('data-heat')), ['5', '5', '1', null]);
 assert.deepEqual(rankedRows().map(r => classNodes(r.children[2], 'best-mark').length), [0, 0, 0, 1], 'The run that failed one workflow is still the fastest in another');
 assert.deepEqual(headRow(rankedBoard()).map(th => th.getAttribute('aria-sort')), [null, 'ascending', ...Array(8).fill(null)]);
 // The rank metric: a select in the filter bar and each workflow header; the definitions below keep their own selection.
@@ -1422,6 +1437,9 @@ const timingRows = bodyRows(classNodes(zeros.el('breakdowns'), 'heatmap')[0]);
 for (const row of timingRows.slice(0, suite.rows.length)) {
     assert.equal(classNodes(row, 'cell-best')[0].getAttribute('data-heat'), '5', 'Zero is a valid fastest timing');
     assert.equal(classNodes(row, 'cell-missing')[0].getAttribute('data-heat'), null, 'Missing values are not heatmap values');
+}
+for (const row of timingRows.slice(suite.rows.length)) {
+    assert.ok(row.children.slice(1).every(cell => cell.getAttribute('data-heat') === '5'), 'Equal timings are all fastest, not the slowest color bucket');
 }
 for (const strength of heatmapColors(zeros).filter(Boolean)) {
     const alpha = Number(strength);

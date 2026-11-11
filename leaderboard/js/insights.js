@@ -36,7 +36,7 @@ function wireInsights() {
     for (const key of ['group', 'metric']) el(`insights-${key}`).addEventListener('change', event => {
         insightView[key][state.suite] = event.target.value;
         renderInsights(insightGroups);
-        el(`insights-${key}`).focus({preventScroll: true});
+        el(`insights-${key}`).tomselect.focus();
     });
     selectInsightSlide(0);
 }
@@ -45,6 +45,9 @@ function insightOptions(select, choices, selected) {
     select.replaceChildren(...choices.map(([value, label]) => {
         const option = node('option', '', label); option.value = value; option.selected = value === selected; return option;
     }));
+    select.value = selected || '';
+    select.disabled = !choices.length;
+    syncSelect(select);
 }
 const insightName = e => state.suite === 'macro' ? e.system : nameOf(e);
 function insightOpen(e, opener, group, metric) {

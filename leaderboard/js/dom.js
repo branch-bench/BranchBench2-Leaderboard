@@ -65,14 +65,18 @@ function parts(items, className = '') {
     items.filter(Boolean).forEach((text, i) => { if (i) line.append(' '); line.append(node('span', 'nowrap', i ? `· ${text}` : text)); });
     return line;
 }
-// Five tints of the information color show closeness to the fastest comparable result.
-// Only a row or column with at least two times receives shading or a fastest mark.
+// D3 maps each comparable row or column to ColorBrewer Blues. Missing results have no tint.
 const compared = times => times.filter(t => t !== null).length >= 2;
-function shade(cell, fastest, value) {
+function heatScale(times) {
+    if (!compared(times)) return null;
+    const domain = BBUI.extent(times);
+    return BBUI.scaleQuantize(domain, domain[0] === domain[1] ? [5] : [5, 4, 3, 2, 1]);
+}
+function shade(cell, scale, value) {
     cell.classList.add('heat');
-    const ratio = value === 0 ? 1 : fastest / value;
-    // The square root keeps useful differences visible among slower results.
-    cell.setAttribute('data-heat', String(Math.max(1, Math.ceil(Math.sqrt(ratio) * 5))));
+    const level = scale(value);
+    cell.setAttribute('data-heat', String(level));
+    cell.style.setProperty('--cell-fill', BBUI.heatColors[level - 1]);
 }
 // The key to the five performance tints, shown beside each comparison.
 function heatKey(label, dimension) {
@@ -84,7 +88,7 @@ function heatKey(label, dimension) {
         sample.setAttribute('data-heat', String(level));
         ramp.append(sample);
     }
-    key.append(node('span', 'heat-scope', `Per ${dimension}`), ramp, node('span', '', 'Closer to fastest'));
+    key.append(node('span', 'heat-scope', `Per ${dimension}`), node('span', '', 'Slower'), ramp, node('span', '', 'Faster'));
     return key;
 }
 
