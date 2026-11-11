@@ -228,7 +228,7 @@ function provenance(c) {
     return [['Run ID', c.campaign_id], ['Comparison group', c.group], ['Git commit', c.commit], ['Source SHA-256', c.source_sha256],
         ['Dependency lock SHA-256', c.lock_sha256], ['Python', c.python], ['Platform', c.platform], ['CPU', env.cpu || 'unknown'],
         ['Logical CPUs', env.cpus ?? 'unknown'], ['Memory', gib(env.memory_bytes, 1) || 'unknown'], ['Started', c.started], ['Finished', c.finished],
-        ...(c.native_only ? [['Mode', 'Native-only']] : []), ...(c.execution_profile ? [['Execution profile', c.execution_profile]] : [])];
+        ...(c.native_only ? [['Mode', 'Native-only']] : []), ...(c.execution_profile ? [['Execution profile', PROFILE_LABELS[c.execution_profile]]] : [])];
 }
 function verbsScalingSection(records) {
     const ordered = [...records].sort((a, b) => a.system.localeCompare(b.system) || (a.scale - b.scale));
@@ -258,10 +258,13 @@ function renderMacro() {
     const onHost = chosen.filter(matchesHost), comparisons = groupsOf(onHost.map(c => ({...c, group: macroComparisonKey(c)})));
     if (!comparisons.some(g => g.group === state.comparison)) state.comparison = comparisons[0]?.group || '';
     defaultComparison = comparisons[0]?.group || '';
-    comparisonOptions(el('macro-comparison'), comparisons.map(g => {
+    const choices = comparisons.map(g => {
         const c = g.rows[0];
-        return [g.group, `${c.preset === 'mini' ? 'Smoke' : 'Full'} · ${c.native_only ? 'Native-only' : 'Simulation enabled'} · ${c.started.slice(0, 10)} · ${c.group.split(':')[0]}`];
-    }), state.comparison);
+        return [g.group, `${c.preset === 'mini' ? 'Smoke' : 'Full'} · ${c.native_only ? 'Native-only' : 'Simulation enabled'} · ${c.started.slice(0, 10)}`];
+    });
+    comparisonOptions(el('macro-comparison'), choices.map(([key, label]) => [key,
+        choices.filter(([, text]) => text === label).length > 1 ? `${label} · ${key.split(':')[0]}` : label,
+    ]), state.comparison);
     const chosenComparison = onHost.filter(c => macroComparisonKey(c) === state.comparison);
     const shown = chosenComparison.filter(c => Object.values(MACRO_FILTERS).every(f => f(c)));
     const filtered = Object.keys(MACRO_CHIPS).some(k => Object.values(state[k]).some(v => !v));
@@ -290,7 +293,6 @@ function showCampaign(c, opener, selected = null) {
     const g = macroGroupsShown.find(x => x.rows.includes(c)) || {group: c.group, rows: [c]};
     const keys = Object.keys(SCENARIOS), key = selected?.key || state.rank, rankStats = groupStats(g, key);
     const body = openDetails(c.system, `v${c.version} · ${c.machine} · ${c.started.slice(0, 10)}`, c.source, opener);
-    if (c.demo) body.append(node('p', 'notice', 'Demo data. Timings and outcomes are illustrative, not measured.'));
     if (selected && !selected.key) {
         const configuration = resultHeading(body, selected.label);
         configuration.append(metaGrid([[selected.label, selected.value(c) ?? 'Not recorded']]));

@@ -256,7 +256,6 @@ function breakdown(title, ctx, named) {
 // A system's details: why it sits where it does, every try, the environment, then provenance behind a disclosure.
 function showRun(e, opener, ctx, selection = null) {
     const body = openDetails(e.system, `${HOSTING[e.hosted]} · ${e.machine} · ${e.date} · ${e.version ? `v${e.version}` : 'version not recorded'}`, e.source, opener);
-    if (e.demo) body.append(node('p', 'notice', 'Demo data. Timings and outcomes are illustrative, not measured.'));
     if (selection) {
         const primary = resultHeading(body, selection.label, selection.row?.title);
         if (selection.score) {

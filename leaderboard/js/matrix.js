@@ -11,7 +11,7 @@ const matrixMeta = () => [
     {id: 'capabilities', label: 'Capabilities', value: e => (e.tags || []).join(', ')},
     {id: 'region', label: 'Region', value: e => e.region},
     {id: 'date', label: 'Run date', value: e => e.date || e.started?.slice(0, 10)},
-    {id: 'profile', label: 'Execution profile', value: e => e.execution_profile},
+    {id: 'profile', label: 'Execution profile', value: e => PROFILE_LABELS[e.execution_profile]},
 ].map(c => ({...c, group: 'Configuration'}));
 function matrixCatalog() {
     if (state.suite === 'micro') return [

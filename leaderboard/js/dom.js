@@ -23,7 +23,7 @@ const ordinal = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st',
 const gib = (bytes, digits) => typeof bytes === 'number' ? `${(bytes / 2 ** 30).toFixed(digits)} GiB` : null;
 const uniq = values => [...new Set(values)].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
 const PROFILE_LABELS = {
-    local_single_host: 'Local single-host',
+    local_single_host: 'Single host',
     economic_single_vm: 'Economic single-VM',
     paper_separated_vms: 'Separate driver and server VMs',
 };

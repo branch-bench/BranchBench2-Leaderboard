@@ -13,7 +13,7 @@ function hostLabel(record) {
     const env = record.environment || {};
     if (!isDemoHost(record) && (record.hosted === 'yes' || record.execution_profile === 'paper_separated_vms')) return `${record.system} · server CPU not recorded`;
     if (hostKey(record).startsWith('["unrecorded"')) return `${record.machine} · CPU not recorded · ${record.system}`;
-    return `${env.cpu} · ${env.cpus} logical CPUs · ${gib(env.memory_bytes, 1)} · ${isDemoHost(record) ? 'Demo comparison' : PROFILE_LABELS[record.execution_profile || 'local_single_host']}`;
+    return `${env.cpu} · ${env.cpus} logical CPUs · ${gib(env.memory_bytes, 1)} · ${PROFILE_LABELS[record.execution_profile || 'local_single_host']}`;
 }
 const HOSTS = [...new Map([...MACRO.campaigns, ...data, ...MACRO.verbs].map(record => [hostKey(record), record])).entries()]
     .sort(([a], [b]) => Number(a.startsWith('["unrecorded"')) - Number(b.startsWith('["unrecorded"')));

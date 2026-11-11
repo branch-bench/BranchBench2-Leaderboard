@@ -131,7 +131,7 @@ class Local(Board):
         self.write_campaign(dict(CAMPAIGN))
         local = self.assemble("local")
         data = self.read(local)
-        self.assertEqual(data["site"], {"phase": "local", "demo": True})
+        self.assertEqual(data["site"], {"phase": "local"})
         self.assertEqual(sorted(data["systems"]), connector_names())
         self.assertEqual([(e["system"], "source" in e) for e in data["data"] if not e.get("demo")], [("Doltgres", True)], "measured rows remain unchanged beside the integrated demo cohorts")
         self.assertEqual([c["preset"] for c in data["macroCampaigns"] if not c.get("demo")], ["mini"], "a quick campaign is a result on the machine that ran it")

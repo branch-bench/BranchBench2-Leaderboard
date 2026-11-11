@@ -280,7 +280,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         rows = entries + demo_rows
         (staging / "data.js").write_text(
             js((
-                ("site", {"phase": phase, **({"demo": True} if phase == "local" else {})}),
+                ("site", {"phase": phase}),
                 ("suite", suite),
                 ("systems", runnable),
                 ("data", rows),

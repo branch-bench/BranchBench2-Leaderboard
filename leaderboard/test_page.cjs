@@ -142,7 +142,7 @@ function mount(data = [], excluded = [], macro = null, hash = '', phase = 'local
     elements.get('workflow-scene').clientWidth = width;
     document.body = new Element('body', document); document.documentElement = new Element('html', document);
     const setTimeout = (callback, ms) => timers.push({callback, ms}), clearTimeout = id => { if (id) timers[id - 1] = null; };
-    const context = vm.createContext({URLSearchParams, document, suite, data, excluded, setTimeout, clearTimeout, site: {phase, demo: data.some(e => e.demo) || macro?.campaigns.some(c => c.demo)},
+    const context = vm.createContext({URLSearchParams, document, suite, data, excluded, setTimeout, clearTimeout, site: {phase},
         ...(macro ? {macroSuite: macro.suite, macroCampaigns: macro.campaigns, macroExcluded: macro.excluded, verbs: macro.verbs || []} : {}),
         requestAnimationFrame: callback => frames.push(callback), cancelAnimationFrame: id => { frames[id - 1] = null; },
         performance: {now: () => clock.now}, getComputedStyle: e => ({getPropertyValue: computed, transform: e.style.transform}),
@@ -902,14 +902,9 @@ assert.equal(headRow(boards(many)[0]).length, 13, 'Nine workflow columns between
 assert.equal(classNodes(many.elements.get('macro-groups'), 'done-count')[0].textContent, '9 / 9');
 
 // Production and alpha: the same page with no developer wizard affordances; alpha also links its excluded records.
-// Phase badge: shown in local ('local') and alpha ('alpha'), completely removed from the DOM in prod.
-assert.equal(macroEl('phase-badge').removed, undefined);
-assert.equal(macroEl('phase-badge').hidden, false);
-assert.equal(macroEl('phase-badge').textContent, 'local');
-assert.equal(macroEl('phase-badge').getAttribute('data-phase'), 'local');
+assert.doesNotMatch(html, /phase-badge|demo-notice/, 'Every phase uses the same product header without environment chrome');
 const prod = mount(data, [], macroData, '#agent-workflows', 'prod');
 assert.equal(prod.elements.get('nav-run').removed, true, 'The run wizard is not in the production page');
-assert.equal(prod.elements.get('phase-badge').removed, true, 'Production removes the phase badge completely');
 assert.equal(rowsOf(prod).length, 3);
 prod.document.getElementById('rank-data_agent-abc123def456').click();
 assert.equal(prod.run('window.location.hash'), '#agent-workflows?workflow=data_agent');
@@ -918,27 +913,24 @@ assert.equal(mount(data, [], macroData, '', 'prod').run('state.suite'), 'macro',
 assert.equal(mount(data, [], macroData, '#microbench', 'prod').run('state.suite'), 'micro', 'The microbench stays reachable');
 const alpha = mount(data, [], macroData, '#agent-workflows', 'alpha');
 assert.equal(alpha.elements.get('nav-run').removed, true, 'The macOS run wizard is not in the alpha AWS page');
-assert.equal(alpha.elements.get('phase-badge').removed, undefined, 'Alpha keeps the phase badge');
-assert.equal(alpha.elements.get('phase-badge').hidden, false);
-assert.equal(alpha.elements.get('phase-badge').textContent, 'alpha');
-assert.equal(alpha.elements.get('phase-badge').getAttribute('data-phase'), 'alpha');
 assert.equal(descendants(alpha.elements.get('macro-excluded')).find(e => e.tag === 'a').href, 'dolt/macro/20261010/campaign_deadbeef.json', 'Alpha links bundled excluded records');
 assert.equal(mount(data, [], macroData, '', 'alpha').run('state.suite'), 'macro', 'Alpha opens on the agent workflows');
 {
     const demoData = [{...data[0], demo: true}];
     const demoMacro = {...macroData, campaigns: [{...macroData.campaigns[0], demo: true}]};
     const preview = mount(demoData, [], demoMacro, '#agent-workflows');
-    assert.equal(preview.el('demo-notice').hidden, false, 'Local demo comparisons are labeled before the table');
     classNodes(cellOf('Dolt', 'rl_env', preview), 'cell-inspect')[0].click();
-    assert.match(preview.el('run-body').children[0].textContent, /Demo data.*illustrative, not measured/);
+    assert.equal(preview.el('run-body').children[0].className, 'selected-result', 'Mock evidence starts with the result, exactly like published evidence');
+    const published = mount(demoData, [], demoMacro, '#agent-workflows', 'prod');
+    classNodes(cellOf('Dolt', 'rl_env', published), 'cell-inspect')[0].click();
+    assert.equal(preview.el('run-body').textContent, published.el('run-body').textContent, 'Mock and production use identical Macrobench evidence presentation');
     preview.el('close-run').click();
     preview.el('selectors-suite').children[1].click();
     classNodes(bodyRows(preview.byClass('summary')[0])[0], 'details-button')[0].click();
-    assert.match(preview.el('run-body').children[0].textContent, /Demo data.*illustrative, not measured/);
-    assert.equal(macroPage.el('demo-notice').hidden, true, 'Measured data does not get a demo label');
-    for (const phase of ['alpha', 'prod']) {
-        assert.equal(mount(demoData, [], demoMacro, '', phase).el('demo-notice').hidden, true, 'The demo banner is local-only');
-    }
+    published.el('close-run').click();
+    published.el('selectors-suite').children[1].click();
+    classNodes(bodyRows(published.byClass('summary')[0])[0], 'details-button')[0].click();
+    assert.equal(preview.el('run-body').textContent, published.el('run-body').textContent, 'Mock and production use identical Microbench evidence presentation');
 }
 const archHtml = fs.readFileSync(`${__dirname}/architecture.html`, 'utf8');
 assert.equal((archHtml.match(/<svg class="arch-svg"/g) || []).length, 4, 'Architecture page carries pipeline, lifecycle, repository, and submission SVG diagrams');
@@ -1517,7 +1509,7 @@ async function checkLivePreview() {
     const measured = {...records[0], demo: false, system: 'Measured'};
     const page = mount([...records, measured], [], {suite: macroData.suite, campaigns, excluded: []}, '#agent-workflows');
     assert.equal(page.el('host-cpu').children.length, 3, 'Two demo CPU choices and one separate measured configuration');
-    assert.ok(page.el('host-cpu').children.slice(0, 2).every(option => option.textContent.endsWith('Demo comparison')));
+    assert.equal(page.el('host-cpu').children[0].textContent, page.run('hostLabel({...data[0], demo: false})'), 'Fixture provenance does not change the hardware label');
     assert.deepEqual(rowsOf(page).map(row => nameOf(row).textContent), names, 'Hosted systems appear by default in Macrobench');
     assert.deepEqual(rowsOf(page).map(row => classNodes(row, 'hosting-badge')[0].textContent), ['Self-hosted', ...Array(3).fill('Managed service')]);
     select(page, 'host-cpu', page.el('host-cpu').children[1].value);
