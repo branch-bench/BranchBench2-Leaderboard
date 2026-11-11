@@ -163,6 +163,21 @@ class Launcher(unittest.TestCase):
             launch.side_effect = OSError("Terminal unavailable")
             self.assertEqual(request("/api/run", reviewed)[0], 503)
 
+    def test_font_routes_preserve_bytes_and_reject_unlisted_files(self):
+        for phase in site.PHASES:
+            with self.subTest(phase=phase), Served(phase) as served:
+                for rel in site.FONTS:
+                    for method in ("GET", "HEAD"):
+                        status, data, headers = served.response(f"/{rel}", method)
+                        self.assertEqual(status, 200, f"{phase} {method} {rel}")
+                        expected_type = "font/woff2" if rel.endswith(".woff2") else "text/plain"
+                        self.assertEqual(headers["content-type"], expected_type)
+                        expected = (served.board.board / rel).read_bytes() if method == "GET" else b""
+                        self.assertEqual(data, expected)
+                (served.board.site / phase / "fonts" / "draft.woff2").write_bytes(b"draft")
+                for path in ("/fonts/", "/fonts/draft.woff2", "/fonts/README.md"):
+                    self.assertEqual(served.request(path)[0], 404, path)
+
     def test_local_serves_the_development_site_and_prod_only_the_published_site(self):
         for phase in ("local", "alpha", "prod"):
             with self.subTest(phase=phase), Served(phase) as served:

@@ -6,14 +6,15 @@
 <meta name="theme-color" content="#eeedf1">
 <meta name="description" content="An open, reproducible benchmark for database branching. Agent workflows end to end, and branch, read, write and load operations, across self-hosted and managed-service systems.">
 <title>BranchBench2 leaderboard</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%236451af'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%236451af'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='%23ffffff' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/archivo-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="app-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
 <header class="site-header shell">
     <a class="brand" href="#leaderboard" aria-label="BranchBench2 home">
-        <svg class="brand-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="currentColor"/><path d="M12 9v20m0-10h7q7 0 7-7V9"/><g><circle cx="12" cy="9" r="3"/><circle cx="12" cy="29" r="3"/><circle cx="26" cy="9" r="3"/></g></svg>
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 5v18M7 14h7a7 7 0 0 0 7-7V5"/><g><circle cx="7" cy="5" r="3"/><circle cx="7" cy="23" r="3"/><circle cx="21" cy="5" r="3"/></g></svg>
         <span class="brand-name">BranchBench2<span class="brand-period">.</span></span>
     </a>
     <nav class="header-nav" aria-label="Main navigation">
@@ -101,7 +102,7 @@
                     <div><dt>Completion time</dt><dd>Starts once the schema and seed data are in place. Stops when the last workflow step has finished and any background traffic has stopped. Setup and database cleanup are recorded separately.</dd></div>
                     <div><dt>On the board</dt><dd>A run starts only after validation: committed sources, all six workflows, a runnable system and a free port. A finished run is shown only if it also validates: sources unchanged, server stopped, every database cleaned up and every attempt's evidence readable. Anything else is listed below the board with its reason.</dd></div>
                     <div><dt>Rank</dt><dd>By one workflow's completion time at a time, among systems run with the same workload, benchmark revision, runtime and machine. Tied times share a rank. There is no overall score.</dd></div>
-                    <div><dt>Shading</dt><dd>A darker cell is closer to the fastest time in its column; the check marks the fastest.</dd></div>
+                    <div><dt>Cell shading</dt><dd>Deeper shading is closer to the fastest time in its column. The check marks the fastest.</dd></div>
                 </dl>
                 <dl class="status-rules" id="status-rules"></dl>
                 <p class="fine"><a class="text-link" id="doc-macro" href="architecture.html#what-we-test">Suites and cohorts</a></p>
@@ -168,7 +169,7 @@
         <button class="close-run" id="close-run" type="button" aria-label="Close details"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8m0-8l-8 8"/></svg></button>
     </header>
     <div class="dialog-body" id="run-body" tabindex="0" role="region" aria-label="Result details"></div>
-    <footer class="dialog-foot"><span>Every attempt, nothing hidden.</span><a class="text-link" id="run-source" target="_blank" rel="noopener">Raw record JSON <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a></footer>
+    <footer class="dialog-foot"><span>Every attempt, nothing hidden.</span><a class="text-link" id="run-source" target="_blank" rel="noopener">Raw record JSON <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 3.5h6.5V10M12.5 3.5l-9 9"/></svg><span class="sr-only"> (opens in a new tab)</span></a></footer>
 </dialog>
 <script src="data.js"></script>
 <script src="macro-data.js"></script>

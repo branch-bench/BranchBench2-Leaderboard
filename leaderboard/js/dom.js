@@ -58,8 +58,7 @@ function bar(share, className = 'bar') {
     track.append(fill);
     return track;
 }
-// Every bar on the page means the same thing: its length is a time against the slowest compared time, so a longer bar
-// is slower, and the tick marks the fastest. With nothing to compare there is no bar.
+// Elapsed-time bars compare against the slowest time. A longer bar is slower, and the tick marks the fastest.
 function timeBar(time, slowest, fastest) {
     const track = bar(time / slowest, 'bar time-bar'), tick = node('span', 'bar-tick');
     tick.style.left = `${(fastest / slowest * 100).toFixed(1)}%`; track.append(tick);
@@ -71,26 +70,26 @@ function parts(items, className = '') {
     items.filter(Boolean).forEach((text, i) => { if (i) line.append(' '); line.append(node('span', 'nowrap', i ? `· ${text}` : text)); });
     return line;
 }
-// Heat: how close a time is to the fastest in its row or column, painted with the --heat token at that strength. Only a
-// row or column with at least two times is a comparison, so only there does a cell get a background or a fastest mark.
+// Five tints of the information color show closeness to the fastest comparable result.
+// Only a row or column with at least two times receives shading or a fastest mark.
 const compared = times => times.filter(t => t !== null).length >= 2;
 function shade(cell, fastest, value) {
     cell.classList.add('heat');
     const ratio = value === 0 ? 1 : fastest / value;
     // The square root keeps useful differences visible among slower results.
-    cell.style.setProperty('--strength', (0.05 + 0.51 * Math.sqrt(ratio)).toFixed(3));
+    cell.setAttribute('data-heat', String(Math.max(1, Math.ceil(Math.sqrt(ratio) * 5))));
 }
-// The key to the shading, shown beside every table or panel that shades.
+// The key to the five performance tints, shown beside each comparison.
 function heatKey(label, dimension) {
     const key = node('span', 'heat-key'); key.setAttribute('role', 'img'); key.setAttribute('aria-label', label);
     const ramp = node('span', 'heat-ramp');
     ramp.setAttribute('aria-hidden', 'true');
-    for (const strength of [0.05, 0.18, 0.31, 0.44, 0.56]) {
+    for (const level of [1, 2, 3, 4, 5]) {
         const sample = node('span', 'heat');
-        sample.style.setProperty('--strength', strength);
+        sample.setAttribute('data-heat', String(level));
         ramp.append(sample);
     }
-    key.append(node('span', 'heat-scope', `Per ${dimension}`), ramp, node('span', '', 'Faster'));
+    key.append(node('span', 'heat-scope', `Per ${dimension}`), ramp, node('span', '', 'Closer to fastest'));
     return key;
 }
 
@@ -167,14 +166,12 @@ function ranksOf(sorted, key, value) {
     return rank;
 }
 
-// A named system has one identity color, its --sys-* token, for its icon and its chart marks. The stylesheet binds icons
-// by data-system; a chart mark of any other system takes a series color by its position in the data.
 const systemSlug = e => e.system.toLowerCase().replace(/\s+/g, '-');
 const slug = (...words) => words.map(w => encodeURIComponent(w)).join(':');  // a stable id from a row's identity; distinct identities never share one
-// A system's own token, else a series color by its place in the microbench data; a row from elsewhere takes the neutral one.
-function seriesColor(e) {
-    const named = `--sys-${systemSlug(e)}`;
-    return token(named) ? `var(${named})` : data.includes(e) ? `var(--series-${data.indexOf(e) % 4 + 1})` : 'var(--sys-other)';
+// A shared marker shape keeps chart legends and plots readable without category hues.
+function seriesShape(e) {
+    const entries = [...data, ...(typeof macroCampaigns === 'undefined' ? [] : macroCampaigns)];
+    return ['circle', 'square', 'diamond', 'triangle'][Math.max(0, entries.indexOf(e)) % 4];
 }
 function systemIcon(e) {
     const mark = node('span', 'system-icon', e.system.slice(0, 1));
@@ -229,10 +226,10 @@ function resultBars(label, timed, missing = [], nameOf = e => e.system) {
     for (const {e, word} of missing) { const li = node('li'); li.append(resultName(e, nameOf(e)), node('span'), node('span', 'cell-missing', word)); list.append(li); }
     return list;
 }
-// A chart's legend names each system beside its color, so identity never rests on color alone.
+// A chart's legend names each configuration beside the same marker used in its plots.
 function chartLegend(systems, nameOf = e => e.system) {
     const legend = node('div', 'chart-legend');
-    for (const e of systems) { const item = node('span', 'chart-key'), dot = node('span', 'chart-swatch'); dot.style.backgroundColor = seriesColor(e); dot.setAttribute('aria-hidden', 'true'); item.append(dot, node('span', '', nameOf(e))); legend.append(item); }
+    for (const e of systems) { const item = node('span', 'chart-key'), dot = node('span', 'chart-swatch'); dot.setAttribute('data-shape', seriesShape(e)); dot.setAttribute('aria-hidden', 'true'); item.append(dot, node('span', '', nameOf(e))); legend.append(item); }
     return legend;
 }
 // A dot plot: a track per row and a dot per system on one horizontal axis, where `at(value)` is a position along it. Each
@@ -252,7 +249,7 @@ function dotPlot(label, rows, systems, ticks, at) {
         for (const d of row.dots) {
             const dot = node('span', 'dotplot-dot'); dot.title = d.title;
             dot.style.left = at(d.value); dot.style.top = `calc(50% + ${((systems.indexOf(d.e) - (n - 1) / 2) * step).toFixed(1)}px)`;
-            dot.style.backgroundColor = seriesColor(d.e); track.append(dot);
+            dot.setAttribute('data-shape', seriesShape(d.e)); track.append(dot);
         }
         line.append(node('span', 'dotplot-label', row.label), track); plot.append(line);
     }
@@ -263,7 +260,7 @@ function dotPlot(label, rows, systems, ticks, at) {
 function breakdownSection(title, heading, note, table, charts) {
     const section = node('section', 'breakdown-group'), grid = node('div', 'breakdown'), matrix = node('figure', 'panel heatmap-panel'), caption = node('div', 'panel-head'), side = node('div', 'breakdown-side');
     if (title) section.append(node('h2', 'breakdown-title', title));
-    caption.append(node('h3', '', heading), heatKey('Shading: deeper violet is closer to the fastest time within each row', 'row'));
+    caption.append(node('h3', '', heading), heatKey('Deeper shading is closer to the fastest time within each row', 'row'));
     matrix.append(caption, node('p', 'panel-note', note), scrolling(table, 'Scroll sideways to compare systems.'));
     side.append(...charts); grid.append(matrix, side); section.append(grid);
     return section;

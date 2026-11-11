@@ -167,7 +167,13 @@ function heatmap(title, ctx) {
 function chartPoint(e, x, y, description, attributes, ctx) {
     const ptId = slug('point', e.hosted, e.system, e.machine, ...(e.execution_profile && e.execution_profile !== 'local_single_host' ? [e.execution_profile] : []));
     const point = svgNode('g', {id: ptId, class: 'chart-point', tabindex: 0, role: 'button', 'aria-haspopup': 'dialog', 'aria-label': `${label(e)}: ${description}. View run details.`, ...attributes});
-    point.append(svgNode('title', {}, `${label(e)} · ${description}`), svgNode('circle', {cx: x, cy: y, r: 13, class: 'chart-hit'}), svgNode('circle', {cx: x, cy: y, r: 5, class: 'chart-dot', style: `fill: ${seriesColor(e)}`}));
+    const shape = seriesShape(e), paths = {
+        square: `M${x - 5} ${y - 5}h10v10h-10Z`,
+        diamond: `M${x} ${y - 6}l6 6-6 6-6-6Z`,
+        triangle: `M${x} ${y - 6}l6 11h-12Z`,
+    };
+    const mark = shape === 'circle' ? svgNode('circle', {cx: x, cy: y, r: 5, class: 'chart-dot'}) : svgNode('path', {d: paths[shape], class: 'chart-dot'});
+    point.append(svgNode('title', {}, `${label(e)} · ${description}`), svgNode('circle', {cx: x, cy: y, r: 13, class: 'chart-hit'}), mark);
     point.addEventListener('click', () => showRun(e, point, ctx));
     point.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showRun(e, point, ctx); } });
     return point;
@@ -228,7 +234,7 @@ function warmupChart(ctx) {
 function boardGroup(title, ctx, suffix = 'no') {
     const section = node('section', 'board-group'), heading = node('div', 'group-heading');
     heading.append(node('h2', '', title), node('span', 'group-count', `${matrixCount(ctx.measured)} · ${matrixSortNote(sortName(state.sort))}`));
-    if (Object.values(ctx.scores).some(s => s.scored.length >= 2)) heading.append(heatKey('Shading: deeper violet is closer to the best score in its column', 'column'));
+    if (Object.values(ctx.scores).some(s => s.scored.length >= 2)) heading.append(heatKey('Deeper shading is closer to the best score in each column', 'column'));
     section.append(heading, matrixScrolling(summaryTable(title, ctx, suffix)));
     const notes = Object.entries(ctx.scores).flatMap(([key, result]) => [
         ...result.dropped.length ? [`${SORTS[key]}: no measurements for ${result.dropped.map(r => r.label).join(', ')}.`] : [],
@@ -240,7 +246,7 @@ function boardGroup(title, ctx, suffix = 'no') {
 function breakdown(title, ctx, named) {
     const box = node('details', 'disclosure analysis-disclosure');
     box.append(node('summary', '', `${named ? title + ': ' : ''}Measurement details and charts`),
-        breakdownSection(named ? title : null, 'Workload breakdown', 'Batch totals in seconds, shaded within each row. Score inputs are selected in the matrix toolbar.',
+        breakdownSection(named ? title : null, 'Workload breakdown', 'Batch totals in seconds, compared within each row. Score inputs are selected in the matrix toolbar.',
             heatmap(title, ctx), [tradeoffChart(ctx), warmupChart(ctx)]));
     box.addEventListener('toggle', syncScrollHints);
     return box;

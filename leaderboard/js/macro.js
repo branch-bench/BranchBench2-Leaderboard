@@ -220,7 +220,7 @@ function macroGroup(g, keys) {
     const title = g.nativeOnly ? 'Agent workflows (Native-only)' : g.profileLabel ? `Agent workflows (${g.profileLabel})` : 'Agent workflows';
     heading.append(node('h2', '', title),
         node('span', 'group-count', `${matrixCount(g.rows)} · ${matrixSortNote(workflow(state.rank).name)}`));
-    if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Shading: deeper violet is closer to the fastest completion time in its column', 'column'));
+    if (keys.some(k => groupStats(g, k).timed.length >= 2)) heading.append(heatKey('Deeper shading is closer to the fastest completion time in each column', 'column'));
     box.append(heading, macroTable(g, keys));
     return box;
 }
@@ -404,7 +404,7 @@ function attemptBody(a) {
     const unsupported = unsupportedOps(e);
     box.append(node('p', 'fine', unsupported.length ? `Unsupported in this attempt: ${unsupported.join(', ')}.` : `${VERBS.filter(v => record(opCounts[v.toUpperCase()]).ok).length} of ${VERBS.length} branch verbs exercised successfully.`), disclosure('Verbs, SQL breakdown and metrics', ...opParts));
     const raw = node('a', 'text-link', 'Raw attempt JSON '); raw.href = a.source; raw.target = '_blank'; raw.rel = 'noopener';
-    const arrow = node('span', '', '↗'); arrow.setAttribute('aria-hidden', 'true'); raw.append(arrow, node('span', 'sr-only', ' (opens in a new tab)'));
+    raw.append(icon(['M6 3.5h6.5V10M12.5 3.5l-9 9']), node('span', 'sr-only', ' (opens in a new tab)'));
     const tail = node('pre', 'log-tail', child.log_tail); tail.tabIndex = 0; tail.setAttribute('aria-label', 'Last lines of the child log');  // it scrolls, so a keyboard must reach it
     const log = child.log_tail ? [node('p', 'fine', 'Last lines of the child log'), tail] : [];
     box.append(disclosure('Attempt record', metaGrid([['Attempt', a.attempt_id], ['Date', a.date], ['Workload identity SHA-256', a.config_sha256], ['Base config SHA-256', a.base_config_sha256],
@@ -475,7 +475,7 @@ function shareChart(campaigns) {
 function macroBreakdown(g, named) {
     const c = g.rows[0], campaigns = [...g.rows].sort((a, b) => a.system.localeCompare(b.system));
     return breakdownSection(named ? [g.nativeOnly ? 'Native-only mode' : g.profileLabel || null, (c.environment || {}).cpu, c.machine, `revision ${c.commit.slice(0, 7)}`].filter(Boolean).join(' · ') : null, 'Branch operations',
-        'Mean time per successful call over every workflow each system ran, shaded within each row.', verbTable(campaigns), [shareChart(campaigns)]);
+        'Mean time per successful call over every workflow each system ran, compared within each row.', verbTable(campaigns), [shareChart(campaigns)]);
 }
 
 // ---------------------------------------------------------------- Workflow definitions

@@ -84,7 +84,7 @@ function reveal(focus = false) {
     if (focus) el(id === 'dataset' && params.operation ? `operation-${state.op}` : id === 'workflows' && params.workflow ? `workflow-${state.workflow}` : HEADINGS[id]).focus({preventScroll: true});
 }
 // Arrow keys, Home and End move between suites. Only the active tab is in the tab order.
-const SUITES = {macro: 'Agent workflows', micro: 'Operations'};
+const SUITES = {macro: 'Macrobench', micro: 'Microbench'};
 function selectSuite(k) { state.suite = k; writeHash(boardHash()); render(); el(`tab-${k}`).focus(); }
 function renderTabs() {
     el('selectors-suite').replaceChildren(...Object.entries(SUITES).map(([k, name]) => {

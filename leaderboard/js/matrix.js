@@ -145,7 +145,10 @@ function matrixStats(columns, entries) {
 function matrixValue(tr, column, e, stats) {
     const td = tr.insertCell(), value = column.value(e);
     if (!column.timing && value !== null && value !== undefined) td.title = String(value);
-    if (value === null || value === undefined || value === '') td.append(node('span', 'cell-absent', column.timing ? (column.row ? 'Failed' : 'Not recorded') : '—'));
+    if ((value === null || value === undefined) && column.timing && column.row) {
+        const failure = node('span', 'matrix-failure status-failed');
+        failure.append(statusIcon('failed'), node('span', '', 'Failed')); td.append(failure);
+    } else if (value === null || value === undefined || value === '') td.append(node('span', 'cell-absent', column.timing ? 'Not recorded' : '—'));
     else {
         td.append(node('span', column.numeric || column.timing ? 'metric-value' : 'matrix-text', column.timing ? seconds(value) : String(value)));
         if (column.timing) {
