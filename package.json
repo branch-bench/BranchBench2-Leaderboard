@@ -4,18 +4,42 @@
   "type": "module",
   "scripts": {
     "build": "node leaderboard/frontend/build.mjs",
-    "test": "node leaderboard/test_page.cjs",
-    "test:browser": "playwright test"
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint leaderboard/frontend --no-warn-ignored",
+    "format:check": "prettier --check \"leaderboard/frontend/**/*.{ts,tsx}\"",
+    "format": "prettier --write \"leaderboard/frontend/**/*.{ts,tsx}\""
   },
   "dependencies": {
+    "@tanstack/react-table": "9.3.1",
     "d3-array": "3.2.5",
     "d3-scale": "4.0.3",
     "d3-scale-chromatic": "3.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tom-select": "2.7.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
+    "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.0",
-    "esbuild": "0.28.2"
+    "@types/d3-array": "3.2.2",
+    "@types/d3-scale": "4.0.9",
+    "@types/d3-scale-chromatic": "3.1.0",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.14.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "prettier": "3.10.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

@@ -3,11 +3,15 @@ import {schemeBlues} from 'd3-scale-chromatic';
 import {readFile, readdir, writeFile} from 'node:fs/promises';
 
 const result = await build({
-    entryPoints: ['leaderboard/frontend/vendor.js'],
-    outfile: 'leaderboard/js/vendor.js',
+    entryPoints: {
+        leaderboard: 'leaderboard/frontend/src/leaderboard.tsx',
+        wizard: 'leaderboard/frontend/src/wizard.tsx',
+    },
+    outdir: 'leaderboard/js',
     bundle: true,
     format: 'iife',
-    globalName: 'BBUI',
+    jsx: 'automatic',
+    define: {'process.env.NODE_ENV': '"production"'},
     target: 'es2020',
     minify: true,
     legalComments: 'inline',
