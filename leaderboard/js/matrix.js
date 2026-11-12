@@ -93,30 +93,6 @@ function matrixColumnHead(c, suffix, choose) {
     if (c.workflow && SCENES[c.key]) wireWorkflowPreview(th, c.key);
     return th;
 }
-function matrixHeaders(table, head, columns) {
-    table.classList.add('matrix');
-    const groups = node('tr', 'matrix-groups'), identity = colHead('Configuration', 'system-col');
-    groups.append(identity);
-    let previous = null;
-    for (const c of columns) {
-        const group = c.id === matrixView().pin ? 'Pinned' : c.group;
-        if (previous && !c.startsGroup) {
-            previous.colSpan += 1;
-        } else {
-            const [name, unit] = group.split(' · ');
-            previous = colHead(name, c.id === matrixView().pin ? 'pinned-col' : '');
-            if (unit === 'seconds') previous.append(node('span', 'matrix-group-unit', 's'));
-            if (c.score && c.id !== matrixView().pin) previous.classList.add('matrix-score-group');
-            previous.title = group;
-            previous.setAttribute('scope', 'colgroup');
-            previous.setAttribute('aria-label', group);
-            previous.colSpan = 1;
-            groups.append(previous);
-        }
-    }
-    groups.append(colHead('Evidence', 'action-col'));
-    table.children[0].replaceChildren(groups, head);
-}
 function matrixCell(td, column, e, open, suffix) {
     td.classList.add('matrix-cell');
     if (column.startsGroup) td.classList.add('metric-group-start');

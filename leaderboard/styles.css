@@ -733,11 +733,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .matrix-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 14px 0; }
 .board-group > .scroll-wrap { margin: 0; }
 .board-group > .scroll-wrap > .scroll { max-height: clamp(240px, 100dvh - 260px, 760px); overscroll-behavior: contain; }
-.matrix { width: max-content; min-width: 100%; table-layout: fixed; --identity-width: 230px; --metric-width: 110px; --group-height: 30px; }
+.matrix { width: max-content; min-width: 100%; table-layout: fixed; --identity-width: 230px; --metric-width: 110px; }
 .matrix th, .matrix td { height: 36px; padding: 4px 12px; border: 0; font-size: 12px; }
-.matrix thead th { position: sticky; top: var(--group-height); z-index: 4; height: 44px; min-width: var(--metric-width); width: var(--metric-width); max-width: var(--metric-width); padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--field); color: var(--ink-2); vertical-align: middle; text-align: right; }
-.matrix .matrix-groups th { top: 0; height: var(--group-height); overflow: hidden; padding: 4px 12px; border-bottom: 0; background: var(--field); color: var(--muted); font-size: 12px; font-weight: 550; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.matrix .matrix-group-unit { margin-left: 8px; color: inherit; font: 12px/1 var(--sans); }
+.matrix thead th { position: sticky; top: 0; z-index: 4; height: 44px; min-width: var(--metric-width); width: var(--metric-width); max-width: var(--metric-width); padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--field); color: var(--ink-2); vertical-align: middle; text-align: right; }
 .matrix .system-col, .matrix .system-cell { width: var(--identity-width); min-width: var(--identity-width); max-width: var(--identity-width); }
 .matrix thead .system-col { z-index: 7; }
 .matrix .system-cell, .matrix thead .system-col { background: var(--field); color: var(--ink); box-shadow: inset -1px 0 var(--line); text-align: left; }
@@ -757,7 +755,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .matrix .system-meta .nowrap + .nowrap { display: none; }
 .matrix .sort-button { width: 100%; min-height: 28px; padding: 0; justify-content: flex-end; font-size: 12px; font-weight: 600; line-height: 15px; text-align: right; }
 .matrix .sort-icon { width: 12px; height: 12px; }
-.workflow-table.matrix thead tr:not(.matrix-groups) th { height: 72px; }
+.workflow-table.matrix thead th { height: 72px; }
 .matrix .sort-label { display: block; overflow: visible; }
 .workflow-table.matrix .workflow-preview-column .sort-button { flex-direction: column; align-items: flex-end; gap: 3px; }
 .matrix thead .sorted { background: var(--accent-wash); color: var(--accent-ink); }

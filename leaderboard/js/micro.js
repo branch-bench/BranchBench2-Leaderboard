@@ -112,9 +112,8 @@ function summaryTable(title, ctx, suffix = 'no') {
     const scoreMaps = Object.fromEntries(Object.entries(scores).map(([key, result]) => [key, new Map(result.scored.map(hit => [hit.e, hit]))]));
     const scoreColors = Object.fromEntries(Object.entries(scores).map(([key, result]) => [key, heatScale(result.scored.map(hit => hit.score))]));
     const order = matrixOrder(sortedRows(by.scored.map(s => s.e), measured.filter(e => !rank.has(e)), state.sortDesc), columns);
-    const {table, head, body} = dataTable('board summary', `${title}: systems ranked by ${sortName(state.sort)} score, lower is better`, [colHead('System', 'system-col'),
+    const {table, head, body} = dataTable('board summary matrix', `${title}: systems ranked by ${sortName(state.sort)} score, lower is better`, [colHead('System', 'system-col'),
         ...columns.map(c => matrixColumnHead(c, suffix, (key, descending) => { state.sort = key; state.sortDesc = descending; })), colHead('Details', 'action-col')]);
-    matrixHeaders(table, head, columns);
     for (const e of matrixRows(table, order, suffix)) {
         const tr = body.insertRow();
         const th = systemHeader(rank.get(e), e, e.system, [e.machine, e.date]); tr.append(th);

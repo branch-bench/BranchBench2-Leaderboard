@@ -148,10 +148,9 @@ function macroCell(tr, c, key, stats) {
 function macroTable(g, keys, empty = null) {
     const stats = Object.fromEntries(keys.map(k => [k, groupStats(g, k)])), sortable = g.rows.length > 0;
     const columns = matrixColumns(), values = matrixStats(columns, g.rows);
-    const {table, head, body} = dataTable('board workflow-table', `Agent workflows: completion time per system and workflow${sortable ? `, ranked by ${workflow(state.rank).name}` : ''}`, [colHead('System', 'system-col')]);
+    const {table, head, body} = dataTable('board workflow-table matrix', `Agent workflows: completion time per system and workflow${sortable ? `, ranked by ${workflow(state.rank).name}` : ''}`, [colHead('System', 'system-col')]);
     for (const column of columns) head.append(matrixColumnHead(column, g.group, (key, descending) => { state.rank = key; state.rankDesc = descending; }));
     head.append(colHead('Correct', 'done-col'));  // with the row's Details, the table's action column
-    matrixHeaders(table, head, columns);
     const ranked = stats[state.rank] || groupStats(g, state.rank);
     const order = matrixOrder(sortedRows(ranked.timed.map(x => x.c), g.rows.filter(c => !ranked.rank.has(c)).sort((a, b) => a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine)), state.rankDesc), columns);
     for (const c of matrixRows(table, order, g.group)) {
