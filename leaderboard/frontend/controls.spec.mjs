@@ -80,6 +80,9 @@ test('compact controls and dropdown menus fit a phone viewport', async ({page}) 
 });
 
 test('comparison controls and heatmap pass automated accessibility checks', async ({page}) => {
+    // React mounts the existing fade after load. Measure the settled interface.
+    await page.locator('#macro-view').evaluate(element =>
+        Promise.all(element.getAnimations({subtree: true}).map(animation => animation.finished)));
     const result = await new AxeBuilder({page}).include('#hardware-controls').include('#macro-groups').include('.analysis-controls')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     expect(result.violations).toEqual([]);

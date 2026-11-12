@@ -22,10 +22,21 @@ jobs:
           ref: main
           persist-credentials: false
 
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+
       - name: Build alpha frontend
         run: |
           uv sync --frozen --no-dev
-          node leaderboard/test_page.cjs
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run format:check
+          npm test
+          npm run build
+          git diff --exit-code -- leaderboard/js/leaderboard.js leaderboard/js/wizard.js leaderboard/vendor.css leaderboard/vendor-LICENSE.txt leaderboard/styles.css
           uv run --frozen --no-dev python -m leaderboard.site --phase alpha
 
       - name: Deploy frontend code to nginx
@@ -34,5 +45,6 @@ jobs:
             find leaderboard/.site/alpha -type f \( -name data.js -o -name macro-data.js -o -path '*/results/*' -o -path '*/macro/*' -o -path '*/verbs/*' \) -delete
           fi
           cp -a leaderboard/.site/alpha/. /var/www/html/
+          rm -f -- /var/www/html/js/{vendor,controls,dom,details,scenes,micro,macro,hardware,matrix,insights,analysis,app}.js
           chmod 755 /var/www/html
           curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1/

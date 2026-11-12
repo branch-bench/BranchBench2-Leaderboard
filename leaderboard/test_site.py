@@ -135,7 +135,7 @@ class Local(Board):
         self.assertEqual(sorted(data["systems"]), connector_names())
         self.assertEqual([(e["system"], "source" in e) for e in data["data"] if not e.get("demo")], [("Doltgres", True)], "measured rows remain unchanged beside the integrated demo cohorts")
         self.assertEqual([c["preset"] for c in data["macroCampaigns"] if not c.get("demo")], ["mini"], "a quick campaign is a result on the machine that ran it")
-        self.assertIn("run.html", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page"); self.assertNotIn("mock/neon.json", self.files(local))
+        self.assertIn("run.html", self.files(local)); self.assertIn("js/wizard.js", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page"); self.assertNotIn("mock/neon.json", self.files(local))
         self.assertIn("dolt/results/20260930/box.json", self.files(local))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(local))
         prod = self.assemble("prod")
@@ -151,6 +151,7 @@ class Local(Board):
         self.assertEqual([(e["system"], "source" in e) for e in alpha_data["data"]], [("Doltgres", True)], "alpha carries real validated runs without mock rows")
         self.assertEqual([c["preset"] for c in alpha_data["macroCampaigns"]], ["mini"], "alpha carries validated mini and full campaigns without requiring publish.json")
         self.assertNotIn("run.html", self.files(alpha), "alpha omits the macOS-only Terminal launcher")
+        self.assertNotIn("js/wizard.js", self.files(alpha), "alpha omits the local wizard code")
         self.assertIn("architecture.html", self.files(alpha))
         self.assertIn("dolt/results/20260930/box.json", self.files(alpha))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
@@ -194,8 +195,8 @@ class Local(Board):
 
     def test_every_shipped_page_links_only_to_shipped_files_and_never_to_markdown(self):
         """A relative href or src on a shipped page resolves to a file of the same phase,
-        and no page links a .md file, which a browser would show as text. The launcher
-        link is the one exception: app.js removes it at load in the phases without run.html."""
+        and no page links a .md file, which a browser would show as text. React renders
+        the launcher link only in the local phase."""
         self.write(self.payload())
         self.write_campaign(dict(CAMPAIGN))
         for phase in site.PHASES:
@@ -214,19 +215,33 @@ class Local(Board):
     def test_generated_directory_is_ignored_by_git(self):
         self.assertIn(".site/", (BOARD / ".gitignore").read_text().split())
 
-    def test_the_page_loads_exactly_the_published_scripts_in_order(self):
-        """A script the page loads but the site leaves out would 404 in production; the order is the load order."""
-        self.assertEqual(tuple(re.findall(r'<script src="(js/[^"]+)"></script>', (BOARD / "index.html").read_text())), site.SCRIPTS)
+    def test_pages_load_data_before_their_self_contained_classic_bundle(self) -> None:
+        """Generated data remains separate from UI code and loads before each application."""
+        index = (BOARD / "index.html").read_text()
+        wizard = (BOARD / "run.html").read_text()
+        self.assertEqual(site.SCRIPTS, ("js/leaderboard.js",))
+        self.assertEqual(tuple(re.findall(r'<script src="([^"]+)"></script>', index)), ("data.js", "macro-data.js", *site.SCRIPTS))
+        self.assertEqual(tuple(re.findall(r'<script src="([^"]+)"></script>', wizard)), ("data.js", "js/wizard.js"))
+        for page in (index, wizard):
+            self.assertNotIn('type="module"', page, "classic bundles keep direct-file previews working")
+            self.assertNotIn("<script>", page, "application code belongs in typed source")
+        self.assertIn("js/wizard.js", site.PAGES["local"])
+        for phase in ("alpha", "prod"):
+            self.assertNotIn("js/wizard.js", site.PAGES[phase])
+            self.assertNotIn("run.html", site.PAGES[phase])
 
     def test_every_phase_ships_the_pinned_ui_bundle_styles_and_licenses(self):
-        assets = ("js/vendor.js", *site.VENDOR_ASSETS)
+        assets = (*site.SCRIPTS, *site.VENDOR_ASSETS)
         for asset in assets:
             shutil.copyfile(BOARD / asset, self.board / asset)
+        shutil.copyfile(BOARD / "js/wizard.js", self.board / "js/wizard.js")
         for phase in site.PHASES:
             target = self.assemble(phase)
             for asset in assets:
                 self.assertEqual((target / asset).read_bytes(), (BOARD / asset).read_bytes())
         self.assertIn("tom-select", (self.site / "prod" / "vendor-LICENSE.txt").read_text())
+        self.assertIn("react", (self.site / "prod" / "vendor-LICENSE.txt").read_text())
+        self.assertEqual((self.site / "local" / "js/wizard.js").read_bytes(), (BOARD / "js/wizard.js").read_bytes())
 
     def test_all_phases_bundle_the_font_and_license_without_review_assets(self) -> None:
         (self.board / "fonts" / "draft.woff2").write_bytes(b"review only")
@@ -243,14 +258,14 @@ class Local(Board):
 
     def test_pages_name_scripts_and_styles_by_content(self):
         """A changed script or stylesheet gets a new URL, so a browser never runs a cached old file against a new page."""
-        (self.board / "index.html").write_text('<link rel="stylesheet" href="styles.css"><script src="js/app.js"></script>')
+        (self.board / "index.html").write_text('<link rel="stylesheet" href="styles.css"><script src="js/leaderboard.js"></script>')
         self.write(self.payload())
         first = (self.assemble("alpha") / "index.html").read_text()
-        self.assertRegex(first, r'^<link rel="stylesheet" href="styles\.css\?v=[0-9a-f]{8}"><script src="js/app\.js\?v=[0-9a-f]{8}"></script>$')
-        (self.board / "js" / "app.js").write_text("changed")
+        self.assertRegex(first, r'^<link rel="stylesheet" href="styles\.css\?v=[0-9a-f]{8}"><script src="js/leaderboard\.js\?v=[0-9a-f]{8}"></script>$')
+        (self.board / "js" / "leaderboard.js").write_text("changed")
         second = (self.assemble("alpha") / "index.html").read_text()
         self.assertEqual(re.findall(r'styles\.css\?v=\w+', first), re.findall(r'styles\.css\?v=\w+', second))
-        self.assertNotEqual(re.findall(r'app\.js\?v=\w+', first), re.findall(r'app\.js\?v=\w+', second))
+        self.assertNotEqual(re.findall(r'leaderboard\.js\?v=\w+', first), re.findall(r'leaderboard\.js\?v=\w+', second))
 
     def test_both_phases_carry_exactly_the_six_workflow_diagrams(self):
         """The PNGs are copied byte for byte; the HTML they are rendered from and anything
