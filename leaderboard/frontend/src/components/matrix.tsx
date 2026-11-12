@@ -21,26 +21,35 @@ import { heatStyle } from '../domain/heat';
 import { BestMark, Chip, Icon, ScrollRegion, SystemHeader } from './ui';
 
 export interface MatrixColumn<T> {
-  id: string;
-  label: string;
-  group?: string;
-  numeric?: boolean;
-  timing?: boolean;
-  default?: boolean;
-  value: (row: T) => string | number | null;
-  render?: (row: T) => ReactNode;
-  header?: ReactNode;
-  headerExtra?: ReactNode;
-  headerProps?: HTMLAttributes<HTMLTableCellElement>;
-  title?: string;
-  onSort?: (descending: boolean) => void;
-  sorted?: boolean;
-  descending?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly group?: string;
+  readonly numeric?: boolean;
+  readonly timing?: boolean;
+  readonly default?: boolean;
+  readonly value: (row: T) => string | number | null;
+  readonly render?: (row: T) => ReactNode;
+  readonly headerExtra?: ReactNode;
+  readonly headerProps?: HTMLAttributes<HTMLTableCellElement>;
+  readonly title?: string;
+  readonly onSort?: (descending: boolean) => void;
+  readonly sorted?: boolean;
+  readonly descending?: boolean;
 }
 type ColumnChoice = Pick<
   MatrixColumn<never>,
   'id' | 'label' | 'group' | 'default'
 >;
+export function matrixSortNote(
+  view: MatrixState,
+  columns: readonly Pick<MatrixColumn<never>, 'id' | 'label'>[],
+  rankLabel: string,
+): string {
+  const column = columns.find((column) => column.id === view.sort);
+  return column
+    ? `sorted by ${column.label} · rank: ${rankLabel}`
+    : `ranked by ${rankLabel} · lower is better`;
+}
 export const matrixMatches = (record: PublishedRecord, search: string) => {
   const text = [
     record.system,
@@ -107,9 +116,7 @@ export function metadataColumns<
       id: 'profile',
       label: 'Execution profile',
       value: (e: T) =>
-        PROFILE_LABELS[e.execution_profile ?? 'local_single_host'] ??
-        e.execution_profile ??
-        null,
+        PROFILE_LABELS[e.execution_profile] ?? e.execution_profile,
     },
   ].map((column) => ({ ...column, group: 'Configuration' }));
 }
@@ -315,7 +322,6 @@ export function BenchmarkMatrix<T extends PublishedRecord>({
   metaOf,
   actionLabel,
   actionContent,
-  className,
 }: {
   id: string;
   label: string;
@@ -331,7 +337,6 @@ export function BenchmarkMatrix<T extends PublishedRecord>({
   metaOf?: (row: T) => readonly string[];
   actionLabel?: string;
   actionContent?: (row: T) => ReactNode;
-  className?: string;
 }) {
   const { state } = useApp(),
     view = state.matrix[state.suite],
@@ -455,12 +460,9 @@ export function BenchmarkMatrix<T extends PublishedRecord>({
   };
   return (
     <>
-      <ScrollRegion label={label}>
+      <ScrollRegion label={label} scrollKey={`${state.suite}:${id}`}>
         <table
-          className={
-            className ??
-            `board ${state.suite === 'macro' ? 'workflow-table' : 'summary'} matrix`
-          }
+          className={`board ${state.suite === 'macro' ? 'workflow-table' : 'summary'} matrix`}
           aria-label={label}
         >
           <thead>
@@ -510,7 +512,7 @@ export function BenchmarkMatrix<T extends PublishedRecord>({
                           });
                       }}
                     >
-                      <span className="sort-label">{c.header ?? c.label}</span>
+                      <span className="sort-label">{c.label}</span>
                       <Icon
                         kind={
                           active ? (descending ? 'down' : 'up') : 'sortable'

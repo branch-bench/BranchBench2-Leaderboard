@@ -13,7 +13,8 @@ export const OPERATION_KEYS = [
   'provision',
 ] as const;
 export type OperationKey = (typeof OPERATION_KEYS)[number];
-export type ScoreKey = 'branch' | 'data' | 'load';
+export const SCORE_KEYS = ['branch', 'data', 'load'] as const;
+export type ScoreKey = (typeof SCORE_KEYS)[number];
 export type TryMode = 'first' | 'best';
 export type Timing = number | null;
 export type Tries = readonly [Timing, Timing, Timing];
@@ -37,20 +38,7 @@ export interface Suite {
   };
 }
 export interface MicroRecord extends PublishedRecord {
-  readonly system: string;
-  readonly machine: string;
   readonly date: string;
-  readonly hosted: 'yes' | 'no';
-  readonly source: string;
-  readonly tags: readonly string[];
-  readonly version: string;
-  readonly execution_profile?: string;
-  readonly environment?: {
-    readonly cpu?: string;
-    readonly cpus?: number;
-    readonly memory_bytes?: number;
-  };
-  readonly demo?: boolean;
   readonly run_id?: string;
   readonly suite?: string;
   readonly result: readonly Tries[];
@@ -60,7 +48,6 @@ export interface MicroRecord extends PublishedRecord {
   readonly region?: string;
   readonly client_location?: string;
   readonly rtt_ms?: number;
-  readonly commit?: string;
   readonly seed?: number;
   readonly python?: string;
   readonly suite_sha256?: string;

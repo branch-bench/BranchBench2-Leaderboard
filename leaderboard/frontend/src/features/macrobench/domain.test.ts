@@ -1,3 +1,4 @@
+import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import { describe, expect, it } from 'vitest';
 import {
   analysisValues,
@@ -10,7 +11,6 @@ import {
   outcomeLabel,
   workCounts,
   workSummary,
-  WORKFLOW_KEYS,
 } from './domain';
 import type { Attempt, MacroRecord } from './types';
 import { workflow, SCENES } from './definitions';
@@ -42,6 +42,7 @@ function campaign(
     version: '1',
     source: `${id}.json`,
     hosted: 'no',
+    execution_profile: 'local_single_host',
     tags: [],
     campaign_id: id,
     group: 'cohort',
@@ -50,8 +51,8 @@ function campaign(
     commit: 'commit',
     started: '2026-11-11',
     attempts: Object.fromEntries(
-      WORKFLOW_KEYS.map((key) => [key, entry]),
-    ) as Record<(typeof WORKFLOW_KEYS)[number], Attempt>,
+      KNOWN_WORKFLOW_KEYS.map((key) => [key, entry]),
+    ) as Record<(typeof KNOWN_WORKFLOW_KEYS)[number], Attempt>,
     ...patch,
   };
 }
@@ -64,7 +65,7 @@ describe('macro outcomes and ranks', () => {
         outcomes: [],
         verbs: [],
         scenarios: {
-          ...Object.fromEntries(WORKFLOW_KEYS.map((key) => [key, key])),
+          ...Object.fromEntries(KNOWN_WORKFLOW_KEYS.map((key) => [key, key])),
           s7_new: 'S7 New scenario',
           s8_new: 'S8 Another',
           s9_new: 'S9 Third',
@@ -83,9 +84,9 @@ describe('macro outcomes and ranks', () => {
   });
   it('opens setup evidence for the selected workflow instead of the ranking workflow', () => {
     expect(
-      selectedWorkflowKey(WORKFLOW_KEYS, 'setup-data_agent', 'rl_env'),
+      selectedWorkflowKey(KNOWN_WORKFLOW_KEYS, 'setup-data_agent', 'rl_env'),
     ).toBe('data_agent');
-    expect(selectedWorkflowKey(WORKFLOW_KEYS, 'version', 'rl_env')).toBe(
+    expect(selectedWorkflowKey(KNOWN_WORKFLOW_KEYS, 'version', 'rl_env')).toBe(
       'rl_env',
     );
   });

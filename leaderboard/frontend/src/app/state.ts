@@ -6,37 +6,37 @@ export type SuiteName = 'micro' | 'macro';
 export type ViewName =
   'leaderboard' | 'insights' | 'workflows' | 'operations' | 'methodology';
 export interface MatrixState {
-  search: string;
-  columns: ReadonlySet<string> | null;
-  pin: string;
-  sort: string;
-  descending: boolean;
-  pages: Readonly<Record<string, number>>;
-  filters: boolean;
+  readonly search: string;
+  readonly columns: ReadonlySet<string> | null;
+  readonly pin: string;
+  readonly sort: string;
+  readonly descending: boolean;
+  readonly pages: Readonly<Record<string, number>>;
+  readonly filters: boolean;
 }
 export interface AppState {
-  host: string;
-  comparison: string;
-  suite: SuiteName;
-  rank: string;
-  rankDesc: boolean;
-  workflow: string;
-  analysisWorkflow: string;
-  campaign: ReadonlySet<string>;
-  macroHosted: Readonly<Record<string, boolean>>;
-  macroSystem: Readonly<Record<string, boolean>>;
-  macroMachine: Readonly<Record<string, boolean>>;
-  macroTag: Readonly<Record<string, boolean>>;
-  mode: 'first' | 'best';
-  sort: string;
-  sortDesc: boolean;
-  ticked: ReadonlySet<string>;
-  op: string;
-  hosted: Readonly<Record<string, boolean>>;
-  system: Readonly<Record<string, boolean>>;
-  machine: Readonly<Record<string, boolean>>;
-  tag: Readonly<Record<string, boolean>>;
-  matrix: Readonly<Record<SuiteName, MatrixState>>;
+  readonly host: string;
+  readonly comparison: string;
+  readonly suite: SuiteName;
+  readonly rank: string;
+  readonly rankDesc: boolean;
+  readonly workflow: string;
+  readonly analysisWorkflow: string;
+  readonly campaign: ReadonlySet<string>;
+  readonly macroHosted: Readonly<Record<string, boolean>>;
+  readonly macroSystem: Readonly<Record<string, boolean>>;
+  readonly macroMachine: Readonly<Record<string, boolean>>;
+  readonly macroTag: Readonly<Record<string, boolean>>;
+  readonly mode: 'first' | 'best';
+  readonly sort: string;
+  readonly sortDesc: boolean;
+  readonly ticked: ReadonlySet<string>;
+  readonly op: string;
+  readonly hosted: Readonly<Record<string, boolean>>;
+  readonly system: Readonly<Record<string, boolean>>;
+  readonly machine: Readonly<Record<string, boolean>>;
+  readonly tag: Readonly<Record<string, boolean>>;
+  readonly matrix: Readonly<Record<SuiteName, MatrixState>>;
 }
 export const newMatrixView = (): MatrixState => ({
   search: '',

@@ -1,4 +1,5 @@
 import { macroComparisonKey } from '../../domain/host';
+import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import type {
   Attempt,
   CheckCounts,
@@ -12,14 +13,6 @@ import type {
   WorkflowKey,
 } from './types';
 
-export const WORKFLOW_KEYS = [
-  'rl_env',
-  'context_mgmt',
-  'multi_agent',
-  'dev_agent',
-  'ops_agent',
-  'data_agent',
-] as const;
 export const SCENARIOS: Readonly<Record<WorkflowKey, string>> = {
   rl_env: 'S1 Agentic RL environment',
   context_mgmt: 'S2 Agent context management',
@@ -83,14 +76,13 @@ export const statusOf = (campaign: MacroRecord, key: WorkflowKey) =>
 export const completion = (
   campaign: MacroRecord,
   key: WorkflowKey,
-): number | null =>
-  campaign.attempts[key].outcome.status === 'verified' &&
-  typeof campaign.attempts[key].outcome.completion_sec === 'number'
-    ? (campaign.attempts[key].outcome.completion_sec ?? null)
-    : null;
+): number | null => {
+  const outcome = campaign.attempts[key].outcome;
+  return outcome.status === 'verified' ? outcome.completion_sec : null;
+};
 export const coverageText = (
   campaign: MacroRecord,
-  keys: readonly WorkflowKey[] = WORKFLOW_KEYS,
+  keys: readonly WorkflowKey[] = KNOWN_WORKFLOW_KEYS,
 ) =>
   `${keys.filter((key) => statusOf(campaign, key) === 'verified').length} of ${keys.length} workflows correct`;
 export const unsupportedOps = (evidence: Attempt['evidence']): string[] =>

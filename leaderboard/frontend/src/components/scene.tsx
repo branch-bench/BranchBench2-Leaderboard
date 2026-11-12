@@ -65,8 +65,8 @@ interface TextItem {
 export type SceneItem =
   LineItem | CurveItem | MarkItem | DataItem | RefItem | TextItem;
 export interface SceneSpec {
-  lanes: readonly (readonly [string, string, string, string])[];
-  items: readonly SceneItem[];
+  readonly lanes: readonly (readonly [string, string, string, string])[];
+  readonly items: readonly SceneItem[];
 }
 interface CompiledScene {
   lanes: {
@@ -76,7 +76,7 @@ interface CompiledScene {
     color: string;
     start: number;
   }[];
-  items: readonly SceneItem[];
+  readonly items: readonly SceneItem[];
   offsets: Map<RefItem, Offset[]>;
   layout: Map<TextItem, LabelSpot>;
   layoutKey: string | null;

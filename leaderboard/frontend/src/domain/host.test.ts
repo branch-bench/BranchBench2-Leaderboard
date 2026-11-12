@@ -8,6 +8,7 @@ const recorded: PublishedRecord = {
   source: 'alpha/results/20261111/bench-01.json',
   version: '1',
   hosted: 'no',
+  execution_profile: 'local_single_host',
   tags: [],
   environment: { cpu: 'Recorded CPU', cpus: 8, memory_bytes: 16 * 2 ** 30 },
 };
@@ -96,7 +97,10 @@ describe('hardware comparison identity', () => {
   });
 
   it('separates comparison groups by workload, execution profile, and native-only mode', () => {
-    const group = { group: 'source-and-workload' };
+    const group = {
+      group: 'source-and-workload',
+      execution_profile: 'local_single_host',
+    };
     expect(macroComparisonKey(group)).toBe(
       'source-and-workload:local_single_host:false',
     );
@@ -106,8 +110,8 @@ describe('hardware comparison identity', () => {
     expect(
       macroComparisonKey({ ...group, execution_profile: 'economic_single_vm' }),
     ).not.toBe(macroComparisonKey(group));
-    expect(macroComparisonKey({ group: 'different-workload' })).not.toBe(
-      macroComparisonKey(group),
-    );
+    expect(
+      macroComparisonKey({ ...group, group: 'different-workload' }),
+    ).not.toBe(macroComparisonKey(group));
   });
 });

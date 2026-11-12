@@ -3,7 +3,7 @@ import { gib, PROFILE_LABELS } from './format';
 
 export function hostKey(record: PublishedRecord, phase = 'prod') {
   const env = record.environment ?? {},
-    profile = record.execution_profile ?? 'local_single_host';
+    profile = record.execution_profile;
   const known =
     typeof env.cpu === 'string' &&
     env.cpu.trim() &&
@@ -39,11 +39,11 @@ export function hostLabel(record: PublishedRecord, phase: string) {
     return `${record.system} · server CPU not recorded`;
   if (hostKey(record, phase).startsWith('["unrecorded"'))
     return `${record.machine} · CPU not recorded · ${record.system}`;
-  return `${env.cpu} · ${env.cpus} logical CPUs · ${gib(env.memory_bytes)} · ${PROFILE_LABELS[record.execution_profile ?? 'local_single_host']}`;
+  return `${env.cpu} · ${env.cpus} logical CPUs · ${gib(env.memory_bytes)} · ${PROFILE_LABELS[record.execution_profile]}`;
 }
 export const macroComparisonKey = (record: {
   group: string;
-  execution_profile?: string;
+  execution_profile: string;
   native_only?: boolean;
 }) =>
-  `${record.group}:${record.execution_profile ?? 'local_single_host'}:${Boolean(record.native_only)}`;
+  `${record.group}:${record.execution_profile}:${Boolean(record.native_only)}`;

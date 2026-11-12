@@ -1,14 +1,13 @@
 import type { PublishedRecord } from '../../data/types';
 
-export type KnownWorkflowKey =
-  | 'rl_env'
-  | 'context_mgmt'
-  | 'multi_agent'
-  | 'dev_agent'
-  | 'ops_agent'
-  | 'data_agent';
 export type WorkflowKey = string;
-export type OutcomeStatus = 'verified' | 'incomplete' | 'failed' | 'timed_out';
+export const OUTCOME_STATUSES = [
+  'verified',
+  'incomplete',
+  'failed',
+  'timed_out',
+] as const;
+export type OutcomeStatus = (typeof OUTCOME_STATUSES)[number];
 export type Status = OutcomeStatus | 'not_applicable';
 
 interface OutcomeBase {
@@ -46,18 +45,6 @@ export interface Attempt {
 
 export interface MacroRecord extends PublishedRecord {
   readonly folder: string;
-  readonly machine: string;
-  readonly version: string;
-  readonly source: string;
-  readonly hosted: 'yes' | 'no';
-  readonly tags: readonly string[];
-  readonly execution_profile?: string;
-  readonly environment?: {
-    readonly cpu?: string;
-    readonly cpus?: number;
-    readonly memory_bytes?: number;
-  };
-  readonly demo?: boolean;
   readonly campaign_id: string;
   readonly group: string;
   readonly preset: string;
@@ -65,7 +52,6 @@ export interface MacroRecord extends PublishedRecord {
   readonly commit: string;
   readonly started: string;
   readonly finished?: string;
-  readonly date?: string;
   readonly source_sha256?: string;
   readonly lock_sha256?: string;
   readonly python?: string;
@@ -74,14 +60,7 @@ export interface MacroRecord extends PublishedRecord {
 }
 
 export interface VerbRecord extends PublishedRecord {
-  readonly system: string;
-  readonly source: string;
-  readonly machine: string;
   readonly date: string;
-  readonly hosted: 'yes' | 'no';
-  readonly execution_profile?: string;
-  readonly environment?: MacroRecord['environment'];
-  readonly demo?: boolean;
   readonly scale: number;
   readonly native_only?: boolean;
   readonly points?: readonly {

@@ -17,7 +17,8 @@ export interface PublishedRecord {
   readonly hosted: 'yes' | 'no';
   readonly tags: readonly string[];
   readonly environment?: Environment;
-  readonly execution_profile?: string;
+  readonly execution_profile: string;
+  readonly region?: string;
   readonly commit?: string;
   readonly date?: string;
   readonly started?: string;
@@ -33,16 +34,17 @@ export interface ExcludedRecord {
 }
 export interface SystemDefinition {
   readonly system: string;
-  readonly folder: string;
   readonly hosted: 'yes' | 'no';
-  readonly [key: string]: unknown;
+  readonly tags: readonly string[];
+  readonly requirements: string;
+  readonly credentials: readonly string[];
 }
 export interface Bootstrap {
   readonly phase: 'local' | 'alpha' | 'prod';
   readonly suite: Suite;
   readonly data: readonly MicroRecord[];
   readonly excluded: readonly ExcludedRecord[];
-  readonly systems: readonly SystemDefinition[];
+  readonly systems: Readonly<Record<string, SystemDefinition>>;
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly ExcludedRecord[];
   readonly verbs: readonly VerbRecord[];
@@ -55,6 +57,7 @@ export interface Bootstrap {
   };
 }
 export interface DetailSelection {
+  readonly kind: 'micro' | 'macro';
   readonly title: string;
   readonly subtitle?: readonly string[];
   readonly source?: string;

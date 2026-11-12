@@ -131,6 +131,29 @@ test('explorer navigation preserves copied host links, heading focus, and matrix
   await expect
     .poll(() => scroller.evaluate((element) => element.scrollLeft))
     .toBe(180);
+  await page.getByRole('tab', { name: 'Microbench' }).click();
+  await page.getByRole('tab', { name: 'Macrobench' }).click();
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBe(0);
+});
+
+test('loading existing entry links does not rewrite their hashes', async ({
+  page,
+}) => {
+  for (const hash of ['', '#leaderboard', '#microbench?sort=branch']) {
+    await page.goto('/' + hash);
+    await expect(
+      page.locator(
+        hash.startsWith('#microbench')
+          ? '#groups tbody tr'
+          : '#macro-groups tbody tr',
+      ),
+    ).toHaveCount(10);
+    expect(new URL(page.url()).hash).toBe(hash);
+  }
+  await page.getByRole('button', { name: 'Best repeat', exact: true }).click();
+  await expect(page).toHaveURL(/#microbench\?try=best/);
 });
 
 test('missing optional macro data does not blank the microbenchmark', async ({

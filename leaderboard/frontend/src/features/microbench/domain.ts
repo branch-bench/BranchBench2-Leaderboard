@@ -25,7 +25,7 @@ export const OPERATION_NAMES: Readonly<Record<string, string>> = {
   update: 'Point update',
   range_update: 'Range update',
 };
-export const SCORE_KEYS = ['branch', 'data', 'load'] as const;
+export { SCORE_KEYS } from './types';
 export function pick(tries: Tries, mode: TryMode): Timing {
   return mode === 'first'
     ? tries[0]

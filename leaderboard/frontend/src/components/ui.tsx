@@ -95,26 +95,54 @@ export function Select({
     </div>
   );
 }
+const scrollPositions = new Map<string, { left: number; top: number }>();
+let scrollSuite: string | null = null;
 export function ScrollRegion({
   label,
   children,
   hint = 'Scroll sideways to see every column.',
+  scrollKey,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  scrollKey?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null),
     [overflow, setOverflow] = useState(false);
+  const { state } = useApp();
+  useLayoutEffect(() => {
+    if (!scrollKey) return;
+    if (scrollSuite !== state.suite) {
+      scrollPositions.clear();
+      scrollSuite = state.suite;
+    }
+    const element = ref.current!;
+    return () => {
+      if (element.clientWidth > 0)
+        scrollPositions.set(scrollKey, {
+          left: element.scrollLeft,
+          top: element.scrollTop,
+        });
+    };
+  }, [scrollKey, state.suite]);
   useEffect(() => {
     const element = ref.current!;
-    const check = () => setOverflow(element.scrollWidth > element.clientWidth);
+    const check = () => {
+      const saved = scrollKey ? scrollPositions.get(scrollKey) : undefined;
+      if (saved && element.clientWidth > 0) {
+        element.scrollLeft = saved.left;
+        element.scrollTop = saved.top;
+        scrollPositions.delete(scrollKey!);
+      }
+      setOverflow(element.scrollWidth > element.clientWidth);
+    };
     const observer = new ResizeObserver(check);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     check();
     return () => observer.disconnect();
-  }, [children]);
+  }, [children, scrollKey]);
   return (
     <div className="scroll-wrap">
       <div

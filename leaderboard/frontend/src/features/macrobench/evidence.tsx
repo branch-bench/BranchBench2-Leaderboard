@@ -610,7 +610,7 @@ function CampaignDetails({
   selection,
 }: {
   campaign: MacroRecord;
-  opener: HTMLElement;
+  opener: HTMLElement | SVGElement;
   selection?: MatrixColumn<MacroRecord> | null;
 }) {
   const app = useApp(),
@@ -644,11 +644,7 @@ function CampaignDetails({
     ['Started', campaign.started],
     ['Finished', campaign.finished],
     ...(campaign.native_only ? ([['Mode', 'Native-only']] as const) : []),
-    ...(campaign.execution_profile
-      ? ([
-          ['Execution profile', PROFILE_LABELS[campaign.execution_profile]],
-        ] as const)
-      : []),
+    ['Execution profile', PROFILE_LABELS[campaign.execution_profile]],
   ];
   return (
     <>
@@ -748,6 +744,7 @@ function CampaignDetails({
                   app.update({ campaign: chosen });
                   setCampaign(other);
                   app.openDetails({
+                    kind: 'macro',
                     title: other.system,
                     subtitle: [
                       `v${other.version}`,
@@ -790,10 +787,11 @@ function CampaignDetails({
 export function openMacroDetails(
   app: ReturnType<typeof useApp>,
   campaign: MacroRecord,
-  opener: HTMLElement,
+  opener: HTMLElement | SVGElement,
   selection?: MatrixColumn<MacroRecord> | null,
 ) {
   app.openDetails({
+    kind: 'macro',
     title: campaign.system,
     subtitle: [
       `v${campaign.version}`,

@@ -56,6 +56,33 @@ test('matrix presentation never changes microbenchmark score baselines', async (
   ).toHaveCount(0);
 });
 
+test('matrix heading distinguishes presentation sorting from benchmark ranking', async ({
+  page,
+}) => {
+  const heading = page.locator('#groups .group-count');
+  await expect(heading).toHaveText(
+    '10 systems · ranked by First query · lower is better',
+  );
+  await page
+    .getByRole('button', {
+      name: 'Sort by Point read, fastest first',
+      exact: true,
+    })
+    .click();
+  await expect(heading).toHaveText(
+    '10 systems · sorted by Point read · rank: First query',
+  );
+  await page
+    .getByRole('button', {
+      name: 'Sort by First query, fastest first',
+      exact: true,
+    })
+    .click();
+  await expect(heading).toHaveText(
+    '10 systems · ranked by First query · lower is better',
+  );
+});
+
 test('micro evidence starts with its result and restores focus after closing', async ({
   page,
 }) => {

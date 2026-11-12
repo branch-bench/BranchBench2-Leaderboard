@@ -246,8 +246,7 @@ export function TradeoffChart({
                     point.e.hosted,
                     point.e.system,
                     point.e.machine,
-                    ...(point.e.execution_profile &&
-                    point.e.execution_profile !== 'local_single_host'
+                    ...(point.e.execution_profile !== 'local_single_host'
                       ? [point.e.execution_profile]
                       : []),
                   )}

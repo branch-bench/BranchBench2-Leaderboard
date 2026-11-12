@@ -6,10 +6,12 @@ import {
   MatrixToolbar,
   metadataColumns,
   matrixMatches,
+  matrixSortNote,
   type MatrixColumn,
 } from '../../components/matrix';
 import { BestMark, Chip, FilterChips, HeatKey } from '../../components/ui';
 import { hostKey } from '../../domain/host';
+import { matchesFilters } from '../../domain/filter';
 import { plural, PROFILE_LABELS, seconds, uniq } from '../../domain/format';
 import { MicroBreakdown } from './charts';
 import { openMicroDetails, selectedScore } from './details';
@@ -40,15 +42,14 @@ export function getMicroGroups(
   const shown = bootstrap.data.filter(
     (record) =>
       hostKey(record, bootstrap.phase) === state.host &&
-      state.hosted[record.hosted] &&
-      state.system[record.system] &&
-      state.machine[record.machine] &&
-      (Object.values(state.tag).every(Boolean) ||
-        record.tags.some((tag) => state.tag[tag])),
+      matchesFilters(record, {
+        hosted: state.hosted,
+        systems: state.system,
+        machines: state.machine,
+        tags: state.tag,
+      }),
   );
-  const profiles = uniq(
-    shown.map((record) => record.execution_profile ?? 'local_single_host'),
-  );
+  const profiles = uniq(shown.map((record) => record.execution_profile));
   return profiles.map((profile) => ({
     title:
       profiles.length > 1 ? (PROFILE_LABELS[profile] ?? profile) : 'Operations',
@@ -56,10 +57,7 @@ export function getMicroGroups(
       bootstrap.suite,
       state.mode,
       state.ticked,
-      shown.filter(
-        (record) =>
-          (record.execution_profile ?? 'local_single_host') === profile,
-      ),
+      shown.filter((record) => record.execution_profile === profile),
     ),
     named: profiles.length > 1,
     suffix: profile === 'local_single_host' ? 'no' : `no-${profile}`,
@@ -255,7 +253,8 @@ export function MicrobenchView() {
           )}
           <div id="groups">
             {groups.map((group) => {
-              const result = group.ctx.scores[score],
+              const groupColumns = columnsFor(group.ctx, state, update),
+                result = group.ctx.scores[score],
                 rank = group.ctx.ranks[score],
                 ranked = result.scored.map((hit) => hit.e),
                 order = [
@@ -281,8 +280,12 @@ export function MicrobenchView() {
                       {state.matrix.micro.search.trim()
                         ? `${group.ctx.measured.filter((record) => matrixMatches(record, state.matrix.micro.search)).length} of ${plural(group.ctx.measured.length, 'system')}`
                         : plural(group.ctx.measured.length, 'system')}{' '}
-                      · ranked by {scoreName(score, group.ctx)} · lower is
-                      better
+                      ·{' '}
+                      {matrixSortNote(
+                        state.matrix.micro,
+                        groupColumns,
+                        scoreName(score, group.ctx),
+                      )}
                     </span>
                     {Object.values(group.ctx.scores).some(
                       (item) => item.scored.length >= 2,
@@ -292,7 +295,7 @@ export function MicrobenchView() {
                     id={`micro-${group.suffix}`}
                     label={`${group.title}: systems ranked by ${scoreName(score, group.ctx)} score, lower is better`}
                     rows={order}
-                    columns={columnsFor(group.ctx, state, update)}
+                    columns={groupColumns}
                     rankOf={(record) => rank.get(record)}
                     nameOf={(record) => record.system}
                     metaOf={(record) => [record.machine, record.date]}

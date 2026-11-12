@@ -48,6 +48,7 @@ const alpha: MicroRecord = {
   source: 'alpha/results/20261111/bench-01.json',
   version: '1',
   hosted: 'no',
+  execution_profile: 'local_single_host',
   tags: ['SQL', 'branching'],
   environment,
   date: '2026-11-11',
@@ -91,7 +92,7 @@ const bootstrap: Bootstrap = {
   suite,
   data: [alpha, beta],
   excluded: [],
-  systems: [],
+  systems: {},
   macroCampaigns: [
     campaign,
     {

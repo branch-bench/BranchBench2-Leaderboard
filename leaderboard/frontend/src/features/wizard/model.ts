@@ -35,14 +35,7 @@ export interface PreparedRun extends RunConfig {
   readonly script: string;
 }
 
-export const SCENARIOS = [
-  'rl_env',
-  'context_mgmt',
-  'multi_agent',
-  'dev_agent',
-  'ops_agent',
-  'data_agent',
-] as const;
+export { KNOWN_WORKFLOW_KEYS as SCENARIOS } from '../../domain/workflows';
 export const shellQuote = (value: string): string =>
   "'" + value.replaceAll("'", "'\\''") + "'";
 export const systemDisplaySlug = (system: SystemInfo): string =>

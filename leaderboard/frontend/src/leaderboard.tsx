@@ -1,18 +1,24 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
-import type { Bootstrap } from './data/types';
+import type { Bootstrap, PublishedRecord } from './data/types';
+import { normalizeRecords } from './data/normalize';
 import { SCENARIOS, VERBS } from './features/macrobench/domain';
+type RawRecord<T extends PublishedRecord> = Omit<T, 'execution_profile'> & {
+  readonly execution_profile?: string;
+};
 
 declare const site: { phase: Bootstrap['phase'] };
 declare const suite: Bootstrap['suite'];
 declare const systems: Bootstrap['systems'];
-declare const data: Bootstrap['data'];
+declare const data: readonly RawRecord<Bootstrap['data'][number]>[];
 declare const excluded: Bootstrap['excluded'];
-declare const verbs: Bootstrap['verbs'];
+declare const verbs: readonly RawRecord<Bootstrap['verbs'][number]>[];
 declare const verbsExcluded: Bootstrap['verbsExcluded'];
 declare const macroSuite: Bootstrap['macroSuite'];
-declare const macroCampaigns: Bootstrap['macroCampaigns'];
+declare const macroCampaigns: readonly RawRecord<
+  Bootstrap['macroCampaigns'][number]
+>[];
 declare const macroExcluded: Bootstrap['macroExcluded'];
 
 const root = createRoot(document.getElementById('app')!);
@@ -34,9 +40,9 @@ else {
     phase: typeof site === 'undefined' ? 'prod' : site.phase,
     suite,
     systems,
-    data,
+    data: normalizeRecords(data),
     excluded,
-    verbs: typeof verbs === 'undefined' ? [] : verbs,
+    verbs: normalizeRecords(typeof verbs === 'undefined' ? [] : verbs),
     verbsExcluded: typeof verbsExcluded === 'undefined' ? [] : verbsExcluded,
     macroSuite:
       typeof macroSuite === 'undefined'
@@ -47,7 +53,9 @@ else {
             verbs: VERBS,
           }
         : macroSuite,
-    macroCampaigns: typeof macroCampaigns === 'undefined' ? [] : macroCampaigns,
+    macroCampaigns: normalizeRecords(
+      typeof macroCampaigns === 'undefined' ? [] : macroCampaigns,
+    ),
     macroExcluded: typeof macroExcluded === 'undefined' ? [] : macroExcluded,
   };
   root.render(

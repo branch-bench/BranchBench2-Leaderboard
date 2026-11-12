@@ -53,6 +53,7 @@ function record(
     system,
     machine: 'test-host',
     hosted: 'no',
+    execution_profile: 'local_single_host',
     source: `${system}/result.json`,
     tags: [],
     version: '1',

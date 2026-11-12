@@ -1,5 +1,6 @@
 import { L, C, D, R, T, run, type SceneSpec } from '../../components/scene';
-import type { KnownWorkflowKey, WorkflowKey } from './types';
+import type { KnownWorkflowKey } from '../../domain/workflows';
+import type { WorkflowKey } from './types';
 
 export const WORKFLOWS = {
   rl_env: {

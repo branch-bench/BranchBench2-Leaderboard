@@ -4,6 +4,8 @@ import {
   BenchmarkMatrix,
   MatrixToolbar,
   metadataColumns,
+  matrixMatches,
+  matrixSortNote,
   type MatrixColumn,
 } from '../../components/matrix';
 import {
@@ -37,34 +39,12 @@ import { SCENES, workflow } from './definitions';
 import { openMacroDetails, StatusChip, StatusIcon } from './evidence';
 import { getMacroGroups, getMacroSelection, getWorkflowKeys } from './model';
 import { useWorkflowPreview } from './workflows';
-import type {
-  MacroGroup,
-  MacroRecord,
-  OutcomeStatus,
-  VerbRecord,
-  WorkflowKey,
-} from './types';
+import { OUTCOME_STATUSES } from './types';
+import type { MacroGroup, MacroRecord, VerbRecord, WorkflowKey } from './types';
 
 export { getMacroGroups, getMacroSelection } from './model';
 export { openMacroDetails } from './evidence';
 export { WorkflowExplorer } from './workflows';
-
-function searched(rows: readonly MacroRecord[], search: string) {
-  const words = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return rows.filter((campaign) => {
-    const text = [
-      campaign.system,
-      campaign.machine,
-      campaign.version,
-      campaign.execution_profile,
-      ...campaign.tags,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLocaleLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-}
 
 export function VerbTable({
   campaigns,
@@ -241,7 +221,9 @@ function MacroAnalysis({ groups }: { groups: readonly MacroGroup[] }) {
   const available = groups
       .map((group) => ({
         ...group,
-        rows: searched(group.rows, app.state.matrix.macro.search),
+        rows: group.rows.filter((campaign) =>
+          matrixMatches(campaign, app.state.matrix.macro.search),
+        ),
       }))
       .filter((group) => group.rows.length),
     selected = available[0];
@@ -297,11 +279,8 @@ function MacroAnalysis({ groups }: { groups: readonly MacroGroup[] }) {
         uniq(
           campaigns.map(
             (campaign) =>
-              PROFILE_LABELS[
-                campaign.execution_profile ?? 'local_single_host'
-              ] ??
-              campaign.execution_profile ??
-              '',
+              PROFILE_LABELS[campaign.execution_profile] ??
+              campaign.execution_profile,
           ),
         ).join(', '),
         selected.nativeOnly ? 'Native-only mode' : null,
@@ -640,13 +619,15 @@ export function MacrobenchView() {
               <div className="group-heading">
                 <h2>Agent workflows</h2>
                 <span className="group-count">
-                  {plural(
-                    searched(group.rows, state.matrix.macro.search).length,
-                    'system',
-                  )}{' '}
-                  · ranked by{' '}
-                  {workflow(rank, app.bootstrap.macroSuite.scenarios).name} ·
-                  lower is better
+                  {state.matrix.macro.search.trim()
+                    ? `${group.rows.filter((campaign) => matrixMatches(campaign, state.matrix.macro.search)).length} of ${plural(group.rows.length, 'system')}`
+                    : plural(group.rows.length, 'system')}{' '}
+                  ·{' '}
+                  {matrixSortNote(
+                    state.matrix.macro,
+                    columns,
+                    workflow(rank, app.bootstrap.macroSuite.scenarios).name,
+                  )}
                 </span>
                 {keys.some(
                   (key) => groupStats(group, key).timed.length >= 2,
@@ -798,12 +779,12 @@ export function MacroMethodology() {
             </div>
           </dl>
           <dl className="status-rules" id="status-rules">
-            {Object.entries(STATUS_RULES).map(([status, rule]) => (
+            {OUTCOME_STATUSES.map((status) => (
               <div key={status}>
                 <dt>
-                  <StatusChip status={status as OutcomeStatus} />
+                  <StatusChip status={status} />
                 </dt>
-                <dd>{rule}</dd>
+                <dd>{STATUS_RULES[status]}</dd>
               </div>
             ))}
           </dl>

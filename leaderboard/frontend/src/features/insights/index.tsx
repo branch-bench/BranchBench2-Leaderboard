@@ -437,7 +437,7 @@ export function Insights() {
         .map((group, index) => ({
           kind: 'macro' as const,
           key: group.group,
-          label: `Group ${index + 1} · ${PROFILE_LABELS[group.rows[0]?.execution_profile ?? 'local_single_host']}${group.nativeOnly ? ' · Native-only' : ''}`,
+          label: `Group ${index + 1} · ${PROFILE_LABELS[group.rows[0]!.execution_profile]}${group.nativeOnly ? ' · Native-only' : ''}`,
           rows: group.rows.filter((record) =>
             matrixMatches(record, state.matrix.macro.search),
           ),
@@ -448,10 +448,7 @@ export function Insights() {
         .map((group) => ({
           kind: 'micro' as const,
           key: group.suffix,
-          label:
-            PROFILE_LABELS[
-              group.ctx.measured[0]?.execution_profile ?? 'local_single_host'
-            ],
+          label: PROFILE_LABELS[group.ctx.measured[0]!.execution_profile],
           rows: group.ctx.measured.filter((record) =>
             matrixMatches(record, state.matrix.micro.search),
           ),
@@ -536,7 +533,7 @@ export function Insights() {
             value: (campaign) => completion(campaign, key),
           }
         : null;
-      openMacroDetails(app, record, opener as HTMLElement, selection);
+      openMacroDetails(app, record, opener, selection);
     } else if (selected.kind === 'micro') {
       const row = selected.original.ctx.rows.find((item) => item.op === key);
       openMicroDetails(

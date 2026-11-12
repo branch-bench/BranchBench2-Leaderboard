@@ -256,3 +256,76 @@ test('new upstream workflows keep their names and have no invented diagrams', as
   await expect(page.locator('#macro-groups thead th')).toHaveCount(13);
   await expect(page.locator('#macro-groups .done-count')).toHaveText('9 / 9');
 });
+
+test('region search keeps the matrix, count, and workflow analysis on the same records', async ({
+  page,
+}) => {
+  await useFixture(page, (fixture) => {
+    const source =
+      fixture.macroCampaigns.find((campaign) => campaign.demo) ??
+      fixture.macroCampaigns[0]!;
+    return {
+      ...fixture,
+      macroCampaigns: [
+        {
+          ...source,
+          system: 'Region Only',
+          folder: 'region-only',
+          campaign_id: 'matching-region',
+          region: 'region-only-marker',
+        },
+        {
+          ...source,
+          system: 'Other System',
+          folder: 'other-system',
+          campaign_id: 'other-region',
+          region: 'other-region-marker',
+        },
+      ],
+    };
+  });
+  await page.goto('/#agent-workflows');
+  await page
+    .getByRole('searchbox', { name: 'Search systems and configurations' })
+    .fill('region-only-marker');
+  await expect(page.locator('#macro-groups tbody tr')).toHaveCount(1);
+  await expect(page.locator('#macro-groups tbody tr')).toContainText(
+    'Region Only',
+  );
+  await expect(page.locator('#macro-groups .group-count')).toContainText(
+    '1 of 2 systems',
+  );
+  for (const chart of await page
+    .locator('#analysis-charts .workflow-chart')
+    .all()) {
+    await expect(chart.locator('.analysis-row')).toHaveCount(1);
+    await expect(chart.locator('.analysis-system')).toHaveText('Region Only');
+  }
+});
+
+test('presentation sorting names the displayed order and retains the benchmark rank', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  await page
+    .getByRole('button', {
+      name: 'Sort by Version, fastest first',
+      exact: true,
+    })
+    .click();
+  await expect(page.locator('#macro-groups .group-count')).toContainText(
+    'sorted by Version · rank: Agentic RL environment',
+  );
+  await page
+    .getByRole('button', {
+      name: 'Sort by Operations agent, fastest first',
+      exact: true,
+    })
+    .click();
+  await expect(page.locator('#macro-groups .group-count')).toContainText(
+    'ranked by Operations agent · lower is better',
+  );
+  await expect(page.locator('#macro-groups .group-count')).not.toContainText(
+    'sorted by Version',
+  );
+});

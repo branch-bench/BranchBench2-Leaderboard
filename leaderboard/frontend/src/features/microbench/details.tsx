@@ -1,8 +1,16 @@
 import type { ReactNode } from 'react';
 import type { AppState } from '../../app/state';
+import type { DetailSelection } from '../../data/types';
 import type { MatrixColumn } from '../../components/matrix';
 import { MetaGrid, ScrollRegion } from '../../components/ui';
-import { fmt, gib, HOSTING, plural, seconds } from '../../domain/format';
+import {
+  fmt,
+  gib,
+  HOSTING,
+  ordinal,
+  plural,
+  seconds,
+} from '../../domain/format';
 import {
   missingText,
   pick,
@@ -13,18 +21,11 @@ import {
 } from './domain';
 import type { MicroContext, MicroRecord, ScoreKey, Suite } from './types';
 
-export interface MicroDetailOptions {
-  readonly title: string;
-  readonly subtitle?: string[];
-  readonly source?: string;
-  readonly content: ReactNode;
-  readonly opener: HTMLElement | SVGElement;
-}
+export type MicroDetailOptions = DetailSelection & { readonly kind: 'micro' };
 export type OpenMicroDetails = (options: MicroDetailOptions) => void;
 export const selectedScore = (value: string): ScoreKey =>
   value === 'data' || value === 'load' ? value : 'branch';
-const ordinal = (n: number) =>
-  `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+
 const tryLabel = (mode: string) =>
   mode === 'first' ? 'first try' : 'best repeat';
 
@@ -216,6 +217,7 @@ export function openMicroDetails(
     ...Object.entries(record.service ?? {}),
   ];
   openDetails({
+    kind: 'micro',
     title: record.system,
     subtitle: [
       HOSTING[record.hosted],
