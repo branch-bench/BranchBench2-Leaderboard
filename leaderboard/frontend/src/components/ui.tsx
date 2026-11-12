@@ -88,7 +88,7 @@ export function Select({
     instance.refreshOptions(false);
   }, [optionsKey, value, disabled]);
   return (
-    <div className={`select-field ${id === 'host-cpu' ? 'host-field' : ''}`}>
+    <div className="select-field">
       <label htmlFor={id}>{label}</label>
       <select ref={ref} id={id} defaultValue={value} />
       {description && <p id={`${id}-description`}>{description}</p>}

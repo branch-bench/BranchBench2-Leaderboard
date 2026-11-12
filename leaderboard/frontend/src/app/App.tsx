@@ -14,7 +14,6 @@ import {
   MacrobenchView,
   WorkflowExplorer,
   MacroMethodology,
-  getMacroSelection,
 } from '../features/macrobench';
 import { Insights } from '../features/insights';
 
@@ -50,23 +49,6 @@ function Shell() {
   useLayoutEffect(() => {
     document.body.dataset.view = view;
   }, [view]);
-  const selection = getMacroSelection(bootstrap, state);
-  const choices = selection.comparisons.map((group) => {
-    const c = group.rows[0];
-    return {
-      value: group.group,
-      label: c
-        ? `${c.preset === 'mini' ? 'Smoke' : 'Full'} · ${c.native_only ? 'Native-only' : 'Simulation enabled'} · ${c.started.slice(0, 10)}`
-        : group.group,
-    };
-  });
-  const options = choices.map((choice) => ({
-    ...choice,
-    label:
-      choices.filter((other) => other.label === choice.label).length > 1
-        ? `${choice.label} · ${choice.value.split(':')[0]}`
-        : choice.label,
-  }));
   const switchSuite = (suite: 'micro' | 'macro') => {
     update({ suite });
     document.getElementById(`tab-${suite}`)?.focus();
@@ -261,18 +243,6 @@ function Shell() {
                 })
               }
             />
-            {state.suite === 'macro' && (
-              <div id="macro-comparison-field" className="select-field">
-                <Select
-                  id="macro-comparison"
-                  label="Benchmark configuration"
-                  title="Compare runs with the same workload settings and operation mode."
-                  options={options}
-                  value={selection.comparison}
-                  onChange={(comparison) => update({ comparison })}
-                />
-              </div>
-            )}
             <p id="host-note" role="status">
               {!hosts.length
                 ? 'No published hardware configurations.'

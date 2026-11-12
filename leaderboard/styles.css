@@ -1104,8 +1104,7 @@ body[data-view="workflows"] #workflows > .section-head, body[data-view="operatio
 /* One comparison context stays visible above every results surface. */
 .comparison-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 16px 24px; margin: 0 0 24px; }
 .select-field { display: grid; gap: 8px; min-width: 0; }
-.comparison-controls > .select-field { flex: 0 1 380px; max-width: 100%; color: var(--ink-2); font-size: 13px; font-weight: 600; }
-.comparison-controls .host-field { flex-basis: 420px; }
+.comparison-controls > .select-field { flex: 0 1 420px; max-width: 100%; color: var(--ink-2); font-size: 13px; font-weight: 600; }
 .comparison-controls select { width: 100%; min-height: 44px; padding: 10px 36px 10px 12px; border: 1px solid var(--field-line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: 14px var(--sans); text-overflow: ellipsis; }
 .comparison-controls p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .benchmark-select { width: 100%; min-width: 0; font: 14px var(--sans); }

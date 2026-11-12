@@ -9,6 +9,7 @@ test.beforeEach(async ({page}) => {
 test('library dropdown keeps one CPU configuration across both suites and shared URLs', async ({page}) => {
     const host = page.getByRole('combobox', {name: 'Host CPU configuration', exact: true});
     await expect(host).toHaveCount(1);
+    await expect(page.locator('#hardware-controls').getByRole('combobox')).toHaveCount(1);
     await host.focus();
     await host.press('Backspace');
     await expect(host).toContainText('8 logical CPUs');
