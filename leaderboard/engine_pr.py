@@ -35,14 +35,9 @@ class Campaign:
 
 class GitHub:
     def __init__(self) -> None:
-        item_name = os.environ["BITWARDEN_GITHUB_ITEM"]
-        result = subprocess.run(
-            ["bw-session-exec", "get", "item", item_name], capture_output=True, text=True,
-        )
-        if result.returncode:
-            raise RuntimeError(f"Bitwarden automation failed: {result.stderr.strip()}")
-        item = json.loads(result.stdout)
-        token = next(field["value"] for field in item["fields"] if field["name"] == "token")
+        token = os.environ.get("ENGINE_GITHUB_TOKEN")
+        if not token:
+            raise RuntimeError("ENGINE_GITHUB_TOKEN is not set; it reads engine pull requests and writes commit statuses")
         self.env = {**os.environ, "GH_TOKEN": token}
 
     def api(self, path: str, payload: dict | None = None, *, pages: bool = False) -> dict | list:
@@ -169,7 +164,7 @@ def main() -> int:
             select(github, args.output, args.pr)
         else:
             finish(github, args.outcome)
-    except (KeyError, StopIteration, ValueError, RuntimeError) as error:
+    except (KeyError, ValueError, RuntimeError) as error:
         print(f"engine PR automation failed: {error}", file=sys.stderr)
         return 1
     return 0

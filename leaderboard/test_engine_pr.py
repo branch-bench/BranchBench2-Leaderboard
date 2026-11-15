@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,6 +15,23 @@ from leaderboard import engine_pr
 
 def pull(number: int = 1, sha: str = "a" * 40, association: str = "MEMBER") -> dict:
     return {"number": number, "head": {"sha": sha}, "author_association": association, "labels": []}
+
+
+class Credentials(unittest.TestCase):
+    def test_token_comes_from_the_environment_and_reaches_gh(self) -> None:
+        answer = mock.Mock(returncode=0, stdout="{}", stderr="")
+        with mock.patch.dict(os.environ, {"ENGINE_GITHUB_TOKEN": "engine-token"}), \
+                mock.patch.object(engine_pr.subprocess, "run", return_value=answer) as run:
+            engine_pr.GitHub().api("pulls/1")
+        [request] = run.call_args_list
+        self.assertEqual(request.args[0][:2], ["gh", "api"])
+        self.assertEqual(request.kwargs["env"]["GH_TOKEN"], "engine-token")
+
+    def test_missing_token_stops_before_any_request(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(engine_pr.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "ENGINE_GITHUB_TOKEN"):
+                engine_pr.GitHub()
+        run.assert_not_called()
 
 
 class EnginePR(unittest.TestCase):

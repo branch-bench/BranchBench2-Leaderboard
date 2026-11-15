@@ -37,7 +37,8 @@ jobs:
     env:
       AWS_PROFILE: daplab
       AWS_REGION: us-east-1
-      BITWARDEN_GITHUB_ITEM: ${{ vars.BITWARDEN_GITHUB_ITEM }}
+    outputs:
+      data: ${{ steps.data.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,8 +51,8 @@ jobs:
         env:
           ENGINE_PR: ${{ inputs.engine_pr }}
           SYSTEMS: ${{ inputs.systems }}
+          ENGINE_GITHUB_TOKEN: ${{ secrets.ENGINE_GITHUB_TOKEN }}
         run: |
-          export PATH="$HOME/.local/dots-bin:$PATH"
           if [ -n "$ENGINE_PR" ] && [ -n "$SYSTEMS" ]; then
             echo 'Choose an engine PR or systems, not both.' >&2
             exit 1
@@ -100,6 +101,22 @@ jobs:
             --systems "$BENCHMARK_SYSTEMS" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 60 \
             --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE"
 
+      - name: Hand the generated alpha data to the frontend runner
+        id: data
+        if: always() && steps.benchmark.outcome != 'skipped' && steps.pr.outputs.sha == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpha-data
+          path: |
+            leaderboard/.site/alpha/data.js
+            leaderboard/.site/alpha/macro-data.js
+            leaderboard/.site/alpha/*/results/*/*.json
+            leaderboard/.site/alpha/*/macro/*/*.json
+            leaderboard/.site/alpha/*/verbs/*/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Retain raw engine PR measurements
         id: artifacts
         if: always() && steps.pr.outputs.sha != ''
@@ -114,8 +131,8 @@ jobs:
         if: always() && steps.pr.outputs.sha != ''
         env:
           BENCHMARK_OUTCOME: ${{ steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success' && 'success' || 'failure' }}
+          ENGINE_GITHUB_TOKEN: ${{ secrets.ENGINE_GITHUB_TOKEN }}
         run: |
-          export PATH="$HOME/.local/dots-bin:$PATH"
           uv run --frozen python -m leaderboard.engine_pr finish --outcome "$BENCHMARK_OUTCOME"
 
       - name: Remove compute after success, failure, or cancellation
@@ -125,3 +142,23 @@ jobs:
           ./leaderboard/aws_alpha.sh collapse \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" --keep-bucket --keep-local-site
+
+  publish:
+    needs: alpha
+    if: always() && needs.alpha.outputs.data == 'success'
+    runs-on: [self-hosted, branchbench-alpha-frontend]
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alpha-data
+          path: ${{ runner.temp }}/alpha-data
+
+      - name: Publish the generated data to nginx
+        env:
+          ALPHA_DATA: ${{ runner.temp }}/alpha-data
+        run: |
+          test -f "$ALPHA_DATA/data.js"
+          cp -a "$ALPHA_DATA/." /var/www/html/
+          curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1/data.js

@@ -1865,8 +1865,6 @@ def run_alpha_benchmarks(
     batch_deadline_min: float = 300.0,
     profile_mode: str = "economic",
     deploy_site_after: bool = True,
-    publish_frontend_after: bool = False,
-    frontend_ssh_cidr: str = "",
     collapse_after: bool = False,
     board: Path = BOARD,
     runs_dir: Path = RUNS,
@@ -1879,7 +1877,7 @@ def run_alpha_benchmarks(
     if lane not in ("all", "micro", "macro"):
         raise AlphaError(f"--lane must be all, micro, or macro, got {lane!r}")
     validate_engine_override(engine_commit, systems, client_location)
-    if engine_commit and (deploy_site_after or publish_frontend_after):
+    if engine_commit and deploy_site_after:
         raise AlphaError("engine PR results are CI artifacts, not published alpha records")
     if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
         raise AlphaError("--batch-deadline-min must be a finite positive number")
@@ -1935,7 +1933,6 @@ def run_alpha_benchmarks(
             "public_ip": "<verified from the owned EC2 instance during a live run>",
             "remote_cmd": shlex.join(worker_cmd),
             "deploy_site_after": deploy_site_after,
-            "publish_frontend_after": publish_frontend_after,
             "collapse_after": collapse_after,
         }
         print(json.dumps(plan, indent=2))
@@ -2121,15 +2118,6 @@ def run_alpha_benchmarks(
                 board=board,
                 runs_dir=runs_dir,
             )
-            if publish_frontend_after:
-                publish_alpha_frontend(
-                    aws=aws,
-                    identity=identity,
-                    ssh_cidr=frontend_ssh_cidr,
-                    board=board,
-                    runs_dir=runs_dir,
-                    cmd_runner=cmd_runner,
-                )
 
         rc = run_res.returncode
     finally:
@@ -2622,8 +2610,6 @@ def main(argv: list[str] | None = None) -> int:
                 batch_deadline_min=args.batch_deadline_min,
                 profile_mode=args.profile_mode,
                 deploy_site_after=not args.no_deploy_site and not args.engine_commit,
-                publish_frontend_after=not args.engine_commit,
-                frontend_ssh_cidr=args.ssh_cidr,
                 collapse_after=True,
                 board=board,
             )

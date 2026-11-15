@@ -1835,6 +1835,20 @@ class AwsAlphaLifecycle(Board):
                 self.assertEqual(rc, 2)
                 provision.assert_not_called()
 
+    def test_run_archives_the_site_and_leaves_frontend_publication_to_the_workflow(self):
+        with mock.patch.object(self.aws_alpha, "up_alpha"), \
+                mock.patch.object(self.aws_alpha, "run_alpha_benchmarks", return_value=0) as run, \
+                mock.patch.object(self.aws_alpha, "publish_alpha_frontend") as publish:
+            rc = self.aws_alpha.main([
+                "run", "--daplab-project", "ai-forking", "--owner", "ik2619",
+                "--daplab-account-id", "123456789012", "--systems", "dolt_mysql",
+            ])
+        self.assertEqual(rc, 0)
+        self.assertTrue(run.call_args.kwargs["deploy_site_after"], "the run still archives the site in S3")
+        self.assertFalse({"publish_frontend_after", "frontend_ssh_cidr"} & run.call_args.kwargs.keys(),
+                         "a run opens no SSH session to the frontend")
+        publish.assert_not_called()
+
     def test_publish_alpha_frontend_pushes_only_data_and_closes_ssh(self):
         import subprocess
 

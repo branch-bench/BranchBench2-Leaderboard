@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import tempfile
@@ -33,6 +34,57 @@ class Workflows(unittest.TestCase):
         self.assertIn("steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success'", workflow)
         self.assertIn("if-no-files-found: error", workflow)
         self.assertNotIn("pull_request_target:", workflow)
+
+    def test_workflows_take_credentials_from_actions_secrets_only(self) -> None:
+        directory = Path(__file__).parents[1] / ".github" / "workflows"
+        for path in sorted(directory.glob("*.yml")):
+            text = path.read_text().lower()
+            for word in ("bitwarden", "bw-", "bwsecret", "dots-bin", "keychain"):
+                self.assertNotIn(word, text, f"{path.name} depends on one maintainer's secret store")
+        benchmark = (directory / "alpha-benchmark.yml").read_text()
+        self.assertEqual(benchmark.count("ENGINE_GITHUB_TOKEN: ${{ secrets.ENGINE_GITHUB_TOKEN }}"), 2,
+                         "the steps that select a PR and report its status")
+
+    def test_alpha_benchmark_publishes_data_through_the_frontend_runner(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
+        handoff, publish = workflow.split("\n  publish:\n", 1)
+        self.assertIn("if: always() && steps.benchmark.outcome != 'skipped' && steps.pr.outputs.sha == ''", handoff,
+                      "engine PR measurements never reach the alpha site")
+        self.assertIn("data: ${{ steps.data.outcome }}", handoff)
+        self.assertIn("needs: alpha", publish)
+        self.assertIn("if: always() && needs.alpha.outputs.data == 'success'", publish)
+        self.assertIn("runs-on: [self-hosted, branchbench-alpha-frontend]", publish)
+        self.assertIn("actions/download-artifact@", publish)
+        for command in ("ssh ", "rsync ", "aws ", "aws_alpha", "checkout"):
+            self.assertNotIn(command, publish)
+        commands = textwrap.dedent(publish.split("run: |\n", 1)[1].split("          curl ", 1)[0])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data, target = root / "alpha data", root / "published site"
+            generated = ("data.js", "macro-data.js", "dolt/results/20261111/box.json", "dolt/macro/20261111/campaign_00000001.json")
+            for relative in generated:
+                path = data / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"new {relative}")
+            kept = {relative: f"existing {relative}" for relative in ("index.html", "js/leaderboard.js", "dolt/results/20261101/box.json")}
+            for relative, content in {**kept, "data.js": "old data"}.items():
+                path = target / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            script = commands.replace("/var/www/html", shlex.quote(str(target)))
+            environment = {**os.environ, "ALPHA_DATA": str(data)}
+            result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env=environment)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for relative in generated:
+                self.assertEqual((target / relative).read_text(), f"new {relative}")
+            for relative, content in kept.items():
+                self.assertEqual((target / relative).read_text(), content, relative)
+
+            (data / "data.js").unlink()
+            (target / "data.js").write_text("published data")
+            refused = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env=environment)
+            self.assertNotEqual(refused.returncode, 0, "an artifact without data.js is not the site data")
+            self.assertEqual((target / "data.js").read_text(), "published data")
 
     def test_alpha_frontend_workflow_only_deploys_the_site(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-frontend.yml").read_text()
