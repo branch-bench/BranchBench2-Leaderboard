@@ -13,7 +13,7 @@ test('matrix presentation never changes microbenchmark score baselines', async (
     .evaluateAll((rows) =>
       Object.fromEntries(
         rows.map((row) => [
-          row.querySelector('.system-name')?.textContent,
+          row.querySelector('.nm')?.textContent,
           [...row.querySelectorAll('.score-value')].map(
             (value) => value.textContent,
           ),
@@ -26,7 +26,7 @@ test('matrix presentation never changes microbenchmark score baselines', async (
   const visible = page.locator('#groups tbody tr');
   expect(await visible.count()).toBeGreaterThan(0);
   for (const row of await visible.all()) {
-    const name = await row.locator('.system-name').textContent();
+    const name = await row.locator('.nm').textContent();
     expect(await row.locator('.score-value').allTextContents()).toEqual(
       scores[name!],
     );
@@ -40,7 +40,7 @@ test('matrix presentation never changes microbenchmark score baselines', async (
     }),
   ).toHaveCount(0);
   for (const row of await visible.all()) {
-    const name = await row.locator('.system-name').textContent();
+    const name = await row.locator('.nm').textContent();
     expect(await row.locator('.score-value').allTextContents()).toEqual(
       scores[name!],
     );
@@ -61,7 +61,7 @@ test('matrix heading distinguishes presentation sorting from benchmark ranking',
 }) => {
   const heading = page.locator('#groups .group-count');
   await expect(heading).toHaveText(
-    '10 systems · ranked by First query · lower is better',
+    '10 systems, ranked by First query, lower is better',
   );
   await page
     .getByRole('button', {
@@ -70,7 +70,7 @@ test('matrix heading distinguishes presentation sorting from benchmark ranking',
     })
     .click();
   await expect(heading).toHaveText(
-    '10 systems · sorted by Point read · rank: First query',
+    '10 systems, sorted by Point read, rank: First query',
   );
   await page
     .getByRole('button', {
@@ -79,7 +79,7 @@ test('matrix heading distinguishes presentation sorting from benchmark ranking',
     })
     .click();
   await expect(heading).toHaveText(
-    '10 systems · ranked by First query · lower is better',
+    '10 systems, ranked by First query, lower is better',
   );
 });
 
@@ -87,14 +87,14 @@ test('micro evidence starts with its result and restores focus after closing', a
   page,
 }) => {
   await page.getByRole('button', { name: 'Best repeat', exact: true }).click();
-  const cell = page.locator('#groups .cell-inspect').first();
+  const cell = page.locator('#groups .cell').first();
   await cell.click();
   await expect(page.locator('#run-dialog')).toBeVisible();
   await expect(
     page.locator('#run-body > .selected-result').first(),
   ).toBeVisible();
   await expect(page.locator('#run-body')).toContainText('Every try');
-  await expect(page.locator('#run-body')).toContainText('Best repeat · used');
+  await expect(page.locator('#run-body')).toContainText('Best repeat, used');
   await expect(page.locator('#close-run')).toBeFocused();
   await page.locator('#run-body').evaluate((body) => {
     body.scrollTop = 500;
@@ -131,29 +131,5 @@ test('one read or write workload stays selected and survives reload', async ({
   ).toBeDisabled();
   await expect(page.locator('#groups thead')).toContainText(
     'Reads & writes (1 of 5)',
-  );
-});
-
-test('operation deep links preserve their procedure and return to the pinned metric', async ({
-  page,
-}) => {
-  await page.goto('/#dataset?operation=range_update');
-  await expect(page.locator('#operation-name')).toHaveText('Range update');
-  await expect(page.locator('#operation-query')).toContainText(
-    'WHERE i_id >= :first_key',
-  );
-  await expect(page.locator('#operation-protocol-note')).toContainText(
-    'Each workload uses its own child branch',
-  );
-  await expect(page.locator('#operation-steps li')).toHaveCount(4);
-  await expect(page.locator('#operation-scene canvas')).toHaveAttribute(
-    'aria-label',
-    /Range update:/,
-  );
-  await page.locator('#operation-leaderboard').click();
-  await expect(page).toHaveURL(/metric=range_update/);
-  await expect(page).toHaveURL(/pin=range_update/);
-  await expect(page.locator('#groups th.pinned-col')).toContainText(
-    'Range update',
   );
 });

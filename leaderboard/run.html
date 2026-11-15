@@ -3,30 +3,48 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#eceff1">
+<meta name="theme-color" content="#161f1c">
 <title>Run a benchmark — BranchBench2</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23428c80'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='%23ffffff' stroke-width='3'/%3E%3C/svg%3E">
-<link rel="preload" href="fonts/roboto-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23161f1c'/%3E%3Cpath d='M13 10v20m0-10h7q7 0 7-7v-3' fill='none' stroke='%2399d8c9' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/fira-sans-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/fira-sans-condensed-600-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="app-page">
 <a class="skip-link" href="#wizard">Skip to benchmark setup</a>
-<header class="site-header shell">
-    <a class="brand" href="index.html" aria-label="BranchBench2 home"><svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M7 5v18M7 14h7a7 7 0 0 0 7-7V5"/><g><circle cx="7" cy="5" r="3"/><circle cx="7" cy="23" r="3"/><circle cx="21" cy="5" r="3"/></g></svg><span class="brand-name">BranchBench2<span class="brand-period">.</span></span></a>
-    <nav class="header-nav" aria-label="Main navigation">
-        <a class="nav-link" href="index.html#agent-workflows" aria-label="Leaderboard" title="Leaderboard"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v6H3zM13 3h6v6h-6zM3 13h6v6H3zM13 13h6v6h-6z"/></svg><span>Leaderboard</span></a>
-        <a class="nav-link" href="index.html#insights" aria-label="Insights" title="Insights"><span>Insights</span></a>
-        <a class="nav-link" href="index.html#workflows" aria-label="Workflows" title="Workflows"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 3v16M5 7h7a5 5 0 0 0 5-5M5 13h7a5 5 0 0 1 5 5"/></svg><span>Workflows</span></a>
-        <a class="nav-link" href="index.html#dataset" aria-label="Operations" title="Operations"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16M8 3v16"/></svg><span>Operations</span></a>
-        <a class="nav-link" href="architecture.html" aria-label="Architecture" title="Architecture"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3h6v5H3zM13 14h6v5h-6zM3 14h6v5H3zM6 8v3h10v3M6 11v3"/></svg><span>Architecture</span></a>
-    </nav>
-    <div class="header-actions">
-        <a class="button" href="https://github.com/branch-bench/BranchBench2" aria-label="Engine source" title="Engine source"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 6l-5 5 5 5m6-10 5 5-5 5"/></svg></a>
-        <a class="button button-primary" aria-current="page" href="run.html" aria-label="Run a benchmark" title="Run a benchmark"><svg class="nav-icon" viewBox="0 0 22 22" aria-hidden="true"><path d="M7 4l11 7-11 7z"/></svg></a>
+<header class="bar">
+    <div class="bar-in">
+        <a class="brand" href="index.html" aria-label="BranchBench2 home">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M7 5v18M7 14h7a7 7 0 0 0 7-7V5"/><circle cx="7" cy="5" r="3"/><circle cx="7" cy="23" r="3"/><circle cx="21" cy="5" r="3"/></svg>
+            <span>BranchBench2.</span>
+        </a>
+        <nav class="nav" aria-label="Main navigation">
+            <a href="index.html#agent-workflows">Leaderboard</a>
+            <a href="index.html#workflows">Workflows</a>
+        </nav>
+        <div class="bar-actions">
+            <a class="bar-link" href="https://github.com/branch-bench/BranchBench2">Source</a>
+            <a class="bar-btn" href="run.html" aria-current="page">Run benchmark</a>
+        </div>
+        <details class="menu">
+            <summary>Menu</summary>
+            <nav aria-label="Main navigation, compact">
+                <a href="index.html#agent-workflows">Leaderboard</a>
+            <a href="index.html#workflows">Workflows</a>
+                <a href="https://github.com/branch-bench/BranchBench2">Source</a>
+                <a href="run.html">Run benchmark</a>
+            </nav>
+        </details>
     </div>
 </header>
 <div id="wizard-root"></div>
-<footer class="site-footer shell"><span>BranchBench2 <span aria-hidden="true">·</span> Open benchmarks, every attempt published.</span><a href="architecture.html#what-we-test">What we measure</a></footer>
+<footer class="foot">
+    <div class="foot-in">
+        <div class="foot-brand"><p class="foot-name">BranchBench2</p><p>Open benchmarks, every attempt published.</p></div>
+        <nav class="foot-nav" aria-labelledby="foot-benchmark"><h2 id="foot-benchmark">Benchmark</h2><ul><li><a href="index.html#macro-guide">Methodology</a></li><li><a href="index.html#workflows">Workflows</a></li></ul></nav>
+        <nav class="foot-nav" aria-labelledby="foot-project"><h2 id="foot-project">Project</h2><ul><li><a href="https://github.com/branch-bench/BranchBench2">Engine source</a></li><li><a href="architecture.html">Architecture</a></li><li><a href="https://daplab.cs.columbia.edu">DAPLab, Columbia University</a></li></ul></nav>
+    </div>
+</footer>
 <script src="data.js"></script>
 <script src="js/wizard.js"></script>
 </body>

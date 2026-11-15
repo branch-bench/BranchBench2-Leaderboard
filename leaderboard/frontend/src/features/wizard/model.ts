@@ -1,22 +1,28 @@
-export interface SystemInfo {
-  readonly system: string;
-  readonly hosted: 'yes' | 'no';
-  readonly tags: readonly string[];
-  readonly requirements: string;
-  readonly credentials: readonly string[];
-}
+import { z } from 'zod';
 
-export interface WizardSuite {
-  readonly tries: number;
-  readonly table: string;
-  readonly rows: readonly { readonly op: string }[];
-  readonly dataset: { readonly row_counts: Readonly<Record<string, number>> };
-}
-
-export interface WizardData {
-  readonly systems: Readonly<Record<string, SystemInfo>>;
-  readonly suite: WizardSuite;
-}
+const strings = z.array(z.string());
+const systemInfo = z.object({
+  system: z.string(),
+  hosted: z.enum(['yes', 'no']),
+  tags: strings,
+  requirements: z.string(),
+  credentials: strings,
+});
+const wizardSuite = z
+  .object({
+    tries: z.number(),
+    table: z.string(),
+    rows: z.array(z.object({ op: z.string() })),
+    dataset: z.object({ row_counts: z.record(z.string(), z.number()) }),
+  })
+  .refine((suite) => Object.hasOwn(suite.dataset.row_counts, suite.table));
+const wizardData = z.object({
+  systems: z.record(z.string(), systemInfo),
+  suite: wizardSuite,
+});
+export type SystemInfo = Readonly<z.infer<typeof systemInfo>>;
+export type WizardSuite = Readonly<z.infer<typeof wizardSuite>>;
+export type WizardData = Readonly<z.infer<typeof wizardData>>;
 
 export type ScriptResult =
   | { readonly ok: true; readonly script: string }
@@ -35,7 +41,89 @@ export interface PreparedRun extends RunConfig {
   readonly script: string;
 }
 
-export { KNOWN_WORKFLOW_KEYS as SCENARIOS } from '../../domain/workflows';
+export interface Settings {
+  readonly mode: 'existing' | 'submit';
+  readonly suite: 'micro' | 'macro';
+  readonly database: string;
+  readonly machine: string;
+  readonly location: string;
+  readonly preset: Preset;
+  readonly customName: string;
+  readonly customSlug: string;
+  readonly customHosted: boolean;
+}
+
+/** The local launcher's answer for the settings whose key it carries. */
+export type RemotePreview =
+  | {
+      readonly key: string;
+      readonly kind: 'ready';
+      readonly prepared: PreparedRun;
+      readonly canLaunch: boolean;
+    }
+  | {
+      readonly key: string;
+      readonly kind: 'error';
+      readonly error: string;
+      readonly unavailable: boolean;
+    };
+export type LaunchState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'opening' }
+  | { readonly kind: 'opened'; readonly message: string }
+  | { readonly kind: 'error'; readonly error: string };
+
+export const presetName = (preset: Preset) =>
+  preset === 'full' ? 'Full' : 'Quick';
+
+/** The one status line under the script: a launch first, then a script problem, then the launcher's state. */
+export function launchStatus({
+  launch,
+  script,
+  submit,
+  remote,
+  localLauncher,
+  machine,
+}: {
+  launch: LaunchState;
+  script: ScriptResult;
+  submit: boolean;
+  /** The launcher's answer for the current settings, if any. */
+  remote: RemotePreview | null;
+  localLauncher: boolean;
+  machine: string;
+}): { readonly message: string; readonly state: 'error' | 'success' | 'info' } {
+  const prepared = remote?.kind === 'ready' ? remote : null;
+  const message =
+    launch.kind === 'opening'
+      ? 'Opening your reviewed script in Terminal…'
+      : launch.kind === 'opened'
+        ? launch.message
+        : launch.kind === 'error'
+          ? launch.error
+          : !script.ok
+            ? script.error
+            : submit
+              ? 'Complete the engine system package and open one engine PR. After merge, the Alpha benchmark workflow updates the pin and benchmarks changed self-hosted systems.'
+              : remote?.kind === 'error'
+                ? remote.error
+                : prepared
+                  ? prepared.canLaunch
+                    ? 'Ready to open a new Terminal window.'
+                    : 'One-click launch requires macOS. You can copy the script instead.'
+                  : localLauncher
+                    ? 'Updating the script for this machine…'
+                    : 'Start the local launcher below to enable Run in Terminal.';
+  const state =
+    launch.kind === 'error' ||
+    remote?.kind === 'error' ||
+    (!script.ok && (submit || Boolean(machine)))
+      ? 'error'
+      : launch.kind === 'opened' || prepared?.canLaunch
+        ? 'success'
+        : 'info';
+  return { message, state };
+}
 export const shellQuote = (value: string): string =>
   "'" + value.replaceAll("'", "'\\''") + "'";
 export const systemDisplaySlug = (system: SystemInfo): string =>
@@ -180,91 +268,17 @@ export function submissionScaffold(
   };
 }
 
-const object = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const strings = (value: unknown): value is string[] =>
-  Array.isArray(value) &&
-  value.every((item: unknown) => typeof item === 'string');
+/** The published systems and suite the wizard needs, or null when data.js is missing or malformed. */
+export const readWizardData = (systems: unknown, suite: unknown) =>
+  wizardData.safeParse({ systems, suite }).data ?? null;
 
-export function readWizardData(
-  catalog: unknown,
-  suite: unknown,
-): WizardData | null {
-  if (
-    !object(catalog) ||
-    !object(suite) ||
-    !object(suite.dataset) ||
-    !object(suite.dataset.row_counts)
-  )
-    return null;
-  if (
-    typeof suite.tries !== 'number' ||
-    typeof suite.table !== 'string' ||
-    !Array.isArray(suite.rows)
-  )
-    return null;
-  if (
-    !suite.rows.every(
-      (row: unknown): row is { op: string } =>
-        object(row) && typeof row.op === 'string',
-    )
-  )
-    return null;
-  const rowCounts: Record<string, number> = {};
-  for (const [table, count] of Object.entries(suite.dataset.row_counts)) {
-    if (typeof count !== 'number' || !Number.isFinite(count)) return null;
-    rowCounts[table] = count;
-  }
-  if (rowCounts[suite.table] === undefined) return null;
-  const systems: Record<string, SystemInfo> = {};
-  for (const [key, value] of Object.entries(catalog)) {
-    if (
-      !object(value) ||
-      typeof value.system !== 'string' ||
-      (value.hosted !== 'yes' && value.hosted !== 'no') ||
-      !strings(value.tags) ||
-      typeof value.requirements !== 'string' ||
-      !strings(value.credentials)
-    )
-      return null;
-    systems[key] = {
-      system: value.system,
-      hosted: value.hosted,
-      tags: value.tags,
-      requirements: value.requirements,
-      credentials: value.credentials,
-    };
-  }
-  return {
-    systems,
-    suite: {
-      tries: suite.tries,
-      table: suite.table,
-      rows: suite.rows,
-      dataset: { row_counts: rowCounts },
-    },
-  };
-}
+/** The launcher's reviewed script and whether it can open Terminal, or null for any other answer. */
+export const readPreviewResponse = (value: unknown) =>
+  z.object({ script: z.string(), can_launch: z.boolean() }).safeParse(value)
+    .data ?? null;
 
-export interface PreviewResponse {
-  readonly script: string;
-  readonly can_launch: boolean;
-}
-
-export function readPreviewResponse(value: unknown): PreviewResponse | null {
-  return object(value) &&
-    typeof value.script === 'string' &&
-    typeof value.can_launch === 'boolean'
-    ? { script: value.script, can_launch: value.can_launch }
-    : null;
-}
-
-export function responseMessage(
+export const responseMessage = (
   value: unknown,
   key: 'error' | 'message',
   fallback: string,
-): string {
-  return object(value) && typeof value[key] === 'string'
-    ? value[key]
-    : fallback;
-}
+) => z.object({ [key]: z.string() }).safeParse(value).data?.[key] ?? fallback;

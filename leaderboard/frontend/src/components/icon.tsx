@@ -1,0 +1,38 @@
+const PATHS = {
+  chevron: ['M6 3.5L10.5 8 6 12.5'],
+  caret: ['m4 6 4 4 4-4'],
+  prev: ['m10 4-4 4 4 4'],
+  next: ['m6 4 4 4-4 4'],
+  close: ['m4 4 8 8m0-8-8 8'],
+  search: ['M11.5 7a4.5 4.5 0 1 1-9 0a4.5 4.5 0 1 1 9 0', 'm10.5 10.5 3 3'],
+  replay: ['M3 8a5 5 0 1 0 1.5-3.5', 'M3 2.5V5h2.5'],
+  external: ['M9.5 3.5h3v3', 'M12.5 3.5 7 9', 'M11 9.5v3H3.5V5h3'],
+  micro: ['M8.8 2L3.8 8.8h3.9l-.5 5.2l5-6.8H8.3L8.8 2Z'],
+  macro: [
+    'M4.5 5v6M4.5 8h4a2.5 2.5 0 0 0 2.5-2.5V5',
+    'M4.5 3.5a1.75 1.75 0 1 0 0 3.5a1.75 1.75 0 1 0 0-3.5',
+    'M4.5 9a1.75 1.75 0 1 0 0 3.5a1.75 1.75 0 1 0 0-3.5',
+    'M11 3.5a1.75 1.75 0 1 0 0 3.5a1.75 1.75 0 1 0 0-3.5',
+  ],
+} as const;
+
+export function Icon({
+  kind = 'chevron',
+  className = 'icon',
+}: {
+  kind?: keyof typeof PATHS;
+  className?: string;
+}) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {PATHS[kind].map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}

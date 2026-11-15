@@ -1,0 +1,48 @@
+import { useLayoutEffect, useRef } from 'react';
+
+/** A choice between two or more views. An ink line slides under the pressed view, and follows it when fonts load. */
+export function Modes<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const group = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = group.current!,
+      button = element.querySelector<HTMLButtonElement>(
+        `[data-mode="${value}"]`,
+      )!,
+      bar = element.querySelector<HTMLElement>('.ind')!;
+    const place = () => {
+      bar.style.setProperty('--x', `${button.offsetLeft}px`);
+      bar.style.setProperty('--k', String(button.offsetWidth / 100));
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    place();
+    return () => observer.disconnect();
+  }, [value]);
+  return (
+    <div className="modes" ref={group} role="group" aria-label={label}>
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          type="button"
+          className="mode"
+          data-mode={option}
+          aria-pressed={value === option}
+          onClick={() => onChange(option)}
+        >
+          {text}
+        </button>
+      ))}
+      <i className="ind" aria-hidden="true" />
+    </div>
+  );
+}

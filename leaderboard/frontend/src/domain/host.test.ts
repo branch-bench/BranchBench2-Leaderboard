@@ -72,7 +72,7 @@ describe('hardware comparison identity', () => {
         hostKey({ ...separated, system: 'Beta', source: 'beta.json' }),
       );
       expect(hostLabel(separated, 'alpha')).toBe(
-        'Alpha · server CPU not recorded',
+        'Alpha, server CPU not recorded',
       );
     },
   );
@@ -91,7 +91,7 @@ describe('hardware comparison identity', () => {
     for (const phase of ['alpha', 'prod']) {
       expect(hostKey(service, phase)).not.toBe(hostKey(demo, phase));
       expect(hostLabel(service, phase)).toBe(
-        'Managed demo · server CPU not recorded',
+        'Managed demo, server CPU not recorded',
       );
     }
   });

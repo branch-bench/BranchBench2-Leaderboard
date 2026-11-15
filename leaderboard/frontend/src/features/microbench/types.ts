@@ -1,25 +1,23 @@
 import type { PublishedRecord } from '../../data/types';
 
-export const OPERATION_KEYS = [
-  'time_to_first_query',
-  'branch_create',
-  'branch_connect',
-  'read',
-  'range_read',
-  'insert',
-  'update',
-  'range_update',
-  'load',
-  'provision',
-] as const;
-export type OperationKey = (typeof OPERATION_KEYS)[number];
+export type OperationKey =
+  | 'time_to_first_query'
+  | 'branch_create'
+  | 'branch_connect'
+  | 'read'
+  | 'range_read'
+  | 'insert'
+  | 'update'
+  | 'range_update'
+  | 'load'
+  | 'provision';
 export const SCORE_KEYS = ['branch', 'data', 'load'] as const;
 export type ScoreKey = (typeof SCORE_KEYS)[number];
 export type TryMode = 'first' | 'best';
 export type Timing = number | null;
 export type Tries = readonly [Timing, Timing, Timing];
 
-export interface SuiteRow {
+interface SuiteRow {
   readonly op: OperationKey;
   readonly batch: number;
 }
@@ -55,12 +53,6 @@ export interface MicroRecord extends PublishedRecord {
   readonly lock_sha256?: string;
   readonly service?: Readonly<Record<string, string | number | boolean | null>>;
 }
-export interface ExcludedMicro {
-  readonly system: string;
-  readonly machine: string;
-  readonly source?: string;
-  readonly reason: string;
-}
 export interface MeasurementRow {
   readonly op: OperationKey;
   readonly label: string;
@@ -70,7 +62,7 @@ export interface MeasurementRow {
   readonly value: (record: MicroRecord) => Timing;
 }
 export interface ScoredRecord {
-  readonly e: MicroRecord;
+  readonly record: MicroRecord;
   readonly score: number;
 }
 export interface ScoreResult {
@@ -78,7 +70,7 @@ export interface ScoreResult {
   readonly dropped: readonly MeasurementRow[];
   readonly scored: readonly ScoredRecord[];
   readonly incomplete: readonly {
-    readonly e: MicroRecord;
+    readonly record: MicroRecord;
     readonly missing: readonly MeasurementRow[];
   }[];
 }

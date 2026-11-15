@@ -44,10 +44,7 @@ test('matrix cells preserve keyboard movement, pinning, and scroll position', as
   page,
 }) => {
   await page.goto('/#microbench');
-  const cells = page
-    .locator('#groups tbody tr')
-    .first()
-    .locator('.cell-inspect');
+  const cells = page.locator('#groups tbody tr').first().locator('.cell');
   await cells.first().focus();
   await page.keyboard.press('ArrowRight');
   await expect(cells.nth(1)).toBeFocused();
@@ -57,18 +54,18 @@ test('matrix cells preserve keyboard movement, pinning, and scroll position', as
   await expect(cells.first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(
-    page.locator('#groups tbody tr').nth(1).locator('.cell-inspect').first(),
+    page.locator('#groups tbody tr').nth(1).locator('.cell').first(),
   ).toBeFocused();
   await page.locator('#matrix-columns summary').click();
   await page
     .getByRole('button', { name: 'Pin Point read', exact: true })
     .click();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#groups thead th').nth(1)).toHaveClass(
+  await expect(page.locator('#groups thead th').nth(2)).toHaveClass(
     /pinned-col/,
   );
   await page.reload();
-  await expect(page.locator('#groups thead th').nth(1)).toContainText(
+  await expect(page.locator('#groups thead th').nth(2)).toContainText(
     'Point read',
   );
   const scroller = page.locator('#groups .scroll');
@@ -89,7 +86,7 @@ test('classic bundles render directly from generated files', async ({
     pathToFileURL(resolve('leaderboard/.site/local/index.html')).href +
       '#agent-workflows',
   );
-  await expect(page.locator('#macro-groups tbody tr')).toHaveCount(10);
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
   await page.getByRole('tab', { name: 'Microbench' }).click();
   await expect(page.locator('#groups tbody tr')).toHaveCount(10);
   await page.goto(
@@ -99,11 +96,10 @@ test('classic bundles render directly from generated files', async ({
   expect(errors).toEqual([]);
 });
 
-test('explorer navigation preserves copied host links, heading focus, and matrix scroll', async ({
+test('explorer navigation preserves copied host links and heading focus', async ({
   page,
   context,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#agent-workflows');
   await page
     .getByRole('combobox', { name: 'Host CPU configuration', exact: true })
@@ -120,14 +116,41 @@ test('explorer navigation preserves copied host links, heading focus, and matrix
     }),
   ).toContainText('16 logical CPUs');
   await copied.close();
-  const scroller = page.locator('#macro-groups .scroll');
-  await scroller.evaluate((element) => {
-    element.scrollLeft = 180;
-  });
   await page.locator('#nav-workflows').click();
   await page.locator('#nav-workflows').click();
   await expect(page.locator('#leaderboard-title')).toBeFocused();
+  await expect(page.locator('#leaderboard-title')).toHaveText(
+    'Explore agent workflows.',
+  );
   await page.locator('#nav-board').click();
+  await expect(page.locator('#leaderboard-title')).toBeFocused();
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
+});
+
+test('the timetable keeps its sideways scroll across explorer navigation and resets after a suite switch', async ({
+  page,
+}) => {
+  // The phone layout fixes the timetable wider than the screen. The brand and footer links stay visible at this width.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#agent-workflows');
+  const scroller = page.locator('.scroll', {
+    has: page.locator('#macro-table'),
+  });
+  await expect
+    .poll(() =>
+      scroller.evaluate((element) => element.scrollWidth - element.clientWidth),
+    )
+    .toBeGreaterThan(180);
+  await scroller.evaluate((element) => {
+    element.scrollLeft = 180;
+  });
+  await page
+    .locator('footer')
+    .getByRole('link', { name: 'Workflows', exact: true })
+    .click();
+  await expect(page.locator('#workflow-name')).toBeVisible();
+  await page.getByRole('link', { name: 'BranchBench2 home' }).click();
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
   await expect
     .poll(() => scroller.evaluate((element) => element.scrollLeft))
     .toBe(180);
@@ -141,15 +164,16 @@ test('explorer navigation preserves copied host links, heading focus, and matrix
 test('loading existing entry links does not rewrite their hashes', async ({
   page,
 }) => {
-  for (const hash of ['', '#leaderboard', '#microbench?sort=branch']) {
+  const entries: readonly (readonly [string, string, number])[] = [
+    ['', '#macro-table tbody tr', 10],
+    ['#leaderboard', '#macro-table tbody tr', 10],
+    // Nine ranked systems, the "Not ranked" heading and one unranked system.
+    ['#ranking?workflow=ops_agent', '#ranking-view .rank-t tbody tr', 11],
+    ['#microbench?sort=branch', '#groups tbody tr', 10],
+  ];
+  for (const [hash, rows, count] of entries) {
     await page.goto('/' + hash);
-    await expect(
-      page.locator(
-        hash.startsWith('#microbench')
-          ? '#groups tbody tr'
-          : '#macro-groups tbody tr',
-      ),
-    ).toHaveCount(10);
+    await expect(page.locator(rows)).toHaveCount(count);
     expect(new URL(page.url()).hash).toBe(hash);
   }
   await page.getByRole('button', { name: 'Best repeat', exact: true }).click();

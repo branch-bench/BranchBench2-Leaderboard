@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Bootstrap } from '../data/types';
 import type { MacroRecord, WorkflowKey } from '../features/macrobench/types';
 import type { MicroRecord, Suite } from '../features/microbench/types';
+import { hostsFor } from '../domain/host';
 import { applyHash, boardHash, parseHash, routeHash, viewFor } from './routes';
-import { hostsFor, initialState } from './state';
+import { appReducer, initialState } from './state';
 
 const operations = [
   'time_to_first_query',
@@ -92,7 +93,6 @@ const bootstrap: Bootstrap = {
   suite,
   data: [alpha, beta],
   excluded: [],
-  systems: {},
   macroCampaigns: [
     campaign,
     {
@@ -110,10 +110,7 @@ const bootstrap: Bootstrap = {
   verbs: [],
   verbsExcluded: [],
   macroSuite: {
-    suite: 'macro-1',
     scenarios: Object.fromEntries(workflows.map((key) => [key, key])),
-    outcomes: ['verified', 'incomplete', 'failed', 'timed_out'],
-    verbs: [],
   },
 };
 
@@ -142,15 +139,8 @@ describe('external hash parsing', () => {
         initialState(bootstrap),
         '#agent-workflows?workflow=constructor',
         bootstrap,
-      ).rank,
+      ).macro.rank,
     ).toBe('rl_env');
-    expect(
-      applyHash(
-        initialState(bootstrap),
-        '#dataset?operation=constructor',
-        bootstrap,
-      ).op,
-    ).toBe('time_to_first_query');
     expect(Object.hasOwn({}, 'polluted')).toBe(false);
   });
 
@@ -162,9 +152,9 @@ describe('external hash parsing', () => {
       bootstrap,
     );
     expect(state.host).toBe(initial.host);
-    expect([...(state.matrix.micro.columns ?? [])]).toEqual(['read']);
-    expect(state.matrix.micro.pin).toBe('');
-    expect(state.matrix.micro.sort).toBe('');
+    expect([...(state.micro.columns ?? [])]).toEqual(['read']);
+    expect(state.micro.pin).toBe('');
+    expect(state.micro.metric).toBe('');
   });
 });
 
@@ -177,23 +167,25 @@ describe('saved comparison links', () => {
       encodeURIComponent(host ?? '');
     const state = applyHash(initialState(bootstrap), hash, bootstrap);
     expect(state.suite).toBe('micro');
-    expect(state.mode).toBe('best');
-    expect(state.sort).toBe('data');
-    expect(state.sortDesc).toBe(true);
-    expect([...state.ticked]).toEqual([
+    expect(state.micro.mode).toBe('best');
+    expect(state.micro.sort).toBe('data');
+    expect(state.micro.sortDesc).toBe(true);
+    expect([...state.micro.ticked]).toEqual([
       ...operations.slice(0, 3),
       'read',
       'insert',
     ]);
     expect(state.host).toBe(host);
-    expect(state.hosted).toEqual({ no: true, yes: false });
-    expect(state.system).toEqual({ Alpha: true, Beta: false });
-    expect(state.machine).toEqual({ 'bench-01': true, 'bench-02': false });
-    expect(state.tag).toEqual({ SQL: true, branching: false });
-    expect(state.matrix.micro).toMatchObject({
+    expect(state.micro.filters).toEqual({
+      hosted: { no: true, yes: false },
+      systems: { Alpha: true, Beta: false },
+      machines: { 'bench-01': true, 'bench-02': false },
+      tags: { SQL: true, branching: false },
+    });
+    expect(state.micro).toMatchObject({
       search: 'Alpha SQL',
       pin: 'read',
-      sort: 'hosting',
+      metric: 'hosting',
       descending: true,
       pages: {},
     });
@@ -203,29 +195,29 @@ describe('saved comparison links', () => {
       bootstrap,
     );
     expect(restored).toEqual(state);
-    expect(restored.macroSystem).toEqual({ Alpha: true, Beta: true });
+    expect(restored.macro.filters.systems).toEqual({ Alpha: true, Beta: true });
   });
 
-  it('roundtrips macro campaigns, comparison settings, presentation, and filters', () => {
+  it('roundtrips macro campaigns, comparison settings, search, and filters', () => {
     const hash =
       '#agent-workflows?workflow=ops_agent&order=desc&campaign=campaign-alpha&comparison=cohort%3Alocal_single_host%3Afalse&q=Alpha&columns=ops_agent,setup-ops_agent,cpus&pin=cpus&metric=setup-ops_agent&direction=desc&hosting=no&systems=Alpha&machines=bench-01&capabilities=branching';
     const state = applyHash(initialState(bootstrap), hash, bootstrap);
     expect(state.suite).toBe('macro');
-    expect(state.rank).toBe('ops_agent');
-    expect(state.rankDesc).toBe(true);
-    expect(state.workflow).toBe('rl_env');
-    expect([...state.campaign]).toEqual(['campaign-alpha']);
-    expect(state.comparison).toBe('cohort:local_single_host:false');
-    expect(state.macroHosted).toEqual({ no: true, yes: false });
-    expect(state.macroSystem).toEqual({ Alpha: true, Beta: false });
-    expect(state.macroMachine).toEqual({ 'bench-01': true, 'bench-02': false });
-    expect(state.macroTag).toEqual({ SQL: false, branching: true });
-    expect(state.matrix.macro).toMatchObject({
-      search: 'Alpha',
-      pin: 'cpus',
-      sort: 'setup-ops_agent',
-      descending: true,
+    expect(state.macro.rank).toBe('ops_agent');
+    expect(state.macro.rankDesc).toBe(true);
+    expect(state.macro.workflow).toBe('rl_env');
+    expect([...state.macro.campaign]).toEqual(['campaign-alpha']);
+    expect(state.macro.comparison).toBe('cohort:local_single_host:false');
+    expect(state.macro.filters).toEqual({
+      hosted: { no: true, yes: false },
+      systems: { Alpha: true, Beta: false },
+      machines: { 'bench-01': true, 'bench-02': false },
+      tags: { SQL: false, branching: true },
     });
+    expect(state.macro.search).toBe('Alpha');
+    // The timetable shows the six workflows only, so column, pin and metric parameters do not apply to Macrobench.
+    expect(state.micro).toEqual(initialState(bootstrap).micro);
+    expect(boardHash(state, bootstrap)).not.toMatch(/columns=|pin=|metric=/);
     expect(
       applyHash(
         initialState(bootstrap),
@@ -235,6 +227,19 @@ describe('saved comparison links', () => {
     ).toEqual(state);
   });
 
+  it("opens one workflow's ranking with the leaderboard filters and roundtrips it", () => {
+    const hash = '#ranking?workflow=dev_agent&q=Alpha&hosting=no';
+    expect(viewFor(hash)).toBe('ranking');
+    const state = applyHash(initialState(bootstrap), hash, bootstrap);
+    expect(state.suite).toBe('macro');
+    expect(state.macro.rank).toBe('dev_agent');
+    expect(state.macro.search).toBe('Alpha');
+    expect(state.macro.filters.hosted).toEqual({ no: true, yes: false });
+    const saved = routeHash(state, bootstrap, hash);
+    expect(saved.startsWith('#ranking?')).toBe(true);
+    expect(applyHash(initialState(bootstrap), saved, bootstrap)).toEqual(state);
+  });
+
   it('preserves explicit all-off filters rather than resetting them to all-on', () => {
     for (const suite of ['microbench', 'agent-workflows']) {
       const state = applyHash(
@@ -242,15 +247,7 @@ describe('saved comparison links', () => {
         `#${suite}?hosting=&systems=&machines=&capabilities=`,
         bootstrap,
       );
-      const macro = state.suite === 'macro';
-      for (const map of macro
-        ? [
-            state.macroHosted,
-            state.macroSystem,
-            state.macroMachine,
-            state.macroTag,
-          ]
-        : [state.hosted, state.system, state.machine, state.tag])
+      for (const map of Object.values(state[state.suite].filters))
         expect(Object.values(map).every((value) => !value)).toBe(true);
       const saved = boardHash(state, bootstrap);
       expect(saved).toContain('systems=');
@@ -271,29 +268,21 @@ describe('saved comparison links', () => {
       '#workflows?workflow=ops_agent',
       bootstrap,
     );
-    expect(explorer.rank).toBe('dev_agent');
-    expect(explorer.workflow).toBe('ops_agent');
-    expect(applyHash(explorer, '#workflows', bootstrap).workflow).toBe(
+    expect(explorer.macro.rank).toBe('dev_agent');
+    expect(explorer.macro.workflow).toBe('ops_agent');
+    expect(applyHash(explorer, '#workflows', bootstrap).macro.workflow).toBe(
       'ops_agent',
     );
-    expect(applyHash(explorer, '#leaderboard', bootstrap).rank).toBe(
+    expect(applyHash(explorer, '#leaderboard', bootstrap).macro.rank).toBe(
       'dev_agent',
     );
-    for (const hash of ['#microbench', '#dataset', '#methodology'])
+    for (const hash of ['#microbench', '#methodology'])
       expect(applyHash(explorer, hash, bootstrap).suite).toBe('micro');
     expect(applyHash(explorer, '#macro-guide', bootstrap).suite).toBe('macro');
-    expect(applyHash(explorer, '#insights?suite=micro', bootstrap).suite).toBe(
-      'micro',
-    );
-    expect(viewFor('#dataset?operation=read')).toBe('operations');
     expect(viewFor('#macro-guide')).toBe('methodology');
     expect(viewFor('#workflows')).toBe('workflows');
-    expect(viewFor('#insights')).toBe('insights');
     expect(routeHash(explorer, bootstrap, '#workflows')).toBe(
       '#workflows?workflow=ops_agent',
-    );
-    expect(routeHash({ ...explorer, op: 'read' }, bootstrap, '#dataset')).toBe(
-      '#dataset?operation=read',
     );
   });
 
@@ -304,7 +293,109 @@ describe('saved comparison links', () => {
         `#microbench?workloads=${selection}`,
         bootstrap,
       );
-      expect([...state.ticked]).toEqual(operations);
+      expect([...state.micro.ticked]).toEqual(operations);
     }
+  });
+});
+
+describe('state transitions', () => {
+  const reduce = appReducer(bootstrap),
+    initial = initialState(bootstrap);
+
+  it('starts another host from its default comparison, newest runs and first pages', () => {
+    const host = hostsFor(bootstrap)[1]?.[0] ?? '';
+    const chosen = reduce(
+      reduce(reduce(initial, { type: 'page', matrix: 'micro-no', page: 1 }), {
+        type: 'run',
+        slot: ['campaign-alpha', 'old'],
+        campaign: 'old',
+      }),
+      { type: 'host', host },
+    );
+    expect(chosen.host).toBe(host);
+    expect(chosen.macro.comparison).toBe('');
+    expect([...chosen.macro.campaign]).toEqual([]);
+    expect(chosen.micro.pages).toEqual({});
+  });
+
+  it('returns to the first page when the Microbench search changes, but keeps Macrobench pages out of its search', () => {
+    const paged = reduce(initial, {
+      type: 'page',
+      matrix: 'micro-no',
+      page: 1,
+    });
+    expect(
+      reduce(paged, { type: 'search', suite: 'micro', search: 'Alpha' }).micro,
+    ).toMatchObject({ search: 'Alpha', pages: {} });
+    expect(
+      reduce(paged, { type: 'search', suite: 'macro', search: 'Alpha' }),
+    ).toMatchObject({
+      macro: { search: 'Alpha' },
+      micro: { search: '', pages: { 'micro-no': 1 } },
+    });
+  });
+
+  it('ends a pin or presentation sort on a hidden column, and Reset columns ends both', () => {
+    const sorted = reduce(reduce(initial, { type: 'pin', pin: 'read' }), {
+      type: 'metricSort',
+      metric: 'hosting',
+      descending: true,
+    });
+    expect(
+      reduce(sorted, { type: 'columns', columns: new Set(['read']) }).micro,
+    ).toMatchObject({ pin: 'read', metric: '' });
+    expect(
+      reduce(sorted, { type: 'columns', columns: new Set(['hosting']) }).micro,
+    ).toMatchObject({ pin: '', metric: 'hosting' });
+    expect(reduce(sorted, { type: 'resetColumns' }).micro).toMatchObject({
+      columns: null,
+      pin: '',
+      metric: '',
+    });
+  });
+
+  it('ranks by a score and drops the presentation sort without changing pages', () => {
+    const paged = reduce(
+      reduce(initial, {
+        type: 'metricSort',
+        metric: 'hosting',
+        descending: true,
+      }),
+      { type: 'page', matrix: 'micro-no', page: 1 },
+    );
+    expect(
+      reduce(paged, { type: 'scoreSort', sort: 'data', descending: true })
+        .micro,
+    ).toMatchObject({
+      sort: 'data',
+      sortDesc: true,
+      metric: '',
+      pages: { 'micro-no': 1 },
+    });
+  });
+
+  it('keeps the order when only the ranked workflow changes', () => {
+    const descending = reduce(initial, {
+      type: 'rank',
+      workflow: 'rl_env',
+      descending: true,
+    });
+    expect(
+      reduce(descending, { type: 'rank', workflow: 'dev_agent' }).macro,
+    ).toMatchObject({ rank: 'dev_agent', rankDesc: true });
+  });
+
+  it('records only an older run of a slot and replaces the earlier choice', () => {
+    const slot = ['newest', 'older', 'oldest'];
+    const older = reduce(initial, { type: 'run', slot, campaign: 'older' });
+    expect([...older.macro.campaign]).toEqual(['older']);
+    expect([
+      ...reduce(older, { type: 'run', slot, campaign: 'oldest' }).macro
+        .campaign,
+    ]).toEqual(['oldest']);
+    expect([
+      ...reduce(older, { type: 'run', slot, campaign: 'newest' }).macro
+        .campaign,
+    ]).toEqual([]);
   });
 });

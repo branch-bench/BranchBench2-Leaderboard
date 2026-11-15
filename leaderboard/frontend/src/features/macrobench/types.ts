@@ -8,7 +8,6 @@ export const OUTCOME_STATUSES = [
   'timed_out',
 ] as const;
 export type OutcomeStatus = (typeof OUTCOME_STATUSES)[number];
-export type Status = OutcomeStatus | 'not_applicable';
 
 interface OutcomeBase {
   readonly reasons: readonly string[];
@@ -70,45 +69,52 @@ export interface VerbRecord extends PublishedRecord {
   }[];
 }
 
-export interface WorkCounts {
-  readonly expected: number;
-  readonly succeeded: number;
-  readonly failed: number;
-  readonly skipped: number;
-}
-
-export interface CheckResult {
-  readonly name: string;
-  readonly passed: boolean | null;
-  readonly detail?: string;
-}
-
-export interface CheckCounts {
-  readonly enabled: boolean;
-  readonly checked: number;
-  readonly passed: number;
-  readonly failed: number;
-  readonly not_applicable: number;
-  readonly results: readonly CheckResult[];
-}
-
-export interface OperationCounts {
-  readonly ok: number;
-  readonly failed: number;
-  readonly unsupported: number;
-  readonly ok_seconds: number;
-}
-
-export interface WorkerTime {
-  readonly branch_sec: number;
-  readonly data_sec: number;
-  readonly total_sec: number;
-}
-
 export interface MacroGroup {
   readonly group: string;
   readonly rows: readonly MacroRecord[];
   readonly nativeOnly?: boolean;
+}
+
+/**
+ * One mark of an illustrative branch history. Lanes are rows, numbered from the top, and x runs from 0 to 1 in time order.
+ * s draws a lane segment, f a curve from one lane to another, c a commit, e a deleted ref, and n a note.
+ */
+export type BranchCommand =
+  | readonly [
+      kind: 's',
+      lane: number,
+      from: number,
+      to: number,
+      ghost?: 'ghost',
+    ]
+  | readonly [
+      kind: 'f',
+      fromLane: number,
+      from: number,
+      toLane: number,
+      to: number,
+      ghost?: 'ghost',
+    ]
+  | readonly [
+      kind: 'c',
+      lane: number,
+      at: number,
+      mark?: 'hollow' | 'ghost' | 'bad',
+    ]
+  | readonly [kind: 'e', lane: number, at: number]
+  | readonly [
+      kind: 'n',
+      lane: number,
+      at: number,
+      text: string,
+      place?: 'b' | 'be' | 'bm',
+    ];
+
+export interface BranchSpec {
+  /** The lane drawn in ink; every other lane is a branch. */
+  readonly main: number;
+  readonly lanes: readonly string[];
+  readonly cmd: readonly BranchCommand[];
 }
 
 export interface StackSummary {

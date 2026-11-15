@@ -1,7 +1,11 @@
+import { mean, min } from 'd3-array';
+import { ranksBy } from '../../domain/rank';
+import { SCORE_KEYS } from './types';
 import type {
   MeasurementRow,
   MicroContext,
   MicroRecord,
+  ScoredRecord,
   ScoreKey,
   ScoreResult,
   Suite,
@@ -10,12 +14,19 @@ import type {
   TryMode,
 } from './types';
 
+/** The suite's first rows are branching operations; the rows after them are reads and writes. */
+const BRANCH_ROWS = 3;
+export const branchRows = <T>(rows: readonly T[]) => rows.slice(0, BRANCH_ROWS);
+export const dataRows = <T>(rows: readonly T[]) => rows.slice(BRANCH_ROWS);
+export const isScoreKey = (value: string | undefined): value is ScoreKey =>
+  SCORE_KEYS.some((key) => key === value);
+
 export const SCORE_NAMES: Readonly<Record<ScoreKey, string>> = {
   branch: 'First query',
   data: 'Reads & writes',
   load: 'Load',
 };
-export const OPERATION_NAMES: Readonly<Record<string, string>> = {
+const OPERATION_NAMES: Readonly<Record<string, string>> = {
   time_to_first_query: 'Time to first query',
   branch_create: 'Branch create',
   branch_connect: 'Branch connect',
@@ -25,7 +36,6 @@ export const OPERATION_NAMES: Readonly<Record<string, string>> = {
   update: 'Point update',
   range_update: 'Range update',
 };
-export { SCORE_KEYS } from './types';
 export function pick(tries: Tries, mode: TryMode): Timing {
   return mode === 'first'
     ? tries[0]
@@ -86,28 +96,30 @@ export function ratioOf(
     ? null
     : (value + row.shift) / (best + row.shift);
 }
-export function scoresFor(
+function scoresFor(
   rows: readonly MeasurementRow[],
   measured: readonly MicroRecord[],
   best: ReadonlyMap<MeasurementRow, Timing>,
 ): ScoreResult {
   const usable = rows.filter((row) => best.get(row) !== null);
   const dropped = rows.filter((row) => best.get(row) === null);
-  const scored: { e: MicroRecord; score: number }[] = [];
-  const incomplete: { e: MicroRecord; missing: readonly MeasurementRow[] }[] =
-    [];
-  for (const e of usable.length ? measured : []) {
-    const missing = usable.filter((row) => row.value(e) === null);
+  const scored: ScoredRecord[] = [];
+  const incomplete: {
+    record: MicroRecord;
+    missing: readonly MeasurementRow[];
+  }[] = [];
+  for (const record of usable.length ? measured : []) {
+    const missing = usable.filter((row) => row.value(record) === null);
     if (missing.length) {
-      incomplete.push({ e, missing });
+      incomplete.push({ record, missing });
       continue;
     }
     const logs = usable.map((row) =>
-      Math.log(ratioOf(row, row.value(e), best.get(row) ?? null)!),
+      Math.log(ratioOf(row, row.value(record), best.get(row) ?? null)!),
     );
     scored.push({
-      e,
-      score: Math.exp(logs.reduce((a, b) => a + b, 0) / logs.length),
+      record,
+      score: Math.exp(mean(logs)!),
     });
   }
   return {
@@ -124,9 +136,10 @@ export function microContext(
   measured: readonly MicroRecord[],
 ): MicroContext {
   const rows = measurementRows(suite, mode);
+  const operations = rows.slice(0, suite.rows.length);
   const views = {
-    branch: rows.slice(0, 3),
-    data: rows.slice(3, suite.rows.length),
+    branch: branchRows(operations),
+    data: dataRows(operations),
     load: rows.slice(suite.rows.length),
   };
   const counted = {
@@ -135,30 +148,19 @@ export function microContext(
     load: views.load.slice(0, 1),
   };
   const best = new Map(
-    rows.map((row) => {
-      const values = measured
-        .map(row.value)
-        .filter((value): value is number => value !== null);
-      return [row, values.length ? Math.min(...values) : null] as const;
-    }),
+    rows.map((row) => [row, min(measured, row.value) ?? null] as const),
   );
   const scores = {
     branch: scoresFor(counted.branch, measured, best),
     data: scoresFor(counted.data, measured, best),
     load: scoresFor(counted.load, measured, best),
   };
-  const rank = (result: ScoreResult) => {
-    const ranks = new Map<MicroRecord, number>();
-    result.scored.forEach((hit, index) =>
-      ranks.set(
-        hit.e,
-        index && result.scored[index - 1].score === hit.score
-          ? ranks.get(result.scored[index - 1].e)!
-          : index + 1,
-      ),
+  const rank = (result: ScoreResult) =>
+    ranksBy(
+      result.scored,
+      (hit) => hit.score,
+      (hit) => hit.record,
     );
-    return ranks;
-  };
   return {
     measured,
     rows,
@@ -174,12 +176,29 @@ export function microContext(
   };
 }
 export function missingText(result: ScoreResult, record: MicroRecord): string {
-  const hit = result.incomplete.find((item) => item.e === record);
+  const hit = result.incomplete.find((item) => item.record === record);
   return hit
     ? `missing ${hit.missing.map((row) => row.label).join(', ')}`
     : result.usable.length
       ? 'not scored'
       : 'no measurements';
+}
+/** Why a score leaves out a workload or a system, one sentence each. */
+export function scoreNotes(
+  context: MicroContext,
+  name: (record: MicroRecord) => string,
+): string[] {
+  return SCORE_KEYS.flatMap((key) => [
+    ...(context.scores[key].dropped.length
+      ? [
+          `${SCORE_NAMES[key]}: no measurements for ${context.scores[key].dropped.map((row) => row.label).join(', ')}.`,
+        ]
+      : []),
+    ...context.scores[key].incomplete.map(
+      (hit) =>
+        `${name(hit.record)} has no ${SCORE_NAMES[key]} score: missing ${hit.missing.map((row) => row.label).join(', ')}.`,
+    ),
+  ]);
 }
 export function scoreName(key: ScoreKey, context: MicroContext): string {
   return key === 'data' &&
@@ -200,4 +219,15 @@ export function logTicks(maximum: number): readonly number[] {
       within.filter((tick) => tick === top || keep.includes(mantissa(tick))),
     )
     .find((ticks) => ticks.length <= 6)!;
+}
+
+/** The ticks of a logarithmic axis that lie at least `gap` apart in natural-log units. ×1 and the last tick always stay. */
+export function spacedTicks(ticks: readonly number[], gap: number): number[] {
+  const kept = ticks.filter(
+    (tick, index) => tick === 1 || index === ticks.length - 1,
+  );
+  for (const tick of ticks)
+    if (kept.every((other) => Math.abs(Math.log(tick / other)) >= gap))
+      kept.push(tick);
+  return kept.sort((a, b) => a - b);
 }

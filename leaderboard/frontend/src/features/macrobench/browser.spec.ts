@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runInNewContext } from 'node:vm';
 import type { MacroRecord } from './types';
 
@@ -31,6 +31,25 @@ async function useFixture(
   });
 }
 
+/** Waits until every animation under the element has finished or been cancelled. */
+const settle = (locator: Locator) =>
+  locator.evaluate(async (element) => {
+    await Promise.allSettled(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished),
+    );
+  });
+
+/** Counts the animations under the element that are still playing. */
+const playing = (locator: Locator) =>
+  locator.evaluate(
+    (element) =>
+      element
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.playState === 'running').length,
+  );
+
 test('history selection replaces one campaign and restores the selected run from its URL', async ({
   page,
 }) => {
@@ -55,8 +74,12 @@ test('history selection replaces one campaign and restores the selected run from
     };
   });
   await page.goto('/#agent-workflows');
-  await expect(page.locator('#macro-groups tbody tr')).toHaveCount(1);
-  await page.locator('#macro-groups .details-button').click();
+  const rows = page.locator('#macro-table tbody tr');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-id', 'newer-run');
+  await page.locator('#cell-newer-run-rl_env').click();
+  await page.locator('#open-record').click();
+  await expect(page.locator('#run-dialog')).toBeVisible();
   const old = page.getByRole('button', { name: /2026-11-10 12:00/ });
   await expect(old).toHaveAttribute('aria-pressed', 'false');
   await old.click();
@@ -65,14 +88,19 @@ test('history selection replaces one campaign and restores the selected run from
   await expect(
     page.getByRole('button', { name: /2026-11-10 12:00/ }),
   ).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveAttribute('data-id', 'older-run');
   await page
     .getByRole('button', { name: 'Close details', exact: true })
     .click();
-  await expect(page.locator('#macro-groups .details-button')).toBeFocused();
+  // Focus returns to the evidence of the run now shown. Soft, so the URL restore below is still checked.
+  await expect
+    .soft(page.locator(':focus'))
+    .toHaveId(/^(open-record|cell-older-run-rl_env)$/);
   await page.reload();
-  await expect(page.locator('#macro-groups tbody tr')).toHaveCount(1);
-  await expect(page.locator('#macro-groups tbody tr')).toContainText(
-    '2026-11-10',
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-id', 'older-run');
+  await expect(page.locator('#macro-updated')).toHaveText(
+    'Last run 2026-11-10.',
   );
 });
 
@@ -106,124 +134,219 @@ test('partial attempt evidence stays unranked and closing restores the source ce
     };
   });
   await page.goto('/#agent-workflows');
-  const cell = page.locator('#macro-groups .cell-inspect').first();
+  const cell = page.locator('#macro-table button.cell').first();
   await expect(cell).toContainText('Timed out');
-  await expect(cell.locator('..')).not.toHaveAttribute('data-heat');
+  await expect(cell.locator('..')).toHaveClass(/\bna\b/);
+  await expect(cell.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
   await cell.click();
-  await expect(page.locator('#run-body .selected-result')).toContainText(
-    'Not ranked',
-  );
-  await expect(page.locator('#run-body .selected-result')).toContainText(
-    'Deadline reached',
-  );
-  await expect(page.locator('#run-body .selected-result')).toContainText(
+  const panel = page.locator('section.pair');
+  await expect(panel).toHaveClass(/\bev\b/);
+  await expect(page.locator('#p-title')).toBeFocused();
+  await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
+  const reading = panel.locator('.reading');
+  await expect(reading).toContainText('Timed out');
+  await expect(reading).toContainText('Deadline reached');
+  await expect(reading).toContainText('No completion time');
+  await expect(panel.locator('.facts')).toContainText('Elapsed, partial');
+  await expect(panel.locator('.facts')).toContainText('73.500 s');
+  await page.keyboard.press('Escape');
+  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(cell).toBeFocused();
+  await cell.click();
+  await page.locator('#open-record').click();
+  const result = page.locator('#run-body .selected-result');
+  await expect(result).toContainText('Not ranked');
+  await expect(result).toContainText('Deadline reached');
+  await expect(result).toContainText(
     'Partial elapsed 73.500s, not a completion time',
   );
   await expect(page.locator('#close-run')).toBeFocused();
-  await page.locator('#run-body').evaluate((element) => {
+  const body = page.locator('#run-body');
+  await body.evaluate((element) => {
     element.scrollTop = 500;
   });
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+    0,
+  );
   await page
     .getByRole('button', { name: 'Close details', exact: true })
     .click();
-  await expect(cell).toBeFocused();
-  await cell.click();
+  await expect(page.locator('#open-record')).toBeFocused();
+  await page.locator('#open-record').click();
   await expect
-    .poll(() =>
-      page.locator('#run-body').evaluate((element) => element.scrollTop),
-    )
+    .poll(() => body.evaluate((element) => element.scrollTop))
     .toBe(0);
+  await page
+    .getByRole('button', { name: 'Close details', exact: true })
+    .click();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(cell).toBeFocused();
 });
 
-test('workflow previews support keyboard and touch and stop after close', async ({
+test('Escape closes the full record before the evidence panel', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const state = Object.assign(window, { previewDraws: 0 });
-    const clear = CanvasRenderingContext2D.prototype.clearRect;
-    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
-      if (this.canvas.closest('#workflow-preview')) state.previewDraws += 1;
-      clear.apply(this, args);
-    };
-  });
   await page.goto('/#agent-workflows');
-  const header = page.locator('#macro-groups th').filter({
-    has: page.getByRole('button', {
-      name: 'Preview Agentic RL environment',
-      exact: true,
-    }),
-  });
-  await header.locator('.sort-button').focus();
-  await expect(page.locator('#workflow-preview')).toBeVisible();
+  const cell = page
+    .locator('#macro-table tbody tr')
+    .nth(1)
+    .locator('button.cell')
+    .first();
+  const panel = page.locator('section.pair');
+  await cell.click();
+  await page.locator('#open-record').click();
+  await expect(page.locator('#close-run')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#workflow-preview')).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page
-    .getByRole('button', {
-      name: 'Preview Agentic RL environment',
-      exact: true,
-    })
-    .click();
-  await expect(
-    page.getByRole('button', { name: 'Close workflow preview', exact: true }),
-  ).toBeFocused();
-  await expect(page.locator('#workflow-preview canvas')).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Close workflow preview', exact: true })
-    .click();
-  await expect(page.locator('#workflow-preview')).toHaveCount(0);
-  const draws = await page.evaluate(() => {
-    const value: unknown = Reflect.get(window, 'previewDraws');
-    return typeof value === 'number' ? value : -1;
-  });
-  await page.waitForTimeout(120);
-  expect(
-    await page.evaluate(() => {
-      const value: unknown = Reflect.get(window, 'previewDraws');
-      return typeof value === 'number' ? value : -1;
-    }),
-  ).toBe(draws);
+  await expect(page.locator('#run-dialog')).toBeHidden();
+  await expect(panel).toHaveClass(/\bev\b/);
+  await expect(page.locator('#open-record')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(cell).toBeFocused();
 });
 
-test('reduced motion shows a stable final workflow frame', async ({ page }) => {
+test('the paired panel draws the sorted workflow, replays it and steps through workflows by keyboard', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const panel = page.locator('section.pair'),
+    diagram = panel.locator('figure.diagram'),
+    position = panel.locator('.stepper .pos'),
+    next = panel.getByRole('button', { name: 'Next workflow' });
+  await expect(page.locator('#p-title')).toHaveText('Agentic RL environment');
+  await expect(position).toHaveText('1 of 6');
+  await expect(
+    panel.getByRole('button', { name: 'Previous workflow' }),
+  ).toBeDisabled();
+  await expect(diagram.getByRole('img')).toHaveAccessibleName(
+    'Illustrative branch history for Agentic RL environment',
+  );
+  await expect(diagram).toHaveClass(/\bplay\b/);
+  await settle(diagram);
+  expect(await playing(diagram)).toBe(0);
+  await diagram.getByRole('button', { name: 'Replay' }).click();
+  expect(await playing(diagram)).toBeGreaterThan(0);
+
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#p-title')).toHaveText('Agent context management');
+  await expect(position).toHaveText('2 of 6');
+  await expect(page.locator('#macro-table th.plate')).toHaveText(
+    'Agent context management',
+  );
+  await expect(page).toHaveURL(/workflow=context_mgmt/);
+  // The stepper keeps focus on its arrow, so the keyboard can go on stepping.
+  await expect(next).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('3 of 6');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(position).toHaveText('1 of 6');
+  await expect(page.locator('#p-title')).toHaveText('Agentic RL environment');
+  await expect(next).toBeFocused();
+});
+
+test('cell evidence steps through the ranking by keyboard and Escape returns to the stepped cell', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const rows = page.locator('#macro-table tbody tr'),
+    cell = (row: number) => rows.nth(row).locator('button.cell').first(),
+    panel = page.locator('section.pair'),
+    position = panel.locator('.stepper .pos');
+  await cell(1).click();
+  await expect(panel).toHaveClass(/\bev\b/);
+  await expect(page.locator('#p-title')).toBeFocused();
+  await expect(page.locator('#p-title')).toHaveText(
+    await rows.nth(1).locator('.nm').innerText(),
+  );
+  await expect(position).toHaveText('2 of 10');
+  await expect(panel.locator('.reading')).toContainText('2nd of 10');
+  await expect(
+    panel.getByRole('link', { name: /Raw record JSON/ }),
+  ).toHaveAttribute('href', /\.json$/);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('3 of 10');
+  await expect(page.locator('#p-title')).toHaveText(
+    await rows.nth(2).locator('.nm').innerText(),
+  );
+  await expect(cell(2)).toHaveClass(/\bsel\b/);
+  // Focus stays inside the panel, so the arrows go on stepping.
+  await expect(panel.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('4 of 10');
+  await page.keyboard.press('Escape');
+  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(cell(3)).toBeFocused();
+});
+
+test('reduced motion shows the final branch history and moves rows and lines at once', async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#agent-workflows');
-  await page
-    .getByRole('button', {
-      name: 'Preview Agentic RL environment',
-      exact: true,
-    })
-    .click();
-  const canvas = page.locator('#workflow-preview canvas');
-  await expect(canvas).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  const frame = await canvas.evaluate((element) =>
-    (element as HTMLCanvasElement).toDataURL(),
+  const diagram = page.locator('section.pair figure.diagram');
+  await expect(diagram).toBeVisible();
+  const frame = () =>
+    diagram.evaluate((figure) => ({
+      drawing: figure.classList.contains('play'),
+      animations: figure.getAnimations({ subtree: true }).length,
+      marks: [
+        ...new Set(
+          [...figure.querySelectorAll('.seg, .dot, .end, .note')].map(
+            (mark) => {
+              const style = getComputedStyle(mark);
+              return `${style.opacity} ${style.strokeDashoffset}`;
+            },
+          ),
+        ),
+      ],
+    }));
+  const still = { drawing: false, animations: 0, marks: ['1 0px'] };
+  expect(await frame()).toEqual(still);
+  await diagram.getByRole('button', { name: 'Replay' }).click();
+  expect(await frame()).toEqual(still);
+
+  await page.locator('#sort-ops_agent').click();
+  await expect(page.locator('#macro-table th.plate')).toHaveText(
+    'Operations agent',
   );
-  await page.waitForTimeout(120);
   expect(
-    await canvas.evaluate((element) =>
-      (element as HTMLCanvasElement).toDataURL(),
-    ),
-  ).toBe(frame);
-  await page
-    .getByRole('button', { name: 'Close workflow preview', exact: true })
-    .click();
-  await expect(page.locator('#workflow-preview')).toHaveCount(0);
+    await page
+      .locator('#macro-table tbody tr')
+      .evaluateAll((rows) => rows.flatMap((row) => row.getAnimations()).length),
+  ).toBe(0);
+
+  const heights = () =>
+    page
+      .locator('.ranks g.sys circle.dot')
+      .evaluateAll((dots) => dots.map((dot) => getComputedStyle(dot).cy));
+  const ranked = await heights();
+  await page.locator('.ranks .mode[data-mode="gap"]').click();
+  await expect.poll(heights).not.toEqual(ranked);
+  const gaps = await heights();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  expect(await heights()).toEqual(gaps);
 });
 
 test('new upstream workflows keep their names and have no invented diagrams', async ({
   page,
 }) => {
+  const extra: Readonly<Record<string, string>> = {
+    s7_new: 'S7 New scenario',
+    s8_new: 'S8 Another',
+    s9_new: 'S9 Third',
+  };
   await useFixture(page, (fixture) => {
     const source =
-        fixture.macroCampaigns.find((campaign) => campaign.demo) ??
-        fixture.macroCampaigns[0]!,
-      extra = {
-        s7_new: 'S7 New scenario',
-        s8_new: 'S8 Another',
-        s9_new: 'S9 Third',
-      };
+      fixture.macroCampaigns.find((campaign) => campaign.demo) ??
+      fixture.macroCampaigns[0]!;
     return {
       ...fixture,
       macroSuite: {
@@ -249,15 +372,32 @@ test('new upstream workflows keep their names and have no invented diagrams', as
   await expect(page.locator('#workflow-scene .diagram-missing')).toHaveText(
     'Diagram not available. See the attempt details.',
   );
-  await expect(page.locator('#workflow-scene canvas')).toHaveCount(0);
+  await expect(page.locator('#workflow-scene figure.diagram')).toHaveCount(0);
   await expect(page.locator('#workflow-caption')).toBeHidden();
   await expect(page.locator('#workflow-ops-block')).toBeHidden();
   await page.getByRole('link', { name: 'Leaderboard', exact: true }).click();
-  await expect(page.locator('#macro-groups thead th')).toHaveCount(13);
-  await expect(page.locator('#macro-groups .done-count')).toHaveText('9 / 9');
+  await expect(page.locator('#macro-table thead th.wf')).toHaveCount(9);
+  const copied = await page
+    .locator('#macro-table button.cell[id$="-rl_env"]')
+    .innerText();
+  for (const [key, name] of Object.entries(extra)) {
+    await expect(page.locator(`#sort-${key}`)).toHaveText(name);
+    await expect(
+      page.locator(`#macro-table button.cell[id$="-${key}"]`),
+    ).toHaveText(copied);
+  }
+  await page.locator('#sort-s8_new').click();
+  const panel = page.locator('section.pair');
+  await expect(page.locator('#p-title')).toHaveText('S8 Another');
+  await expect(panel.locator('.stepper .pos')).toHaveText('8 of 9');
+  await expect(panel.locator('figure.diagram')).toHaveCount(0);
+  await expect(panel.locator('.ops-line')).toHaveCount(0);
+  await expect(
+    panel.getByRole('button', { name: 'Rank systems on this workflow' }),
+  ).toBeVisible();
 });
 
-test('region search keeps the matrix, count, and workflow analysis on the same records', async ({
+test('search narrows the timetable, its evidence, the rank chart, the ranking view and the count to the same records', async ({
   page,
 }) => {
   await useFixture(page, (fixture) => {
@@ -274,58 +414,197 @@ test('region search keeps the matrix, count, and workflow analysis on the same r
           campaign_id: 'matching-region',
           region: 'region-only-marker',
         },
+        // Faster on the sorted workflow, so hiding it shows whether ranks and the panel follow the search.
         {
           ...source,
           system: 'Other System',
           folder: 'other-system',
           campaign_id: 'other-region',
           region: 'other-region-marker',
+          attempts: {
+            ...source.attempts,
+            rl_env: {
+              ...source.attempts.rl_env!,
+              outcome: { status: 'verified', reasons: [], completion_sec: 1 },
+            },
+          },
         },
       ],
     };
   });
   await page.goto('/#agent-workflows');
-  await page
-    .getByRole('searchbox', { name: 'Search systems and configurations' })
-    .fill('region-only-marker');
-  await expect(page.locator('#macro-groups tbody tr')).toHaveCount(1);
-  await expect(page.locator('#macro-groups tbody tr')).toContainText(
+  const rows = page.locator('#macro-table tbody tr'),
+    panel = page.locator('section.pair'),
+    search = page.getByRole('searchbox', {
+      name: 'Search systems and configurations',
+    });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Other System');
+  await search.fill('region-only-marker');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Region Only');
+  await expect(page).toHaveURL(/q=region-only-marker/);
+  // Search hides rows without changing the comparison, so Region Only keeps its rank.
+  await expect(rows.locator('td.rank')).toHaveText('2');
+  await expect(page.locator('.ranks g.sys.out .lbl.left')).toHaveText(
+    'Other System',
+  );
+  await expect(page.locator('.ranks g.sys:not(.out) .lbl.left')).toHaveText(
     'Region Only',
   );
-  await expect(page.locator('#macro-groups .group-count')).toContainText(
-    '1 of 2 systems',
+  await expect(panel.locator('.best')).toContainText('Region Only');
+  await rows.locator('button.cell').first().click();
+  await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
+  await page.keyboard.press('Escape');
+  await panel
+    .getByRole('button', { name: 'Rank systems on this workflow' })
+    .click();
+  await expect(page).toHaveURL(/#ranking\?(.+&)?q=region-only-marker/);
+  const ranked = page.locator('#ranking-view .rank-t tbody tr');
+  await expect(ranked).toHaveCount(1);
+  await expect(ranked).toContainText('Region Only');
+  await expect(page.locator('#ranking-view')).toContainText(
+    'The leaderboard filters hide some systems.',
   );
-  for (const chart of await page
-    .locator('#analysis-charts .workflow-chart')
-    .all()) {
-    await expect(chart.locator('.analysis-row')).toHaveCount(1);
-    await expect(chart.locator('.analysis-system')).toHaveText('Region Only');
-  }
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Agent workflows' })
+    .click();
+  await expect(search).toHaveValue('region-only-marker');
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('#macro-shown')).toContainText('1 of 2 systems');
 });
 
-test('presentation sorting names the displayed order and retains the benchmark rank', async ({
+test('picking a workflow head sorts by it and picking it again reverses the order without renumbering ranks', async ({
   page,
 }) => {
   await page.goto('/#agent-workflows');
+  const head = page.locator('#sort-ops_agent'),
+    plate = page.locator('#macro-table th.plate');
+  const order = () =>
+    page
+      .locator('#macro-table tbody tr')
+      .evaluateAll((rows) =>
+        rows.map((row) => [
+          row.querySelector('td.rank')?.textContent ?? '',
+          row.querySelector('.nm')?.textContent ?? '',
+        ]),
+      );
+  await expect(head).toHaveAccessibleName('Sort by Operations agent');
+  await head.click();
+  await expect(plate).toHaveText('Operations agent');
+  await expect(plate).toHaveAttribute('aria-sort', 'ascending');
+  await expect(head).toHaveAccessibleName(
+    'Operations agent, sorted fastest first. Reverse the order',
+  );
+  await expect(head).toBeFocused();
+  await expect(page.locator('#p-title')).toHaveText('Operations agent');
+  await expect(page).toHaveURL(/workflow=ops_agent/);
+  const ascending = await order();
+  // The system without a verified Operations agent attempt stays last and unranked.
+  expect(ascending.map(([rank]) => rank)).toEqual([
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    '7',
+    '8',
+    '9',
+    '',
+  ]);
+  await head.click();
+  await expect(plate).toHaveAttribute('aria-sort', 'descending');
+  await expect(head).toHaveAccessibleName(
+    'Operations agent, sorted slowest first. Reverse the order',
+  );
+  await expect(page).toHaveURL(/order=desc/);
+  const descending = await order();
+  expect(descending).toEqual([
+    ...ascending.slice(0, 9).reverse(),
+    ...ascending.slice(9),
+  ]);
+  await page.reload();
+  await expect(plate).toHaveAttribute('aria-sort', 'descending');
+  await expect.poll(order).toEqual(descending);
+});
+
+test('the ranking view draws zero-based bars, keeps unranked systems apart and keeps the board filters', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows?workflow=ops_agent');
+  await page.locator('#matrix-filter-toggle').click();
+  const systems = page.locator('#macro-chip-system');
+  await systems.locator('summary').click();
+  await systems.getByRole('checkbox', { name: 'Chronos' }).uncheck();
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
   await page
-    .getByRole('button', {
-      name: 'Sort by Version, fastest first',
-      exact: true,
-    })
+    .locator('section.pair')
+    .getByRole('button', { name: 'Rank systems on this workflow' })
     .click();
-  await expect(page.locator('#macro-groups .group-count')).toContainText(
-    'sorted by Version · rank: Agentic RL environment',
+  await expect(page).toHaveURL(/#ranking\?workflow=ops_agent&systems=/);
+  await expect(page.locator('#leaderboard-title')).toHaveText(
+    'Operations agent',
   );
+  await expect(
+    page.getByRole('tab', { name: 'Operations agent', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true');
+  const view = page.locator('#ranking-view'),
+    table = view.locator('.rank-t tbody');
+  await expect(view).toContainText(
+    'The leaderboard filters hide some systems.',
+  );
+  await expect(table).not.toContainText('Chronos');
+  const ranked = table.locator('tr:has(.bar-fill)');
+  await expect(ranked).toHaveCount(8);
+  // Bars start at zero: each bar fills its track by its time over the slowest time.
+  const bars = await ranked.evaluateAll((trs) =>
+    trs.map((tr) => [
+      tr.querySelector('.bar-fill')!.getBoundingClientRect().width /
+        tr.querySelector('.bar-track')!.getBoundingClientRect().width,
+      Number(tr.querySelector('td.num')!.textContent),
+    ]),
+  );
+  const slowest = Math.max(...bars.map(([, seconds]) => seconds));
+  for (const [share, seconds] of bars)
+    expect(share).toBeCloseTo(seconds / slowest, 2);
+  await expect(table.locator('.rest-head')).toHaveText(
+    'Not ranked: no verified attempt',
+  );
+  const unranked = table.locator('.rest-head ~ tr');
+  await expect(unranked).toHaveCount(1);
+  await expect(unranked).toContainText('PostgreSQL (FILE_COPY)');
+  await expect(unranked.locator('.status-chip')).toBeVisible();
+  await expect(unranked.locator('.bar-fill')).toHaveCount(0);
+  await expect(view.locator('.ops-t tbody tr')).toHaveCount(9);
+  await page.getByRole('tab', { name: 'Data agent', exact: true }).click();
+  await expect(page).toHaveURL(/#ranking\?workflow=data_agent&systems=/);
+  await expect(table).not.toContainText('Chronos');
   await page
-    .getByRole('button', {
-      name: 'Sort by Operations agent, fastest first',
-      exact: true,
-    })
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Agent workflows' })
     .click();
-  await expect(page.locator('#macro-groups .group-count')).toContainText(
-    'ranked by Operations agent · lower is better',
-  );
-  await expect(page.locator('#macro-groups .group-count')).not.toContainText(
-    'sorted by Version',
-  );
+  await expect(page.locator('#macro-table th.plate')).toHaveText('Data agent');
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
+});
+
+test('moving between the board and the ranking view focuses the page heading', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const heading = page.locator('#leaderboard-title');
+  await page
+    .locator('section.pair')
+    .getByRole('button', { name: 'Rank systems on this workflow' })
+    .click();
+  await expect(page.locator('#ranking-view')).toBeVisible();
+  await expect(heading).toHaveText('Agentic RL environment');
+  await expect(heading).toBeFocused();
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'Agent workflows' })
+    .click();
+  await expect(page.locator('#macro-table')).toBeVisible();
+  await expect(heading).toBeFocused();
 });

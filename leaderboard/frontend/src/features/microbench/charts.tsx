@@ -1,24 +1,29 @@
 import type { KeyboardEvent, SVGProps } from 'react';
 import { useApp } from '../../app/context';
-import { BestMark, HeatKey, ScrollRegion } from '../../components/ui';
-import { fmt, seconds, plural, slug } from '../../domain/format';
-import { heatStyle } from '../../domain/heat';
-import { logTicks, pick } from './domain';
-import type { MicroContext, MicroRecord, Suite } from './types';
+import { Ramp } from '../../components/marks';
+import { ScrollRegion } from '../../components/scroll-region';
+import { StatusChip } from '../../components/status';
+import {
+  displayName,
+  figure,
+  fmt,
+  plural,
+  seconds,
+  slug,
+} from '../../domain/format';
+import { heatColumn } from '../../domain/heat';
+import { logTicks, pick, spacedTicks } from './domain';
+import type { MicroContext, MicroRecord, Suite, TryMode } from './types';
 
 interface ChartsProps {
   readonly ctx: MicroContext;
   readonly suite: Suite;
-  readonly mode: 'first' | 'best';
+  readonly mode: TryMode;
   readonly onOpen: (
     record: MicroRecord,
     opener: HTMLElement | SVGElement,
   ) => void;
 }
-const recordName = (record: MicroRecord, records: readonly MicroRecord[]) =>
-  records.filter((item) => item.system === record.system).length > 1
-    ? `${record.system} (${record.machine})`
-    : record.system;
 const shapeFor = (record: MicroRecord, records: readonly MicroRecord[]) =>
   ['circle', 'square', 'diamond', 'triangle'][
     Math.max(0, records.indexOf(record)) % 4
@@ -38,130 +43,151 @@ function ChartLegend({
             data-shape={shapeFor(record, bootstrap.data)}
             aria-hidden="true"
           />
-          {recordName(record, records)}
+          {displayName(record, records)}
         </span>
       ))}
     </div>
   );
 }
-export function WorkloadHeatmap({
+/** Every workload's batch total for each system, shaded within its row, then the key. */
+function WorkloadTable({
   ctx,
   title,
 }: {
   readonly ctx: MicroContext;
   readonly title: string;
 }) {
-  const ranked = Object.values(ctx.counted).flat();
+  const ranked = Object.values(ctx.counted).flat(),
+    scales = ctx.rows.map((row) => heatColumn(ctx.measured.map(row.value))),
+    sample = scales
+      .map((scale) => scale.fastest)
+      .find((fastest) => fastest !== null),
+    failed = ctx.rows.some((row) =>
+      ctx.measured.some((record) => row.value(record) === null),
+    );
   return (
-    <ScrollRegion label={`${title}: measured workload timings`}>
-      <table
-        className="heatmap"
-        aria-label={`${title}: measured workload timings`}
-      >
-        <thead>
-          <tr>
-            <th scope="col">Workload</th>
+    <>
+      <ScrollRegion label={`${title}: measured workload timings`}>
+        <table
+          className="timetable workloads"
+          aria-label={`${title}: measured workload timings`}
+        >
+          <colgroup>
+            <col className="c-sys" />
             {ctx.measured.map((record) => (
-              <th
-                scope="col"
-                key={record.source}
-                title={`${record.machine} · ${record.date}`}
-              >
-                <span className="system-identity">
-                  <span className="system-name">
-                    {recordName(record, ctx.measured)}
-                  </span>
-                </span>
-              </th>
+              <col key={record.source} className="c-num" />
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {ctx.rows.map((row) => {
-            const values = ctx.measured.map(row.value);
-            const comparable =
-              values.filter((value) => value !== null).length >= 2;
-            return (
-              <tr
-                key={row.op}
-                className={
-                  row === ctx.views.data[0] || row === ctx.views.load[0]
-                    ? 'workload-divider'
-                    : ''
-                }
-              >
-                <th scope="row" className="row-label">
-                  <div className="workload-name">
-                    <a
-                      className="workload-link"
-                      href={`#dataset?operation=${row.op}`}
-                    >
-                      {row.label}
-                    </a>
-                  </div>
-                  <span className="row-meta">
-                    {row.batch ? `×${fmt(row.batch)}` : 'Setup'}
-                    {ranked.includes(row) ? '' : ' · not in score'}
-                  </span>
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" className="sys">
+                Workload
+              </th>
+              {ctx.measured.map((record) => (
+                <th
+                  scope="col"
+                  key={record.source}
+                  title={`${record.machine}, ${record.date}`}
+                >
+                  {displayName(record, ctx.measured)}
                 </th>
-                {ctx.measured.map((record) => {
-                  const value = row.value(record),
-                    fastest =
-                      comparable &&
-                      value !== null &&
-                      value === ctx.best.get(row);
-                  const heat = heatStyle(values, value);
-                  return (
-                    <td
-                      key={record.source}
-                      className={
-                        value === null
-                          ? 'cell-missing'
-                          : fastest
-                            ? 'cell-best heat'
-                            : comparable
-                              ? 'heat'
-                              : ''
-                      }
-                      style={heat.style}
-                      data-heat={heat.level}
-                      title={
-                        value === null
-                          ? undefined
-                          : `${value}s${fastest ? ' · Fastest in this row' : ''}`
-                      }
-                    >
-                      {fastest && <BestMark text="Fastest in this row" />}
-                      <span className="metric-value">{seconds(value)}</span>
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </ScrollRegion>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ctx.rows.map((row, r) => {
+              const scale = scales[r]!;
+              return (
+                <tr
+                  key={row.op}
+                  className={
+                    row === ctx.views.data[0] || row === ctx.views.load[0]
+                      ? 'workload-divider'
+                      : undefined
+                  }
+                >
+                  <th scope="row" className="sys">
+                    <span className="nm">{row.label}</span>
+                    <span className="meta">
+                      {row.batch ? `×${fmt(row.batch)}` : 'Setup'}
+                      {ranked.includes(row) ? '' : ', not in score'}
+                    </span>
+                  </th>
+                  {ctx.measured.map((record) => {
+                    const value = row.value(record);
+                    if (value === null)
+                      return (
+                        <td key={record.source} className="tile na">
+                          <span className="cell-s">
+                            <StatusChip kind="failed" />
+                          </span>
+                        </td>
+                      );
+                    const fastest = value === scale.fastest,
+                      level = scale.level(value);
+                    return (
+                      <td
+                        key={record.source}
+                        className={level ? `tile h${level}` : 'tile'}
+                        title={`${seconds(value)}${fastest ? ', fastest in this row' : ''}`}
+                      >
+                        <span className={fastest ? 'cell-s fast' : 'cell-s'}>
+                          {figure(value)}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </ScrollRegion>
+      <div className="key" aria-label="Key">
+        {sample !== undefined && (
+          <>
+            <p>
+              <Ramp />
+              Five steps per row, fastest darkest
+            </p>
+            <p>
+              <b className="ex">{figure(sample)}</b>Fastest in its row
+            </p>
+          </>
+        )}
+        <p>Batch totals in seconds</p>
+        {failed && (
+          <p className="st-key">
+            <span className="na-chip" aria-hidden="true" />
+            <span>No recorded time:</span>
+            <StatusChip kind="failed" />
+          </p>
+        )}
+      </div>
+    </>
   );
 }
-export function TradeoffChart({
-  ctx,
-  mode,
-  onOpen,
-}: Omit<ChartsProps, 'suite'>) {
+function TradeoffChart({ ctx, mode, onOpen }: Omit<ChartsProps, 'suite'>) {
   const { bootstrap } = useApp();
   const branch = new Map(
-    ctx.scores.branch.scored.map((hit) => [hit.e, hit.score]),
+    ctx.scores.branch.scored.map((hit) => [hit.record, hit.score]),
   );
   const points = ctx.scores.data.scored
-    .filter((hit) => branch.has(hit.e) && Number.isFinite(hit.score))
-    .map((hit) => ({ e: hit.e, x: branch.get(hit.e)!, y: hit.score }));
-  const xt = logTicks(Math.max(1, ...points.map((point) => point.x))),
-    yt = logTicks(Math.max(1, ...points.map((point) => point.y)));
-  const x = (value: number) =>
-    52 + (Math.log(value) / Math.log(xt.at(-1)!)) * 254;
-  const y = (value: number) =>
-    178 - (Math.log(value) / Math.log(yt.at(-1)!)) * 144;
+    .filter((hit) => branch.has(hit.record) && Number.isFinite(hit.score))
+    .map((hit) => ({
+      record: hit.record,
+      x: branch.get(hit.record)!,
+      y: hit.score,
+    }));
+  const xs = logTicks(Math.max(1, ...points.map((point) => point.x))),
+    ys = logTicks(Math.max(1, ...points.map((point) => point.y))),
+    xTop = Math.log(xs.at(-1)!),
+    yTop = Math.log(ys.at(-1)!);
+  const x = (value: number) => 52 + (Math.log(value) / xTop) * 254;
+  const y = (value: number) => 178 - (Math.log(value) / yTop) * 144;
+  // Labels stay 40 units apart along the 254-unit x axis and 18 units apart up the 144-unit y axis.
+  const xt = spacedTicks(xs, (40 / 254) * xTop),
+    yt = spacedTicks(ys, (18 / 144) * yTop);
   const keyboard = (event: KeyboardEvent<SVGGElement>, record: MicroRecord) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -237,31 +263,31 @@ export function TradeoffChart({
                 py = y(point.y),
                 description = `first-query score ×${point.x.toFixed(3)}, reads & writes score ×${point.y.toFixed(3)}`;
               const mark: SVGProps<SVGPathElement> = { className: 'chart-dot' };
-              const shape = shapeFor(point.e, bootstrap.data);
+              const shape = shapeFor(point.record, bootstrap.data);
               return (
                 <g
-                  key={point.e.source}
+                  key={point.record.source}
                   id={slug(
                     'point',
-                    point.e.hosted,
-                    point.e.system,
-                    point.e.machine,
-                    ...(point.e.execution_profile !== 'local_single_host'
-                      ? [point.e.execution_profile]
+                    point.record.hosted,
+                    point.record.system,
+                    point.record.machine,
+                    ...(point.record.execution_profile !== 'local_single_host'
+                      ? [point.record.execution_profile]
                       : []),
                   )}
                   className="chart-point"
                   tabIndex={0}
                   role="button"
                   aria-haspopup="dialog"
-                  aria-label={`${recordName(point.e, ctx.measured)}: ${description}. View run details.`}
+                  aria-label={`${displayName(point.record, ctx.measured)}: ${description}. View run details.`}
                   data-x-score={point.x}
                   data-y-score={point.y}
-                  onClick={(event) => onOpen(point.e, event.currentTarget)}
-                  onKeyDown={(event) => keyboard(event, point.e)}
+                  onClick={(event) => onOpen(point.record, event.currentTarget)}
+                  onKeyDown={(event) => keyboard(event, point.record)}
                 >
                   <title>
-                    {recordName(point.e, ctx.measured)} · {description}
+                    {displayName(point.record, ctx.measured)}, {description}
                   </title>
                   <circle cx={px} cy={py} r="13" className="chart-hit" />
                   {shape === 'circle' ? (
@@ -284,12 +310,12 @@ export function TradeoffChart({
           </svg>
           <ChartLegend
             records={ctx.measured.filter((record) =>
-              points.some((point) => point.e === record),
+              points.some((point) => point.record === record),
             )}
           />
           <p className="panel-note">
-            {mode === 'first' ? 'First try' : 'Best repeat'} · ×1 is the fastest
-            · logarithmic axes.
+            {mode === 'first' ? 'First try' : 'Best repeat'}. ×1 is the fastest,
+            on logarithmic axes.
             {points.length < ctx.measured.length
               ? ' Incomplete results are omitted.'
               : ''}
@@ -304,10 +330,7 @@ export function TradeoffChart({
     </figure>
   );
 }
-export function WarmupChart({
-  ctx,
-  suite,
-}: Pick<ChartsProps, 'ctx' | 'suite'>) {
+function WarmupChart({ ctx, suite }: Pick<ChartsProps, 'ctx' | 'suite'>) {
   const { bootstrap } = useApp();
   const rows = ctx.rows.slice(0, suite.rows.length).map((row, index) => ({
     label: row.label,
@@ -317,9 +340,9 @@ export function WarmupChart({
       return first !== null && best
         ? [
             {
-              e: record,
+              record,
               value: first / best,
-              title: `${recordName(record, ctx.measured)} · ${row.label}: first try ${seconds(first)}, best repeat ${seconds(best)} (×${(first / best).toFixed(2)})`,
+              title: `${displayName(record, ctx.measured)}, ${row.label}: first try ${seconds(first)}, best repeat ${seconds(best)} (×${(first / best).toFixed(2)})`,
             },
           ]
         : [];
@@ -337,14 +360,8 @@ export function WarmupChart({
       : [];
   const candidates = [...below, ...logTicks(highest)],
     from = Math.log(candidates[0]),
-    span = Math.log(candidates.at(-1)!) - from;
-  const ticks = candidates.filter(
-    (tick) => tick === 1 || tick === candidates.at(-1),
-  );
-  for (const tick of candidates)
-    if (ticks.every((other) => Math.abs(Math.log(tick / other)) >= span / 5))
-      ticks.push(tick);
-  ticks.sort((a, b) => a - b);
+    span = Math.log(candidates.at(-1)!) - from,
+    ticks = spacedTicks(candidates, span / 5);
   const at = (value: number) =>
     `${(((Math.log(value) - from) / span) * 100).toFixed(2)}%`;
   const n = ctx.measured.length,
@@ -380,13 +397,13 @@ export function WarmupChart({
                 <span className="dotplot-track">
                   {row.dots.map((dot) => (
                     <span
-                      key={dot.e.source}
+                      key={dot.record.source}
                       className="dotplot-dot"
                       title={dot.title}
-                      data-shape={shapeFor(dot.e, bootstrap.data)}
+                      data-shape={shapeFor(dot.record, bootstrap.data)}
                       style={{
                         left: at(dot.value),
-                        top: `calc(50% + ${((ctx.measured.indexOf(dot.e) - (n - 1) / 2) * step).toFixed(1)}px)`,
+                        top: `calc(50% + ${((ctx.measured.indexOf(dot.record) - (n - 1) / 2) * step).toFixed(1)}px)`,
                       }}
                     />
                   ))}
@@ -407,7 +424,7 @@ export function WarmupChart({
           </div>
           <ChartLegend
             records={ctx.measured.filter((record) =>
-              rows.some((row) => row.dots.some((dot) => dot.e === record)),
+              rows.some((row) => row.dots.some((dot) => dot.record === record)),
             )}
           />
           <p className="panel-note">
@@ -434,34 +451,22 @@ export function MicroBreakdown({
   onOpen,
 }: ChartsProps & { readonly title: string; readonly named: boolean }) {
   return (
-    <details
-      className="disclosure analysis-disclosure"
-      id={slug('analysis', title)}
-      open
-    >
-      <summary>
-        {named ? `${title}: ` : ''}Measurement details and charts
-      </summary>
-      <section className="breakdown-group">
-        {named && <h2 className="breakdown-title">{title}</h2>}
-        <div className="breakdown">
-          <figure className="panel heatmap-panel">
-            <div className="panel-head">
-              <h3>Workload breakdown</h3>
-              <HeatKey dimension="row" />
-            </div>
-            <p className="panel-note">
-              Batch totals in seconds, compared within each row. Score inputs
-              are selected in the matrix toolbar.
-            </p>
-            <WorkloadHeatmap ctx={ctx} title={title} />
-          </figure>
-          <div className="breakdown-side">
-            <TradeoffChart ctx={ctx} mode={mode} onOpen={onOpen} />
-            <WarmupChart ctx={ctx} suite={suite} />
-          </div>
+    <section className="breakdown-group" id={slug('analysis', title)}>
+      <h2>{named ? `${title}: ` : ''}Measurement details and charts</h2>
+      <div className="breakdown">
+        <figure className="panel heatmap-panel">
+          <h3>Workload breakdown</h3>
+          <p className="panel-note">
+            Each row compares the systems on one workload. Choose the score
+            inputs under Filters.
+          </p>
+          <WorkloadTable ctx={ctx} title={title} />
+        </figure>
+        <div className="breakdown-side">
+          <TradeoffChart ctx={ctx} mode={mode} onOpen={onOpen} />
+          <WarmupChart ctx={ctx} suite={suite} />
         </div>
-      </section>
-    </details>
+      </div>
+    </section>
   );
 }

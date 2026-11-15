@@ -1,7 +1,7 @@
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import { describe, expect, it } from 'vitest';
 import {
-  analysisValues,
+  analysisWorkerTime,
   campaignSlots,
   checkCounts,
   checkSummary,
@@ -13,8 +13,7 @@ import {
   workSummary,
 } from './domain';
 import type { Attempt, MacroRecord } from './types';
-import { workflow, SCENES } from './definitions';
-import { getWorkflowKeys, scenarioName, selectedWorkflowKey } from './model';
+import { scenarioName, workflow, workflowKeys } from './definitions';
 
 function attempt(patch: Partial<Attempt> = {}): Attempt {
   return {
@@ -59,36 +58,25 @@ function campaign(
 
 describe('macro outcomes and ranks', () => {
   it('keeps upstream scenarios without inventing descriptions or diagrams', () => {
-    const bootstrap = {
-      macroSuite: {
-        suite: 'macro',
-        outcomes: [],
-        verbs: [],
-        scenarios: {
-          ...Object.fromEntries(KNOWN_WORKFLOW_KEYS.map((key) => [key, key])),
-          s7_new: 'S7 New scenario',
-          s8_new: 'S8 Another',
-          s9_new: 'S9 Third',
-        },
-      },
+    const scenarios = {
+      ...Object.fromEntries(KNOWN_WORKFLOW_KEYS.map((key) => [key, key])),
+      s7_new: 'S7 New scenario',
+      s8_new: 'S8 Another',
+      s9_new: 'S9 Third',
     };
-    expect(getWorkflowKeys(bootstrap)).toHaveLength(9);
-    expect(scenarioName('s8_new', bootstrap)).toBe('S8 Another');
-    expect(workflow('s8_new', bootstrap.macroSuite.scenarios)).toEqual({
+    expect(workflowKeys(scenarios)).toHaveLength(9);
+    expect(workflowKeys({})).toEqual(KNOWN_WORKFLOW_KEYS);
+    expect(scenarioName('s8_new', scenarios)).toBe('S8 Another');
+    expect(scenarioName('rl_env', scenarios)).toBe('S1 Agentic RL environment');
+    expect(workflow('s8_new', scenarios)).toEqual({
       name: 'S8 Another',
+      head: ['S8 Another'],
       caption: '',
+      story: '',
       ops: [],
       alt: '',
+      diagram: null,
     });
-    expect(SCENES.s8_new).toBeUndefined();
-  });
-  it('opens setup evidence for the selected workflow instead of the ranking workflow', () => {
-    expect(
-      selectedWorkflowKey(KNOWN_WORKFLOW_KEYS, 'setup-data_agent', 'rl_env'),
-    ).toBe('data_agent');
-    expect(selectedWorkflowKey(KNOWN_WORKFLOW_KEYS, 'version', 'rl_env')).toBe(
-      'rl_env',
-    );
   });
   it('ranks only verified completion times and preserves competition ties', () => {
     const fast = campaign(
@@ -119,12 +107,9 @@ describe('macro outcomes and ranks', () => {
         },
       }),
     );
-    const stats = groupStats(
-      { group: 'cohort', rows: [slow, failed, fast, tie] },
-      'rl_env',
-    );
+    const stats = groupStats([slow, failed, fast, tie], 'rl_env');
     expect(completion(failed, 'rl_env')).toBeNull();
-    expect(stats.timed.map((value) => value.c.system)).toEqual([
+    expect(stats.timed.map((value) => value.campaign.system)).toEqual([
       'fast',
       'tie',
       'slow',
@@ -175,9 +160,7 @@ describe('raw evidence validation', () => {
       failed: 1,
       skipped: 2,
     });
-    expect(workSummary(entry).sub).toBe(
-      '1 failed · 2 skipped · 2 not finished',
-    );
+    expect(workSummary(entry).sub).toBe('1 failed, 2 skipped, 2 not finished');
     expect(
       workCounts({
         work: { expected: 2, succeeded: 3, failed: 0, skipped: 0 },
@@ -253,57 +236,43 @@ describe('raw evidence validation', () => {
   });
 });
 
-describe('workflow analysis timing semantics', () => {
-  it('never fills missing worker time with successful-call totals', () => {
+describe('worker time', () => {
+  it('reads worker time from the evidence and never derives it from successful-call totals', () => {
     const counts = {
       BRANCH: { ok: 1, failed: 0, unsupported: 0, ok_seconds: 3 },
       EXEC: { ok: 2, failed: 0, unsupported: 0, ok_seconds: 8 },
-      READ: { ok: 2, failed: 0, unsupported: 0, ok_seconds: 6 },
     };
-    const measured = campaign(
-      'db',
-      attempt({ evidence: { op_status_counts: counts } }),
-    );
-    expect(analysisValues(measured, 'rl_env', true)).toEqual({
-      branch: null,
-      data: null,
-      elapsed: 10,
-      missing: 'Not recorded',
-    });
-    expect(analysisValues(measured, 'rl_env', false)).toEqual({
-      branch: 3,
-      data: 8,
-      elapsed: 10,
-      missing: 'Not recorded',
-    });
-  });
-  it('uses worker times independently from wall-clock completion and excludes failed attempts', () => {
-    const measured = campaign(
-      'db',
-      attempt({
-        evidence: {
-          worker_time: { branch_sec: 12, data_sec: 18, total_sec: 30 },
-        },
-      }),
-    );
-    expect(analysisValues(measured, 'rl_env', true)).toEqual({
-      branch: 12,
-      data: 18,
-      elapsed: 10,
-      missing: 'Not recorded',
-    });
-    const failed = campaign(
-      'failed',
-      attempt({
-        outcome: { status: 'timed_out', reasons: [], elapsed_sec: 100 },
-        evidence: measured.attempts.rl_env.evidence,
-      }),
-    );
-    expect(analysisValues(failed, 'rl_env', true)).toEqual({
-      branch: null,
-      data: null,
-      elapsed: null,
-      missing: 'Timed out',
-    });
+    expect(
+      analysisWorkerTime(
+        campaign('db', attempt({ evidence: { op_status_counts: counts } })),
+        'rl_env',
+      ),
+    ).toBeNull();
+    expect(
+      analysisWorkerTime(
+        campaign(
+          'db',
+          attempt({
+            evidence: {
+              worker_time: { branch_sec: 12, data_sec: 18, total_sec: 30 },
+            },
+          }),
+        ),
+        'rl_env',
+      ),
+    ).toEqual({ branch_sec: 12, data_sec: 18, total_sec: 30 });
+    expect(
+      analysisWorkerTime(
+        campaign(
+          'db',
+          attempt({
+            evidence: {
+              worker_time: { branch_sec: -1, data_sec: 18, total_sec: 30 },
+            },
+          }),
+        ),
+        'rl_env',
+      ),
+    ).toBeNull();
   });
 });

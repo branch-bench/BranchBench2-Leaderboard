@@ -10,15 +10,15 @@ The phase is website configuration, never measurement provenance: it decides whi
 records the generated site carries, and nothing a browser sends can change it.
 
 prod  carries the micro results and the Full campaigns that publish.json names, the
-      raw JSON of those records, index.html, architecture.html, styles.css, the page
-      scripts and the six workflow diagram PNGs. No mock, quick, unvalidated or
+      raw JSON of those records, index.html, styles.css, the page scripts and the
+      six workflow diagram PNGs. No mock, quick, unvalidated or
       unselected record, no wizard. Markdown documentation stays in the repository.
 alpha carries what build() and build_macro.build() find (every validated micro result
-      and macro campaign on disk, including mini smoke campaigns), architecture.html
-      and all raw records, without mock rows or the local macOS wizard.
+      and macro campaign on disk, including mini smoke campaigns) and all raw records,
+      without mock rows, the local macOS wizard or architecture.html.
 local carries what build() and build_macro.build() find: the newest micro result per
       system and machine (an invalid or failed newest file is listed as excluded), every
-      campaign that passes validation and the wizard, plus two
+      campaign that passes validation, the wizard and architecture.html, plus two
       labeled demo CPU cohorts from leaderboard.mock. Demo records stay in .site/local.
 
 All phases use the same page and the same ingestion; this module only selects and
@@ -48,15 +48,16 @@ PHASES = ("prod", "alpha", "local")
 SITE = BOARD / ".site"
 # Classic bundles keep direct file previews independent of an HTTP server.
 SCRIPTS = ("js/leaderboard.js",)
-VENDOR_ASSETS = ("vendor.css", "vendor-LICENSE.txt")
-FONTS = ("fonts/roboto-latin-variable.woff2", "fonts/Roboto-OFL.txt")
+VENDOR_ASSETS = ("vendor-LICENSE.txt",)
+FONTS = (
+    *(f"fonts/fira-sans-{face}-latin.woff2" for face in ("400", "500", "600", "condensed-400", "condensed-600")),
+    "fonts/FiraSans-OFL.txt",
+)
 PAGES = {
-    "prod": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
-    "alpha": ("index.html", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
+    "prod": ("index.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
+    "alpha": ("index.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
     "local": ("index.html", "run.html", "js/wizard.js", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
 }
-# The six agent-workflow process maps, rendered from workflow-diagrams/source.html, which itself is a build input and is never published.
-WORKFLOW_DIAGRAMS = tuple(f"workflow-diagrams/{key}.png" for key in ("rl_env", "context_mgmt", "multi_agent", "dev_agent", "ops_agent", "data_agent"))
 MICRO_RE = re.compile(r"[a-z0-9_]+/results/\d{8}/" + MACHINE_RE.pattern + r"\.json")
 MACRO_RE = re.compile(r"[a-z0-9_]+/macro/\d{8}/campaign_[0-9a-f]{8}\.json")
 VERBS_RE = verbs_lane.VERBS_RE
@@ -91,7 +92,7 @@ def plain_file(board: Path, rel: str) -> Path:
     return path
 
 
-ASSET_RE = re.compile(r'(src|href)="(js/[a-z]+\.js|styles\.css|vendor\.css)"')
+ASSET_RE = re.compile(r'(src|href)="(js/[a-z]+\.js|styles\.css)"')
 
 
 def stamped(board: Path, html: str) -> str:
@@ -294,7 +295,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         for rel, record in demo_records.items():
             (staging / rel).parent.mkdir(exist_ok=True)
             (staging / rel).write_text(json.dumps(record, indent=2) + "\n")
-        for rel in [*PAGES[phase], *WORKFLOW_DIAGRAMS, *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
+        for rel in [*PAGES[phase], *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):
                 (staging / rel).write_text(stamped(board, plain_file(board, rel).read_text()))

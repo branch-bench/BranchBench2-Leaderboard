@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -222,10 +223,11 @@ class Connectors(unittest.TestCase):
             self.assertTrue((board / ".runs" / "matrixone.pid").is_file())
             self.assertTrue((mo_home / "mo-data").is_symlink())
             self.assertEqual((mo_home / "mo-data").resolve(), mount_data.resolve())
-            for _ in range(20):
-                if (mount_data / "launched_args").is_file():
-                    break
-                __import__("time").sleep(0.05)
+            # The start script launches the service in the background. On a busy machine its first write took up
+            # to 2.3 s, so wait up to 10 s. The loop ends as soon as the file appears.
+            deadline = time.monotonic() + 10
+            while not (mount_data / "launched_args").is_file() and time.monotonic() < deadline:
+                time.sleep(0.05)
             self.assertEqual((mount_data / "launched_args").read_text().strip(), "-launch ./etc/launch/launch.toml")
 
     def test_dolt_and_dolt_mysql_check_and_remove_dropped_databases_trash(self) -> None:

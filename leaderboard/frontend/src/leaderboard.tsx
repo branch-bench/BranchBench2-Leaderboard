@@ -3,14 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import type { Bootstrap, PublishedRecord } from './data/types';
 import { normalizeRecords } from './data/normalize';
-import { SCENARIOS, VERBS } from './features/macrobench/domain';
+import { SCENARIOS } from './features/macrobench/definitions';
 type RawRecord<T extends PublishedRecord> = Omit<T, 'execution_profile'> & {
   readonly execution_profile?: string;
 };
 
 declare const site: { phase: Bootstrap['phase'] };
 declare const suite: Bootstrap['suite'];
-declare const systems: Bootstrap['systems'];
 declare const data: readonly RawRecord<Bootstrap['data'][number]>[];
 declare const excluded: Bootstrap['excluded'];
 declare const verbs: readonly RawRecord<Bootstrap['verbs'][number]>[];
@@ -39,20 +38,12 @@ else {
   const bootstrap: Bootstrap = {
     phase: typeof site === 'undefined' ? 'prod' : site.phase,
     suite,
-    systems,
     data: normalizeRecords(data),
     excluded,
     verbs: normalizeRecords(typeof verbs === 'undefined' ? [] : verbs),
     verbsExcluded: typeof verbsExcluded === 'undefined' ? [] : verbsExcluded,
     macroSuite:
-      typeof macroSuite === 'undefined'
-        ? {
-            suite: '',
-            scenarios: SCENARIOS,
-            outcomes: ['verified', 'incomplete', 'failed', 'timed_out'],
-            verbs: VERBS,
-          }
-        : macroSuite,
+      typeof macroSuite === 'undefined' ? { scenarios: SCENARIOS } : macroSuite,
     macroCampaigns: normalizeRecords(
       typeof macroCampaigns === 'undefined' ? [] : macroCampaigns,
     ),

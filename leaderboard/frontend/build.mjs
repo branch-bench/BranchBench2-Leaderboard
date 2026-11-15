@@ -1,5 +1,5 @@
 import {build} from 'esbuild';
-import {schemeBlues} from 'd3-scale-chromatic';
+import {schemeBuGn} from 'd3-scale-chromatic';
 import {readFile, readdir, writeFile} from 'node:fs/promises';
 
 const result = await build({
@@ -17,8 +17,6 @@ const result = await build({
     legalComments: 'inline',
     metafile: true,
 });
-const vendorCss = await readFile('node_modules/tom-select/dist/css/tom-select.default.min.css', 'utf8');
-await writeFile('leaderboard/vendor.css', vendorCss.replace(/\/\*# sourceMappingURL=.*?\*\//g, ''));
 
 const packages = [...new Set(Object.keys(result.metafile.inputs).map(file =>
     file.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean))].sort();
@@ -36,4 +34,4 @@ await writeFile('leaderboard/vendor-LICENSE.txt', licenses.join('\n\n-----------
 
 const sheet = await readFile('leaderboard/styles.css', 'utf8');
 await writeFile('leaderboard/styles.css', sheet.replace(/--heat-([1-5]): [^;]+;/g,
-    (_, level) => `--heat-${level}: ${schemeBlues[9][Number(level) - 1]};`));
+    (_, level) => `--heat-${level}: ${schemeBuGn[9][Number(level) - 1]};`));

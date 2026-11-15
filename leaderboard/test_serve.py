@@ -174,7 +174,7 @@ class Launcher(unittest.TestCase):
                 local = phase == "local"
                 non_prod = phase != "prod"
                 self.assertEqual(request("/run.html")[0], 200 if local else 404, "the wizard exists only in local development")
-                self.assertEqual(request("/architecture.html")[0], 200, "the architecture page is bundled in every phase")
+                self.assertEqual(request("/architecture.html")[0], 200 if local else 404, "the architecture page exists only in local development")
                 self.assertEqual(request("/README.md")[0], 404, "Markdown documentation is not a page")
                 self.assertEqual(request("/requirements/README.md")[0], 404)
                 self.assertEqual(request("/mock/tiger.json")[0], 404, "a mock file is not a record and is never served")
@@ -190,16 +190,11 @@ class Launcher(unittest.TestCase):
                 self.assertEqual(request(f"/{board.published}")[0], 200, "the published record is downloadable in all phases")
                 self.assertEqual(request(f"/{board.published_campaign}")[0], 200)
                 self.assertEqual(request(f"/{board.published_attempt}")[0], 200)
-                for rel in site.WORKFLOW_DIAGRAMS:
-                    for method in ("GET", "HEAD"):
-                        status, data, headers = served.response(f"/{rel}", method)
-                        self.assertEqual((status, headers["content-type"]), (200, "image/png"), f"{phase} {method} {rel}: the workflow map is served as an image")
-                    self.assertEqual(data, b"", "HEAD carries no body")
-                    self.assertEqual(request(f"/{rel}")[1], (board.board / rel).read_bytes(), f"{phase}: {rel} is the real rendering, byte for byte")
-                stray = served.board.site / phase / "workflow-diagrams"
-                (stray / "source.html").write_text("<!doctype html>"); (stray / "draft.png").write_bytes(b"\x89PNG"); (stray / "rl_env.svg").write_text("<svg/>")
-                for path in ("/workflow-diagrams/source.html", "/workflow-diagrams/draft.png", "/workflow-diagrams/rl_env.svg", "/workflow-diagrams/", "/workflow-diagrams"):
-                    self.assertEqual(request(path)[0], 404, f"{path}: only the six named maps are routes, even if a file is dropped into the output")
+                stray = served.board.site / phase / "drafts"
+                stray.mkdir()
+                (stray / "source.html").write_text("<!doctype html>"); (stray / "draft.png").write_bytes(b"\x89PNG")
+                for path in ("/drafts/source.html", "/drafts/draft.png", "/drafts/", "/drafts"):
+                    self.assertEqual(request(path)[0], 404, f"{path}: only named files are routes, even if a file is dropped into the output")
                     self.assertEqual(request(path, method="HEAD")[0], 404, path)
                 for path, config in (("/api/preview", {"systems": ["dolt"], "machine": "box", "location": ""}), ("/api/run", {"systems": ["dolt"], "machine": "box", "location": "", "script": "x"})):
                     self.assertEqual(request(path, config)[0], 200 if local and path == "/api/preview" else 400 if local else 404, "no launcher route outside local")

@@ -1,4 +1,5 @@
 import { useApp } from '../../app/context';
+import { ExcludedRuns } from '../../components/excluded';
 import { fmt, plural } from '../../domain/format';
 
 export function MicroMethodology() {
@@ -49,19 +50,24 @@ export function MicroMethodology() {
           </p>
           <p className="fine">
             Load uses no shift. Ranks use unrounded scores. Suite{' '}
-            <span id="suite-badge">{suite.suite}</span> ·{' '}
+            <span id="suite-badge">{suite.suite}</span>,{' '}
             <span id="method">
-              seed {suite.seed} · {suite.chain_length}-branch chain · isolated
+              seed {suite.seed}, {suite.chain_length}-branch chain, isolated
               writes
             </span>
-            .{' '}
-            <a
-              className="text-link"
-              id="doc-scoring"
-              href="architecture.html#what-we-test"
-            >
-              Suites and cohorts
-            </a>
+            .
+            {bootstrap.phase === 'local' && (
+              <>
+                {' '}
+                <a
+                  className="text-link"
+                  id="doc-scoring"
+                  href="architecture.html#what-we-test"
+                >
+                  Suites and cohorts
+                </a>
+              </>
+            )}
           </p>
         </div>
       </details>
@@ -69,9 +75,9 @@ export function MicroMethodology() {
         <div>
           <dt>Dataset</dt>
           <dd id="dataset-size">
-            CH-benCHmark seed ·{' '}
+            CH-benCHmark seed,{' '}
             {fmt(counts.reduce((total, [, count]) => total + count, 0))} initial
-            rows · {counts.length} tables
+            rows, {counts.length} tables
           </dd>
         </div>
         <div>
@@ -85,8 +91,8 @@ export function MicroMethodology() {
         <div>
           <dt>Protocol</dt>
           <dd id="workload-protocol">
-            {suite.tries} tries per workload · {suite.chain_length}-branch chain
-            · batch totals, not per-operation averages
+            {suite.tries} tries per workload, {suite.chain_length}-branch chain
+            , batch totals, not per-operation averages
           </dd>
         </div>
       </dl>
@@ -148,38 +154,21 @@ export function MicroMethodology() {
         </div>
       </details>
       <div id="excluded">
-        {bootstrap.excluded.length > 0 && (
-          <details
-            className="disclosure excluded-panel"
-            id="excluded-panel"
-            open={!bootstrap.data.length}
-          >
-            <summary>
-              {bootstrap.phase === 'prod'
-                ? 'Runs without a result'
-                : 'Excluded results'}
-              <span className="count-badge">{bootstrap.excluded.length}</span>
-            </summary>
-            <div className="disclosure-body">
-              <ul className="excluded-list">
-                {bootstrap.excluded.map((record, index) => (
-                  <li className="excluded-item" key={record.source ?? index}>
-                    {record.source && bootstrap.phase !== 'prod' ? (
-                      <a href={record.source}>
-                        {record.system} / {record.machine}
-                      </a>
-                    ) : (
-                      <span>
-                        {record.system} / {record.machine}
-                      </span>
-                    )}
-                    <span className="excluded-reason">{record.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </details>
-        )}
+        <ExcludedRuns
+          id="excluded-panel"
+          summary={
+            bootstrap.phase === 'prod'
+              ? 'Runs without a result'
+              : 'Excluded results'
+          }
+          entries={bootstrap.excluded.map((record) => ({
+            label: `${record.system} / ${record.machine}`,
+            source: record.source,
+            reason: record.reason,
+          }))}
+          linked={bootstrap.phase !== 'prod'}
+          open={!bootstrap.data.length}
+        />
       </div>
     </div>
   );

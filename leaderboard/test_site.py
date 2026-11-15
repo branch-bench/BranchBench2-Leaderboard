@@ -60,9 +60,6 @@ class Board(unittest.TestCase):
             (self.board / name).write_text(f"<!-- {name} -->")
         for rel in site.FONTS:
             shutil.copy(BOARD / rel, self.board / rel)
-        (self.board / "workflow-diagrams").mkdir()
-        for rel in site.WORKFLOW_DIAGRAMS:
-            shutil.copy(BOARD / rel, self.board / rel)  # the real rendered maps: binary assets the site must carry byte for byte
         self.site = self.board / ".site"
         self.manifest = self.board / "publish.json"
         self.publish({"micro": [], "macro": []})
@@ -142,7 +139,7 @@ class Local(Board):
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
         self.assertEqual((data["data"], data["excluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
-        self.assertEqual(self.files(prod), sorted(["architecture.html", "data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.VENDOR_ASSETS, *site.WORKFLOW_DIAGRAMS]), "no wizard, mock, Markdown or raw record")
+        self.assertEqual(self.files(prod), sorted(["data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.VENDOR_ASSETS]), "no wizard, mock, Markdown or raw record")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["local", "prod"], "the two phases are isolated directories")
         self.assertTrue((local / "run.html").exists(), "building prod did not touch local")
         alpha = self.assemble("alpha")
@@ -152,7 +149,7 @@ class Local(Board):
         self.assertEqual([c["preset"] for c in alpha_data["macroCampaigns"]], ["mini"], "alpha carries validated mini and full campaigns without requiring publish.json")
         self.assertNotIn("run.html", self.files(alpha), "alpha omits the macOS-only Terminal launcher")
         self.assertNotIn("js/wizard.js", self.files(alpha), "alpha omits the local wizard code")
-        self.assertIn("architecture.html", self.files(alpha))
+        self.assertNotIn("architecture.html", self.files(alpha), "the architecture page is a local development page")
         self.assertIn("dolt/results/20260930/box.json", self.files(alpha))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["alpha", "local", "prod"], "all three phases are isolated directories")
@@ -266,45 +263,6 @@ class Local(Board):
         second = (self.assemble("alpha") / "index.html").read_text()
         self.assertEqual(re.findall(r'styles\.css\?v=\w+', first), re.findall(r'styles\.css\?v=\w+', second))
         self.assertNotEqual(re.findall(r'leaderboard\.js\?v=\w+', first), re.findall(r'leaderboard\.js\?v=\w+', second))
-
-    def test_both_phases_carry_exactly_the_six_workflow_diagrams(self):
-        """The PNGs are copied byte for byte; the HTML they are rendered from and anything
-        else dropped into the folder stay out, in both phases."""
-        self.assertEqual(len(site.WORKFLOW_DIAGRAMS), 6)
-        self.assertEqual([rel.rsplit("/", 1)[1] for rel in site.WORKFLOW_DIAGRAMS], [f"{key}.png" for key in SCENARIOS], "one map per scenario, in suite order")
-        (self.board / "workflow-diagrams" / "source.html").write_text("<!doctype html>")
-        (self.board / "workflow-diagrams" / "draft.png").write_bytes(b"\x89PNG stray")
-        (self.board / "workflow-diagrams" / "rl_env.svg").write_text("<svg/>")
-        self.write(self.payload())
-        for phase in ("prod", "alpha", "local"):
-            target = self.assemble(phase)
-            files = self.files(target)
-            for rel in site.WORKFLOW_DIAGRAMS:
-                self.assertIn(rel, files, phase)
-                self.assertEqual((target / rel).read_bytes(), (BOARD / rel).read_bytes(), f"{phase}: {rel} is the real rendering")
-                self.assertEqual((target / rel).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
-            self.assertEqual([f for f in files if f.startswith("workflow-diagrams/")], sorted(site.WORKFLOW_DIAGRAMS), f"{phase}: nothing else from the folder is published")
-
-    def test_missing_or_symlinked_workflow_diagram_fails_closed(self):
-        self.write(self.payload())
-        self.publish({"micro": ["dolt/results/20260930/box.json"], "macro": []})
-        prod = self.assemble("prod")
-        before = self.files(prod)
-        png = self.board / "workflow-diagrams" / "ops_agent.png"
-        aside = self.board / "ops_agent-copy.png"; shutil.copy(png, aside); self.addCleanup(aside.unlink)
-        png.unlink()
-        with self.assertRaisesRegex(site.SiteError, "workflow-diagrams/ops_agent.png: not a regular file"):
-            self.assemble("prod")
-        png.symlink_to(aside)
-        with self.assertRaisesRegex(site.SiteError, "ops_agent.png is a symlink"):
-            self.assemble("local")
-        png.unlink(); shutil.copy(aside, png)
-        folder = self.board / "workflow-diagrams"; real = self.board / "maps-elsewhere"
-        folder.rename(real); folder.symlink_to(real, target_is_directory=True)
-        with self.assertRaisesRegex(site.SiteError, "workflow-diagrams is a symlink"):
-            self.assemble("prod")
-        self.assertEqual(self.files(prod), before, "the previous site is intact")
-        self.assertEqual([p.name for p in self.site.iterdir()], ["prod"], "no staging directory or local site is left behind")
 
     def test_output_is_only_the_canonical_generated_directory(self):
         self.write(self.payload())
@@ -454,7 +412,7 @@ class Manifest(Board):
         data = self.read(self.assemble("prod"))
         self.assertEqual([e["source"] for e in data["data"]], [official])
         self.assertTrue(all("source" in e for e in data["data"]), "no mock row stands in for an unpublished system")
-        self.assertEqual(self.files(self.site / "prod"), sorted(["architecture.html", "data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.VENDOR_ASSETS, *site.WORKFLOW_DIAGRAMS]))
+        self.assertEqual(self.files(self.site / "prod"), sorted(["data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.VENDOR_ASSETS]))
         for newer in ({"error": "newer unpublished failure"}, self.payload(date="2026-10-01")):
             self.write(newer, day_dir="20261001")
             data = self.read(self.assemble("prod"))

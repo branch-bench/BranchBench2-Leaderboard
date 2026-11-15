@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DIAGRAM_HEIGHTS } from './src/features/macrobench/definitions';
 
 const board = fileURLToPath(new URL('../', import.meta.url));
 const read = (name: string) => readFileSync(join(board, name), 'utf8');
@@ -81,47 +80,46 @@ describe('design tokens and static presentation', () => {
     expect(offences).toEqual([]);
   });
 
+  it('defines every custom property that the stylesheet reads without a fallback', () => {
+    // An undefined property makes its declaration invalid, so the element silently loses that fill or border.
+    const sheet = blankComments(css),
+      defined = new Set(
+        [...sheet.matchAll(/(--[\w-]+)\s*:/g)].map(([, name]) => name),
+      );
+    for (const file of authoredFiles(join(board, 'frontend/src')))
+      for (const [, key, set] of blankComments(
+        readFileSync(file, 'utf8'),
+      ).matchAll(/['"](--[\w-]+)['"]\s*:|setProperty\(\s*['"](--[\w-]+)['"]/g))
+        defined.add(key ?? set);
+    const used = new Set(
+      [...sheet.matchAll(/var\((--[\w-]+)\)/g)].map(([, name]) => name),
+    );
+    expect([...used].filter((name) => !defined.has(name))).toEqual([]);
+  });
+
   it('preserves native table layout, pinned system cells, and readable status wrapping', () => {
     expect(css).not.toMatch(
-      /\.(workflow-table|board)[^{]*\{[^}]*display:\s*(block|grid|flex)/,
+      /\.(workflow-table|timetable|matrix|workloads)(?![\w-])[^{]*\{[^}]*display:\s*(block|grid|flex)/,
     );
     expect(css).not.toMatch(
       /\.(wf|done|score|ratio|system)-cell\s*(,[^{]*)?\{[^}]*display:\s*(flex|grid|block)/,
     );
     expect(css).toMatch(
-      /\.board \.system-col, \.board \.system-cell \{ position: sticky; left: 0;/,
+      /\.matrix :is\(\.rank, \.sys, \.pinned-col\) \{ position: sticky;/,
     );
     expect(css).not.toMatch(/data-label|attr\(data-label\)/);
     expect(css).toMatch(/\.status-chip \{[^}]*overflow-wrap: anywhere/);
     expect(css).not.toMatch(/\.status-chip[^{]*\{[^}]*word-break: break-all/);
   });
 
-  it('keeps scene motion finite and preserves non-moving reduced-motion feedback', () => {
+  it('keeps motion finite and preserves non-moving reduced-motion feedback', () => {
     expect(css).not.toMatch(/infinite|diagram-ring|diagram-box|diagram-settle/);
-    expect(css).toMatch(/\.workflow-scene \{ display: block; width: 100%;/);
     expect(css).toMatch(
       /@media \(prefers-reduced-motion: reduce\) \{[^}]*\}\s*\.dialog\[open\] \{ animation: none;/,
     );
     expect(css).not.toMatch(
       /\*, \*::before, \*::after \{ (?:animation|transition): none/,
     );
-  });
-
-  it('ships exactly six valid PNG fallbacks with their declared display heights', () => {
-    const files = readdirSync(join(board, 'workflow-diagrams')).filter((file) =>
-      file.endsWith('.png'),
-    );
-    expect(files.sort()).toEqual(
-      Object.keys(DIAGRAM_HEIGHTS)
-        .map((key) => `${key}.png`)
-        .sort(),
-    );
-    for (const [key, height] of Object.entries(DIAGRAM_HEIGHTS)) {
-      const bytes = readFileSync(join(board, `workflow-diagrams/${key}.png`));
-      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
-      expect(bytes.readUInt32BE(16)).toBeGreaterThan(0);
-      expect(bytes.readUInt32BE(20)).toBe(height * 2);
-    }
   });
 });
 

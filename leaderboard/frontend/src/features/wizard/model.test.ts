@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
   commandsFor,
+  launchStatus,
   readPreviewResponse,
   readWizardData,
   shellQuote,
@@ -194,5 +195,67 @@ describe('wizard data boundaries', () => {
     ).toEqual({ script: 'reviewed script', can_launch: false });
     expect(readPreviewResponse({ script: 'reviewed script' })).toBeNull();
     expect(readPreviewResponse({ script: [], can_launch: true })).toBeNull();
+  });
+});
+
+describe('launch status', () => {
+  const ok = { ok: true as const, script: 'echo' };
+  const ready = (canLaunch: boolean) => ({
+    key: 'k',
+    kind: 'ready' as const,
+    prepared: { systems: ['dolt'], machine: 'm', location: '', script: 'echo' },
+    canLaunch,
+  });
+  const base = {
+    launch: { kind: 'idle' as const },
+    script: ok,
+    submit: false,
+    remote: null,
+    localLauncher: true,
+    machine: 'm',
+  };
+
+  it('reports a launch before a script problem and the launcher state', () => {
+    expect(
+      launchStatus({
+        ...base,
+        launch: { kind: 'error', error: 'Could not open Terminal.' },
+        script: { ok: false, error: 'Use a valid machine name.' },
+      }),
+    ).toEqual({ message: 'Could not open Terminal.', state: 'error' });
+    expect(
+      launchStatus({ ...base, launch: { kind: 'opened', message: 'Opened.' } }),
+    ).toEqual({ message: 'Opened.', state: 'success' });
+  });
+
+  it('flags a script problem as an error only once the reader has typed a machine name or is submitting', () => {
+    const invalid = { ok: false as const, error: 'Enter a machine name.' };
+    expect(launchStatus({ ...base, script: invalid, machine: '' })).toEqual({
+      message: 'Enter a machine name.',
+      state: 'info',
+    });
+    expect(launchStatus({ ...base, script: invalid }).state).toBe('error');
+    expect(
+      launchStatus({ ...base, script: invalid, machine: '', submit: true })
+        .state,
+    ).toBe('error');
+  });
+
+  it('follows the local launcher: waiting, ready, or unable to launch on this platform', () => {
+    expect(launchStatus(base).message).toBe(
+      'Updating the script for this machine…',
+    );
+    expect(launchStatus({ ...base, localLauncher: false }).message).toBe(
+      'Start the local launcher below to enable Run in Terminal.',
+    );
+    expect(launchStatus({ ...base, remote: ready(true) })).toEqual({
+      message: 'Ready to open a new Terminal window.',
+      state: 'success',
+    });
+    expect(launchStatus({ ...base, remote: ready(false) })).toEqual({
+      message:
+        'One-click launch requires macOS. You can copy the script instead.',
+      state: 'info',
+    });
   });
 });

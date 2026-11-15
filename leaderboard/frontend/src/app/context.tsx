@@ -1,32 +1,33 @@
 import {
   createContext,
-  useContext,
-  useState,
-  useEffect,
   useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
   useReducer,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
-import type { Bootstrap, DetailSelection } from '../data/types';
-import { initialState, type AppState } from './state';
+import type { Bootstrap, Evidence } from '../data/types';
 import { applyHash, routeHash, viewFor } from './routes';
+import {
+  appReducer,
+  initialState,
+  type AppAction,
+  type AppState,
+} from './state';
 
-export type StatePatch =
-  Partial<AppState> | ((previous: AppState) => Partial<AppState>);
-function applyPatch(previous: AppState, patch: StatePatch): AppState {
-  return {
-    ...previous,
-    ...(typeof patch === 'function' ? patch(previous) : patch),
-  };
-}
 export interface AppContextValue {
-  bootstrap: Bootstrap;
-  state: AppState;
-  update: (patch: StatePatch) => void;
-  navigate: (hash: string) => void;
-  openDetails: (selection: DetailSelection) => void;
-  hash: string;
+  readonly bootstrap: Bootstrap;
+  readonly state: AppState;
+  /** The location hash, which names the view. */
+  readonly hash: string;
+  /** Applies a reader's change and writes its URL once React commits it. */
+  readonly dispatch: (action: AppAction) => void;
+  readonly navigate: (hash: string) => void;
+  readonly openEvidence: (evidence: Evidence) => void;
 }
 const AppContext = createContext<AppContextValue | null>(null);
 export function useApp() {
@@ -34,23 +35,29 @@ export function useApp() {
   if (!value) throw new Error('Application context is missing');
   return value;
 }
+
+const focusTitle = () =>
+  document.getElementById('leaderboard-title')?.focus({ preventScroll: true });
+
 export function AppProvider({
   bootstrap,
   children,
-  openDetails,
+  openEvidence,
 }: {
   bootstrap: Bootstrap;
   children: ReactNode;
-  openDetails: (selection: DetailSelection) => void;
+  openEvidence: (evidence: Evidence) => void;
 }) {
-  const [state, dispatch] = useReducer(applyPatch, bootstrap, (bootstrap) =>
+  const reducer = useMemo(() => appReducer(bootstrap), [bootstrap]);
+  const [state, apply] = useReducer(reducer, bootstrap, (bootstrap) =>
     applyHash(initialState(bootstrap), location.hash, bootstrap),
   );
   const [hash, setHash] = useState(location.hash);
-  const writeRequested = useRef(false);
-  const update = useCallback((patch: StatePatch) => {
+  const writeRequested = useRef(false),
+    titleRequested = useRef(false);
+  const dispatch = useCallback((action: AppAction) => {
     writeRequested.current = true;
-    dispatch(patch);
+    apply(action);
   }, []);
   // URL writes follow committed state, never a render or reducer evaluation.
   useEffect(() => {
@@ -64,39 +71,33 @@ export function AppProvider({
   }, [state, bootstrap, hash]);
   useEffect(() => {
     const changed = () => {
-      const nextHash = location.hash;
+      const next = location.hash;
       writeRequested.current = false;
-      dispatch((previous) => applyHash(previous, nextHash, bootstrap));
-      setHash(nextHash);
-      document
-        .getElementById('leaderboard-title')
-        ?.focus({ preventScroll: true });
+      apply({ type: 'route', hash: next });
+      setHash(next);
+      titleRequested.current = true;
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
-  }, [bootstrap]);
-  const navigate = (next: string) => {
+  }, []);
+  // A route change focuses the new page's heading once React has rendered it.
+  useLayoutEffect(() => {
+    if (!titleRequested.current) return;
+    titleRequested.current = false;
+    focusTitle();
+  }, [hash]);
+  /** Follows a link; a link to the page already shown refocuses its heading instead. */
+  const navigate = useCallback((next: string) => {
     if (next !== location.hash) location.hash = next;
     else {
-      document
-        .getElementById('leaderboard-title')
-        ?.focus({ preventScroll: true });
+      focusTitle();
       if (viewFor(next) !== 'leaderboard') window.scrollTo({ top: 0 });
     }
-  };
-  return (
-    <AppContext
-      value={{
-        bootstrap,
-        state,
-        update,
-        navigate,
-        openDetails,
-        hash,
-      }}
-    >
-      {children}
-    </AppContext>
+  }, []);
+  const value = useMemo(
+    () => ({ bootstrap, state, hash, dispatch, navigate, openEvidence }),
+    [bootstrap, state, hash, dispatch, navigate, openEvidence],
   );
+  return <AppContext value={value}>{children}</AppContext>;
 }

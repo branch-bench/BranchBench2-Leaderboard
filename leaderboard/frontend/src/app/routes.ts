@@ -1,20 +1,31 @@
-import { getMacroSelection } from '../features/macrobench/model';
 import type { Bootstrap } from '../data/types';
-import type { AppState, MatrixState, ViewName } from './state';
-import { hostsFor } from './state';
+import {
+  FILTER_KEYS,
+  mapFilters,
+  narrows,
+  type FilterKey,
+  type RecordFilters,
+} from '../domain/filter';
+import { hostsFor } from '../domain/host';
+import { workflowKeys } from '../features/macrobench/definitions';
+import { macroSelection } from '../features/macrobench/selection';
+import { columnIds, isScoreColumnId } from '../features/microbench/columns';
+import {
+  branchRows,
+  dataRows,
+  isScoreKey,
+} from '../features/microbench/domain';
+import type { AppState, MacroState, MicroState, ViewName } from './state';
 
-const FILTERS = {
+type Params = Readonly<Record<string, string>>;
+
+const FILTER_PARAMS: Readonly<Record<FilterKey, string>> = {
   hosted: 'hosting',
-  system: 'systems',
-  machine: 'machines',
-  tag: 'capabilities',
-} as const;
-const MACRO_FILTERS = {
-  macroHosted: 'hosting',
-  macroSystem: 'systems',
-  macroMachine: 'machines',
-  macroTag: 'capabilities',
-} as const;
+  systems: 'systems',
+  machines: 'machines',
+  tags: 'capabilities',
+};
+
 export function parseHash(hash: string) {
   const [path, query = ''] = hash.replace(/^#/, '').split('?');
   const params: Record<string, string> = Object.create(null) as Record<
@@ -31,187 +42,193 @@ export function parseHash(hash: string) {
       continue;
     }
   }
-  return { path, params };
+  return { path, params: params as Params };
 }
 export const viewFor = (hash: string): ViewName => {
   const { path } = parseHash(hash);
-  return path === 'insights'
-    ? 'insights'
+  return path === 'ranking'
+    ? 'ranking'
     : path === 'workflows'
       ? 'workflows'
-      : path === 'dataset'
-        ? 'operations'
-        : ['methodology', 'macro-guide'].includes(path)
-          ? 'methodology'
-          : 'leaderboard';
+      : ['methodology', 'macro-guide'].includes(path)
+        ? 'methodology'
+        : 'leaderboard';
 };
+
+/** A listed filter parameter switches on only its values; an absent one keeps every value on. */
+const readFilters = (filters: RecordFilters, params: Params) =>
+  mapFilters(filters, (toggles, key) => {
+    const param = FILTER_PARAMS[key];
+    const selected = param in params ? new Set(params[param].split(',')) : null;
+    return Object.fromEntries(
+      Object.keys(toggles).map((value) => [
+        value,
+        !selected || selected.has(value),
+      ]),
+    );
+  });
+
+function readMacro(
+  macro: MacroState,
+  params: Params,
+  bootstrap: Bootstrap,
+  host: string,
+): MacroState {
+  const workflows = workflowKeys(bootstrap.macroSuite.scenarios);
+  // The Macrobench timetable shows the workflows only, so search is its one presentation parameter.
+  const next: MacroState = {
+    ...macro,
+    rank: workflows.includes(params.workflow) ? params.workflow : workflows[0],
+    rankDesc: params.order === 'desc',
+    campaign: new Set((params.campaign ?? '').split(',').filter(Boolean)),
+    filters: readFilters(macro.filters, params),
+    search: params.q ?? '',
+  };
+  return {
+    ...next,
+    comparison: macroSelection(bootstrap, host, next).comparison,
+  };
+}
+
+function readMicro(
+  micro: MicroState,
+  params: Params,
+  bootstrap: Bootstrap,
+): MicroState {
+  const operations: readonly string[] = bootstrap.suite.rows.map(
+      (row) => row.op,
+    ),
+    data = dataRows(operations),
+    selected = (params.workloads ?? '')
+      .split(',')
+      .filter((op) => data.includes(op));
+  const ids = columnIds(bootstrap.suite),
+    columns = (params.columns ?? '').split(',').filter((id) => ids.all.has(id)),
+    visible = columns.length ? new Set(columns) : ids.defaults;
+  return {
+    ...micro,
+    mode: params.try === 'best' ? 'best' : 'first',
+    sort: isScoreKey(params.sort) ? params.sort : 'branch',
+    sortDesc: params.order === 'desc',
+    ticked: new Set([
+      ...branchRows(operations),
+      ...(selected.length ? selected : data),
+    ]),
+    filters: readFilters(micro.filters, params),
+    search: params.q ?? '',
+    pages: {},
+    columns: columns.length ? new Set(columns) : null,
+    pin: visible.has(params.pin) ? params.pin : '',
+    metric:
+      visible.has(params.metric) && !isScoreColumnId(params.metric)
+        ? params.metric
+        : '',
+    descending: params.direction === 'desc',
+  };
+}
+
+/** The state a link describes. Unknown hosts, workflows, columns and malformed pairs fall back to the current state. */
 export function applyHash(
   previous: AppState,
   hash: string,
   bootstrap: Bootstrap,
 ): AppState {
   const { path, params } = parseHash(hash);
-  const state = { ...previous };
-  if (hostsFor(bootstrap).some(([key]) => key === params.host))
-    state.host = params.host;
-  if (params.comparison) state.comparison = params.comparison;
-  const workflows = Object.keys(bootstrap.macroSuite.scenarios);
-  if (path === 'insights') {
-    if (params.suite === 'micro' || params.suite === 'macro')
-      state.suite = params.suite;
-    return state;
-  }
-  if (path === 'workflows') {
-    state.suite = 'macro';
-    if (workflows.includes(params.workflow)) state.workflow = params.workflow;
-    return state;
-  }
-  if (['microbench', 'dataset', 'methodology'].includes(path))
-    state.suite = 'micro';
-  if (path === 'macro-guide') state.suite = 'macro';
-  if (
-    path === 'dataset' &&
-    [...bootstrap.suite.rows.map((r) => r.op), 'load', 'provision'].includes(
-      params.operation,
-    )
-  )
-    state.op = params.operation;
-  if (path !== 'microbench' && path !== 'agent-workflows') return state;
-  if (path === 'agent-workflows') {
-    state.suite = 'macro';
-    state.rank = workflows.includes(params.workflow)
-      ? params.workflow
-      : workflows[0];
-    state.rankDesc = params.order === 'desc';
-    state.campaign = new Set(
-      (params.campaign ?? '').split(',').filter(Boolean),
-    );
-  } else {
-    state.mode = params.try === 'best' ? 'best' : 'first';
-    state.sort = ['branch', 'data', 'load'].includes(params.sort)
-      ? params.sort
-      : 'branch';
-    state.sortDesc = params.order === 'desc';
-    const dataRows = bootstrap.suite.rows.slice(3).map((r) => r.op),
-      selected = (params.workloads ?? '')
-        .split(',')
-        .filter((op) => dataRows.some((key) => key === op));
-    state.ticked = new Set([
-      ...bootstrap.suite.rows.slice(0, 3).map((r) => r.op),
-      ...(selected.length ? selected : dataRows),
-    ]);
-  }
-  const filters = state.suite === 'macro' ? MACRO_FILTERS : FILTERS;
-  for (const [key, param] of Object.entries(filters)) {
-    const field = key as keyof typeof FILTERS | keyof typeof MACRO_FILTERS,
-      map = state[field],
-      selected = param in params ? new Set(params[param].split(',')) : null;
-    state[field] = Object.fromEntries(
-      Object.keys(map).map((value) => [
-        value,
-        !selected || selected.has(value),
-      ]),
-    );
-  }
-  const metrics = [
-    'hosting',
-    'version',
-    'machine',
-    'cpus',
-    'memory',
-    'capabilities',
-    'region',
-    'date',
-    'profile',
-  ];
-  const native =
-    state.suite === 'micro'
-      ? [
-          'score-branch',
-          'score-data',
-          'score-load',
-          ...bootstrap.suite.rows.map((r) => r.op),
-          'load',
-          'provision',
-        ]
-      : workflows;
-  const valid = new Set([
-    ...native,
-    ...metrics,
-    ...(state.suite === 'macro' ? workflows.map((k) => `setup-${k}`) : []),
-  ]);
-  const columns = (params.columns ?? '')
-    .split(',')
-    .filter((id) => valid.has(id));
-  const visible = new Set(
-    columns.length ? columns : [...native, 'hosting', 'version'],
-  );
-  const matrix: MatrixState = {
-    ...state.matrix[state.suite],
-    search: params.q ?? '',
-    pages: {},
-    columns: columns.length ? new Set(columns) : null,
-    pin: visible.has(params.pin) ? params.pin : '',
-    sort:
-      visible.has(params.metric) &&
-      !params.metric?.startsWith('score-') &&
-      !workflows.includes(params.metric)
-        ? params.metric
-        : '',
-    descending: params.direction === 'desc',
+  const state: AppState = {
+    ...previous,
+    host: hostsFor(bootstrap).some(([key]) => key === params.host)
+      ? params.host
+      : previous.host,
+    macro: params.comparison
+      ? { ...previous.macro, comparison: params.comparison }
+      : previous.macro,
   };
-  state.matrix = { ...state.matrix, [state.suite]: matrix };
-  if (state.suite === 'macro')
-    state.comparison = getMacroSelection(bootstrap, state).comparison;
-  return state;
+  switch (path) {
+    case 'workflows':
+      return {
+        ...state,
+        suite: 'macro',
+        macro: workflowKeys(bootstrap.macroSuite.scenarios).includes(
+          params.workflow,
+        )
+          ? { ...state.macro, workflow: params.workflow }
+          : state.macro,
+      };
+    case 'agent-workflows':
+    case 'ranking':
+      return {
+        ...state,
+        suite: 'macro',
+        macro: readMacro(state.macro, params, bootstrap, state.host),
+      };
+    case 'microbench':
+      return {
+        ...state,
+        suite: 'micro',
+        micro: readMicro(state.micro, params, bootstrap),
+      };
+    case 'methodology':
+      return { ...state, suite: 'micro' };
+    case 'macro-guide':
+      return { ...state, suite: 'macro' };
+    default:
+      return state;
+  }
 }
-export function boardHash(state: AppState, bootstrap: Bootstrap) {
+
+/** The shortest link to the leaderboard as it is: parameters at their defaults are left out. */
+export function boardHash(
+  state: AppState,
+  bootstrap: Bootstrap,
+  path = state.suite === 'macro' ? 'agent-workflows' : 'microbench',
+) {
   const parts: [string, string][] = [];
   const add = (key: string, value: string | false) => {
     if (value) parts.push([key, value]);
   };
+  const { macro, micro } = state,
+    shown = state[state.suite];
   if (state.suite === 'macro') {
     add(
       'workflow',
-      state.rank !== Object.keys(bootstrap.macroSuite.scenarios)[0] &&
-        state.rank,
+      macro.rank !== workflowKeys(bootstrap.macroSuite.scenarios)[0] &&
+        macro.rank,
     );
-    add('order', state.rankDesc && 'desc');
+    add('order', macro.rankDesc && 'desc');
     add(
       'campaign',
-      state.campaign.size > 0 &&
-        [...state.campaign]
+      macro.campaign.size > 0 &&
+        [...macro.campaign]
           .filter((id) =>
             bootstrap.macroCampaigns.some((c) => c.campaign_id === id),
           )
           .join(','),
     );
   } else {
-    add('try', state.mode === 'best' && 'best');
-    add('sort', state.sort !== 'branch' && state.sort);
-    add('order', state.sortDesc && 'desc');
-    const dataRows = bootstrap.suite.rows.slice(3).map((r) => r.op);
+    add('try', micro.mode === 'best' && 'best');
+    add('sort', micro.sort !== 'branch' && micro.sort);
+    add('order', micro.sortDesc && 'desc');
+    const data = dataRows(bootstrap.suite.rows.map((row) => row.op));
     add(
       'workloads',
-      dataRows.some((op) => !state.ticked.has(op)) &&
-        dataRows.filter((op) => state.ticked.has(op)).join(','),
+      data.some((op) => !micro.ticked.has(op)) &&
+        data.filter((op) => micro.ticked.has(op)).join(','),
     );
   }
-  const matrix = state.matrix[state.suite];
-  add('q', matrix.search);
-  add('columns', matrix.columns !== null && [...matrix.columns].join(','));
-  add('pin', matrix.pin);
-  add('metric', matrix.sort);
-  add('direction', Boolean(matrix.sort) && matrix.descending && 'desc');
-  for (const [key, param] of Object.entries(
-    state.suite === 'macro' ? MACRO_FILTERS : FILTERS,
-  )) {
-    const map = state[key as keyof typeof FILTERS | keyof typeof MACRO_FILTERS];
-    if (Object.values(map).some((v) => !v))
+  add('q', shown.search);
+  if (state.suite === 'micro') {
+    add('columns', micro.columns !== null && [...micro.columns].join(','));
+    add('pin', micro.pin);
+    add('metric', micro.metric);
+    add('direction', Boolean(micro.metric) && micro.descending && 'desc');
+  }
+  for (const key of FILTER_KEYS) {
+    const toggles = shown.filters[key];
+    if (narrows(toggles))
       parts.push([
-        param,
-        Object.keys(map)
-          .filter((v) => map[v])
+        FILTER_PARAMS[key],
+        Object.keys(toggles)
+          .filter((value) => toggles[value])
           .join(','),
       ]);
   }
@@ -219,31 +236,33 @@ export function boardHash(state: AppState, bootstrap: Bootstrap) {
   add(
     'comparison',
     state.suite === 'macro' &&
-      state.comparison !==
-        getMacroSelection(bootstrap, { ...state, comparison: '' }).comparison &&
-      state.comparison,
+      macro.comparison !==
+        macroSelection(bootstrap, state.host, macro).defaultComparison &&
+      macro.comparison,
   );
-  return `#${state.suite === 'macro' ? 'agent-workflows' : 'microbench'}${parts.length ? '?' + parts.map(([key, value]) => `${key}=${encodeURIComponent(value).replaceAll('%2C', ',')}`).join('&') : ''}`;
+  return `#${path}${parts.length ? '?' + parts.map(([key, value]) => `${key}=${encodeURIComponent(value).replaceAll('%2C', ',')}`).join('&') : ''}`;
 }
+
+/** The link to the view that a hash names, carrying the current selections. */
 export function routeHash(state: AppState, bootstrap: Bootstrap, hash: string) {
-  const { path } = parseHash(hash),
-    comparison =
-      state.suite === 'macro' &&
-      state.comparison &&
-      state.comparison !==
-        getMacroSelection(bootstrap, { ...state, comparison: '' }).comparison
-        ? `&comparison=${encodeURIComponent(state.comparison)}`
-        : '',
-    host =
-      state.host !== hostsFor(bootstrap)[0]?.[0]
-        ? `&host=${encodeURIComponent(state.host)}`
-        : '';
-  if (path === 'insights')
-    return `#insights?suite=${state.suite}${host}${comparison}`;
-  if (path === 'workflows')
-    return `#workflows?workflow=${state.workflow}${host}${comparison}`;
-  if (path === 'dataset')
-    return `#dataset?operation=${state.op}${host}${comparison}`;
+  const { path } = parseHash(hash);
+  if (path === 'ranking')
+    return boardHash({ ...state, suite: 'macro' }, bootstrap, 'ranking');
+  if (path === 'workflows') {
+    const { macro } = state,
+      comparison =
+        state.suite === 'macro' &&
+        macro.comparison &&
+        macro.comparison !==
+          macroSelection(bootstrap, state.host, macro).defaultComparison
+          ? `&comparison=${encodeURIComponent(macro.comparison)}`
+          : '',
+      host =
+        state.host !== hostsFor(bootstrap)[0]?.[0]
+          ? `&host=${encodeURIComponent(state.host)}`
+          : '';
+    return `#workflows?workflow=${macro.workflow}${host}${comparison}`;
+  }
   if (path === 'methodology' || path === 'macro-guide')
     return state.suite === 'macro' ? '#macro-guide' : '#methodology';
   return boardHash(state, bootstrap);

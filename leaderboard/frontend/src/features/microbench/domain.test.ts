@@ -7,8 +7,6 @@ import {
   pick,
   ratioOf,
 } from './domain';
-import { operationGuide } from './guides';
-import { operationScenes } from './scenes';
 import type { MicroRecord, OperationKey, Suite, Timing, Tries } from './types';
 
 const keys: OperationKey[] = [
@@ -109,14 +107,14 @@ describe('microbenchmark calculations', () => {
       'range_read',
     ]);
     expect(
-      context.scores.data.scored.find((hit) => hit.e === b)?.score,
+      context.scores.data.scored.find((hit) => hit.record === b)?.score,
     ).toBeCloseTo(Math.sqrt((2.01 / 1.01) * (4.01 / 1.01)));
-    expect(context.scores.branch.scored.find((hit) => hit.e === b)?.score).toBe(
-      1,
-    );
-    expect(context.scores.load.scored.find((hit) => hit.e === b)?.score).toBe(
-      1,
-    );
+    expect(
+      context.scores.branch.scored.find((hit) => hit.record === b)?.score,
+    ).toBe(1);
+    expect(
+      context.scores.load.scored.find((hit) => hit.record === b)?.score,
+    ).toBe(1);
   });
   it('drops a workload absent in every record without ranking incomplete records', () => {
     const a = record('A', [1, 1, 1, 1, null, 1, 1, 1]);
@@ -125,7 +123,7 @@ describe('microbenchmark calculations', () => {
     expect(context.scores.data.dropped.map((row) => row.op)).toEqual([
       'range_read',
     ]);
-    expect(context.scores.data.scored.map((hit) => hit.e.system)).toEqual([
+    expect(context.scores.data.scored.map((hit) => hit.record.system)).toEqual([
       'A',
     ]);
     expect(context.ranks.data.has(b)).toBe(false);
@@ -148,31 +146,6 @@ describe('microbenchmark calculations', () => {
     expect(context.scores.branch.scored).toEqual([]);
     expect(context.scores.data.scored).toEqual([]);
     expect(missingText(context.scores.branch, empty)).toBe('no measurements');
-  });
-  it('keeps all operation guides and diagrams tied to suite parameters', () => {
-    const rows = measurementRows(suite, 'first'),
-      scenes = operationScenes(suite);
-    for (const row of rows) {
-      const guide = operationGuide(suite, row);
-      expect(guide.steps.length).toBeGreaterThan(0);
-      expect(guide.timing.some(([label]) => label === 'Included')).toBe(true);
-      expect(guide.source.startsWith('https://github.com/branch-bench/')).toBe(
-        true,
-      );
-      expect(scenes[row.op].items.length).toBeGreaterThan(0);
-    }
-    expect(
-      operationGuide(
-        suite,
-        rows.find((row) => row.op === 'range_read')!,
-      ).code,
-    ).toContain('WHERE i_id >= :first_key');
-    expect(
-      operationGuide(
-        suite,
-        rows.find((row) => row.op === 'branch_connect')!,
-      ).code,
-    ).toContain('repeat 100 times');
   });
   it('keeps logarithmic ticks readable and starts at the fastest ratio', () => {
     const ticks = logTicks(21);
