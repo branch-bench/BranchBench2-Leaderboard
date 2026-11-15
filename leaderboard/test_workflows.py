@@ -45,12 +45,15 @@ class Workflows(unittest.TestCase):
         for command in ("pull_request:", "leaderboard.run", "aws ", "aws_alpha", "ssh ", "scp ", "rsync ", "s3"):
             self.assertNotIn(command, workflow)
 
-    def test_alpha_frontend_cleanup_removes_only_retired_scripts_after_copy(self) -> None:
+    def test_alpha_frontend_cleanup_removes_only_retired_files_after_copy(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-frontend.yml").read_text()
         deployment = workflow.split("- name: Deploy frontend code to nginx", 1)[1].split("run: |\n", 1)[1]
         commands = textwrap.dedent(deployment.split("          chmod 755", 1)[0])
         self.assertLess(commands.index("cp -a "), commands.index("rm -f -- "))
-        retired = ("vendor", "controls", "dom", "details", "scenes", "micro", "macro", "hardware", "matrix", "insights", "analysis", "app")
+        self.assertLess(commands.index("cp -a "), commands.index("rm -rf -- "))
+        scripts = ("vendor", "controls", "dom", "details", "scenes", "micro", "macro", "hardware", "matrix", "analysis", "app")
+        retired = (*(f"js/{name}.js" for name in scripts), "vendor.css", "architecture.html", "workflow-diagrams/rl_env.png",
+                   "fonts/roboto-latin-variable.woff2", "fonts/Roboto-OFL.txt")
         runtime = ("data.js", "macro-data.js", "dolt/results/20261111/box.json", "dolt/macro/20261111/bb_00000001.json", "dolt/verbs/20261111/bb_00000002.json")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -59,32 +62,35 @@ class Workflows(unittest.TestCase):
                 path = staged / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(f"new {relative}")
-            preserved = {relative: f"existing {relative}" for relative in (*runtime, "js/unrelated.js", "js/nested/app.js", "custom.css")}
+            preserved = {relative: f"existing {relative}" for relative in (*runtime, "js/unrelated.js", "js/nested/app.js", "custom.css", "fonts/custom.woff2")}
             for relative, content in preserved.items():
                 path = target / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content)
-            for name in retired:
-                (target / "js" / f"{name}.js").write_text("retired")
+            for relative in retired:
+                path = target / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("retired")
             script = commands.replace("leaderboard/.site/alpha", shlex.quote(str(staged))).replace("/var/www/html", shlex.quote(str(target)))
             result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in retired:
-                self.assertFalse((target / "js" / f"{name}.js").exists(), name)
+            for relative in retired:
+                self.assertFalse((target / relative).exists(), relative)
             for relative, content in preserved.items():
                 self.assertEqual((target / relative).read_text(), content, relative)
             for relative in ("js/leaderboard.js", "js/wizard.js"):
                 self.assertEqual((target / relative).read_text(), f"new {relative}")
 
             failed_target = root / "failed copy"
-            (failed_target / "js").mkdir(parents=True)
-            for name in retired:
-                (failed_target / "js" / f"{name}.js").write_text("keep until replacement succeeds")
+            for relative in retired:
+                path = failed_target / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("keep until replacement succeeds")
             failed_script = commands.replace("leaderboard/.site/alpha", shlex.quote(str(root / "missing staged site"))).replace("/var/www/html", shlex.quote(str(failed_target)))
             failed = subprocess.run(["bash", "-e", "-c", failed_script], capture_output=True, text=True)
             self.assertNotEqual(failed.returncode, 0)
-            for name in retired:
-                self.assertEqual((failed_target / "js" / f"{name}.js").read_text(), "keep until replacement succeeds")
+            for relative in retired:
+                self.assertEqual((failed_target / relative).read_text(), "keep until replacement succeeds")
 
 
 
