@@ -81,9 +81,11 @@ class MemoryCursor:
         if sql.startswith(("INSERT", "UPDATE")):
             assert db.active_branch.startswith("row_")
         self.description = [("value",)] if sql.startswith("SELECT") else None
+        # The insert operation counts its keys up from the table's largest key.
+        self.rows = [(max(db.branches[db.active_branch]),)] if sql.startswith("SELECT MAX(") else [(1,)]
 
     def fetchall(self):
-        return [(1,)]
+        return self.rows
 
 
 def targets(calls: dict) -> dict:
@@ -165,7 +167,8 @@ class Workload(unittest.TestCase):
         result, calls = self.replay(fail=("row_insert", 3), max_batch=6)
         self.assertIsNone(result[self.row_index("insert")][0])
         self.assertTrue(all(cell is not None for cell in result[self.row_index("insert")][1:]))
-        self.assertEqual(len(calls["row_insert"]), 6 * 3 + 1)
+        # Three tries of six inserts, the one retried insert, and the single lookup of the largest key.
+        self.assertEqual(len(calls["row_insert"]), 6 * 3 + 1 + 1)
 
     def test_non_ok_branch_results_do_not_become_timings(self):
         branch = MemoryDatabase._branch_impl
