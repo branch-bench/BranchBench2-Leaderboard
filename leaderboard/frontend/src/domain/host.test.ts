@@ -42,6 +42,27 @@ describe('hardware comparison identity', () => {
     ).not.toBe(hostKey(recorded));
   });
 
+  it('keeps one machine type on one host when workers report memory that differs by a few pages', () => {
+    // Three alpha workers of one instance type reported these totals.
+    const workers = [16596385792, 16596381696, 16596377600].map(
+      (memory_bytes) =>
+        hostKey({
+          ...recorded,
+          environment: { ...recorded.environment, memory_bytes },
+        }),
+    );
+    expect(new Set(workers).size).toBe(1);
+    expect(
+      hostKey({
+        ...recorded,
+        environment: {
+          ...recorded.environment,
+          memory_bytes: 2 * 16596385792,
+        },
+      }),
+    ).not.toBe(workers[0]);
+  });
+
   it.each([
     undefined,
     {},

@@ -36,13 +36,21 @@ from leaderboard.validate_macro import (
 PROVENANCE = ("version", "lock_sha256", "python", "platform", "environment")
 
 
+def host_identity(environment: dict) -> dict:
+    """The machine as a comparison sees it. Identical machines report total memory that
+    differs by a few pages, so memory counts in whole GiB."""
+    memory = environment["memory_bytes"]
+    return {"cpu": environment["cpu"], "cpus": environment["cpus"],
+            "memory_gib": None if memory is None else memory // 2**30}
+
+
 def group_key(campaign: dict) -> str:
     """Campaigns compare only within the same protocol, workload, source revision,
     lock, runtime and concrete environment. The system under test stays per row."""
     identity = {"suite": MACRO_SUITE, "preset": campaign["preset"], "scenarios": sorted(campaign["scenarios"]),
                 "source_sha256": campaign["source_sha256"], "lock_sha256": campaign["lock_sha256"],
                 "python": campaign["python"], "platform": campaign["platform"], "machine": campaign["machine"],
-                "environment": campaign["environment"],
+                "environment": host_identity(campaign["environment"]),
                 "execution_profile": campaign.get("execution_profile", "local_single_host"),
                 "native_only": bool(campaign.get("native_only")) or any((a.get("evidence") or {}).get("native_only") is True for a in campaign["attempts"].values()),
                 "configs": {k: a["config_sha256"] for k, a in sorted(campaign["attempts"].items()) if a["config_sha256"]}}

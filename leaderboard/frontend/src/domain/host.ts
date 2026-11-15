@@ -2,6 +2,8 @@ import type { Bootstrap, PublishedRecord } from '../data/types';
 import { gib, PROFILE_LABELS } from './format';
 
 const UNRECORDED = 'unrecorded';
+/** Identical machines report total memory that differs by a few pages, so a host counts memory in whole GiB. */
+const wholeGib = (bytes: number) => Math.floor(bytes / 2 ** 30);
 
 /** The hardware comparison identity of a record. Records without a known server capacity each get their own key. */
 export function hostKey(record: PublishedRecord, phase = 'prod') {
@@ -30,7 +32,12 @@ export function hostKey(record: PublishedRecord, phase = 'prod') {
       record.machine,
       record.source,
     ]);
-  return JSON.stringify([profile, env.cpu, env.cpus, env.memory_bytes]);
+  return JSON.stringify([
+    profile,
+    env.cpu,
+    env.cpus,
+    wholeGib(env.memory_bytes ?? 0),
+  ]);
 }
 /** A host whose capacity is not recorded compares with nothing else. */
 export const isUnrecordedHost = (key: string) =>

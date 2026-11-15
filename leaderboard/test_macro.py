@@ -438,6 +438,23 @@ class Contract(unittest.TestCase):
         native_mode["attempts"]["rl_env"]["evidence"]["native_only"] = True
         self.assertNotEqual(build_macro.group_key(native_mode), base["group"])
 
+    def test_group_key_keeps_one_machine_type_in_one_group(self):
+        """Three alpha workers of one instance type reported memory totals that differ by a few pages."""
+        self.write_campaign({**CAMPAIGN, "preset": "full"}, SCENARIOS)
+        [base], _ = build_macro.build(self.board)
+
+        def on_host(memory_bytes: int) -> str:
+            worker = copy.deepcopy(base)
+            worker["environment"] = {**ENV, "memory_bytes": memory_bytes}
+            return build_macro.group_key(worker)
+
+        groups = {on_host(memory) for memory in (16596385792, 16596381696, 16596377600)}
+        self.assertEqual(len(groups), 1)
+        self.assertNotIn(on_host(2 * 16596385792), groups, "another memory size is another host")
+        unknown = copy.deepcopy(base)
+        unknown["environment"] = {**ENV, "memory_bytes": None}
+        self.assertNotIn(build_macro.group_key(unknown), groups, "unrecorded memory matches no recorded size")
+
     def test_inconsistent_campaigns_fail_validation_not_cherry_picked(self):
         record = self.write_campaign(CAMPAIGN, ["rl_env", "ops_agent"])
         self.write(attempt_payload(attempt_id="bb_1000000f", scenario="rl_env", outcome=outcome("failed", ["2 of 8 work units failed"]),
