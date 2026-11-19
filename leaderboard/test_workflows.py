@@ -55,9 +55,13 @@ class Roles(unittest.TestCase):
             ["git", "config", "--file", ".gitmodules", "--get", "submodule.engine.url"], cwd=ROOT, text=True,
         ).strip()
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
-        self.assertIn(f"db-fork @ git+{url}@{revision}", project["project"]["dependencies"])
+        # The engine is named db-fork before its rename and branchbench after.
+        pins = [d for d in project["project"]["dependencies"] if d.endswith(f" @ git+{url}@{revision}")]
+        self.assertEqual(len(pins), 1, project["project"]["dependencies"])
+        name = pins[0].split(" @ ", 1)[0]
+        self.assertIn(name, ("db-fork", "branchbench"))
         lock = tomllib.loads((ROOT / "uv.lock").read_text())
-        engine = next(package for package in lock["package"] if package["name"] == "db-fork")
+        engine = next(package for package in lock["package"] if package["name"] == name)
         self.assertEqual(engine["source"]["git"], f"{url}?rev={revision}#{revision}")
 
     def test_only_publication_and_ui_workflows_run_here(self) -> None:

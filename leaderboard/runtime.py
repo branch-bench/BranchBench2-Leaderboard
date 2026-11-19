@@ -17,7 +17,7 @@ from pathlib import Path
 
 import psycopg2
 
-from leaderboard.connector import BOARD
+from leaderboard.connector import BOARD, load_system
 from leaderboard.validation import sha256
 
 ROOT = BOARD.parent
@@ -37,7 +37,8 @@ CODE_PATHS = [
     ":!leaderboard/data.js",
     ":!leaderboard/macro-data.js",
 ]
-ENGINE = "db-fork"
+# The engine's distribution names: branchbench, db-fork before the rename.
+ENGINE_NAMES = ("branchbench", "db-fork")
 SCRIPT_TIMEOUT = 900
 VENDOR_TIMEOUT = 1200
 READY_TIMEOUT = 180
@@ -86,9 +87,26 @@ def environment() -> dict:
     }
 
 
+def engine_distribution() -> importlib.metadata.Distribution:
+    """The installed distribution that provides the imported engine (dblib),
+    whichever of ENGINE_NAMES it is named: an engine PR's overlay install
+    can sit beside the locked one."""
+    import dblib
+
+    package = Path(dblib.__file__).resolve().parent
+    for name in importlib.metadata.packages_distributions().get("dblib", []):
+        if name not in ENGINE_NAMES:
+            continue
+        dist = importlib.metadata.distribution(name)
+        init = dist.locate_file("dblib/__init__.py")
+        if Path(init).resolve().parent == package:
+            return dist
+    raise RunError(f"the engine (one of {', '.join(ENGINE_NAMES)}) is not installed; run uv sync --frozen")
+
+
 def engine_provenance() -> dict:
     """Return the immutable Git revision of the installed benchmark engine."""
-    dist = importlib.metadata.distribution(ENGINE)
+    dist = engine_distribution()
     direct = json.loads(dist.read_text("direct_url.json") or "{}")
     vcs = direct.get("vcs_info") or {}
     if (
@@ -97,7 +115,7 @@ def engine_provenance() -> dict:
         or not re.fullmatch(r"[0-9a-f]{40}", vcs.get("commit_id", ""))
     ):
         raise RunError(
-            f"{ENGINE} must be installed from an immutable Git revision, not an editable or path "
+            f"{dist.metadata['Name']} must be installed from an immutable Git revision, not an editable or path "
             "dependency; run uv sync --frozen"
         )
     return {
@@ -141,21 +159,40 @@ def bounded(seconds: float, label: str):
 
 
 def lifecycle(sysdir: Path, step: str, env: dict[str, str]) -> bool:
-    """Run one packaged install, start, check, or stop script."""
+    """Run one install, start, check, or stop step with the system's allowlisted
+    environment. The engine runs it (dblib.systems.lifecycle: the container its
+    system.json declares, or its own scripts); an engine without that module has
+    only scripts. Hosted systems have none."""
+    timeout = STOP_TIMEOUT if step == "stop" else SCRIPT_TIMEOUT
+    # check is polled while the server starts, so its failures stay quiet.
+    quiet = step == "check"
+    engine_lifecycle = _engine_lifecycle()
+    if engine_lifecycle is not None:
+        if load_system(sysdir.name)["hosted"] == "yes":
+            return True
+        return engine_lifecycle.run_step(sysdir.name, step, env, timeout=timeout, quiet=quiet)
     script = sysdir / step
     if not script.exists():
         return True
-    output = subprocess.DEVNULL if step == "check" else None
+    output = subprocess.DEVNULL if quiet else None
     return (
         subprocess.run(
             ["bash", str(script)],
             env=env,
             stdout=output,
             stderr=output,
-            timeout=STOP_TIMEOUT if step == "stop" else SCRIPT_TIMEOUT,
+            timeout=timeout,
         ).returncode
         == 0
     )
+
+
+def _engine_lifecycle():
+    try:
+        from dblib.systems import lifecycle as engine_lifecycle
+    except ImportError:  # an engine pinned before dblib.systems.lifecycle existed
+        return None
+    return engine_lifecycle
 
 
 def start_server(sysdir: Path, env: dict[str, str]) -> None:

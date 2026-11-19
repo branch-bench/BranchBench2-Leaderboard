@@ -1962,7 +1962,8 @@ def run_benchmarks(
     if engine_commit:
         worker_cmd = [
             "uv", "run", "--frozen", "--with",
-            f"db-fork @ git+https://github.com/branch-bench/BranchBench2.git@{engine_commit}",
+            # No name: the engine is db-fork before its rename and branchbench after.
+            f"git+https://github.com/branch-bench/BranchBench2.git@{engine_commit}",
             "python", "-m", "leaderboard.aws_worker", *worker_cmd[1:],
         ]
 

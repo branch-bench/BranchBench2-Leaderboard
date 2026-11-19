@@ -642,7 +642,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(a["config"]["preset"], "mini")
         self.assertEqual(a["config"]["effective"]["workload"]["rl_env"]["tasks"], 2, "the complete normalized workload is stored")
         self.assertNotIn("run_id", a["config"]["effective"])
-        self.assertEqual(a["engine"]["name"], "db-fork")
+        self.assertEqual(a["engine"]["name"], runtime.engine_distribution().metadata["Name"])
         self.assertEqual(self.child_envs[0]["PYTHON"], sys.executable)
         self.assertNotIn("DBFORK_NATIVE_ONLY", self.child_envs[0])
         record = self.record()
