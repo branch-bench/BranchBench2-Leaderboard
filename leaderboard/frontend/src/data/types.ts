@@ -26,6 +26,7 @@ export interface PublishedRecord {
   readonly date?: string;
   readonly started?: string;
   readonly demo?: boolean;
+  readonly note?: string;
 }
 export interface ExcludedRecord {
   readonly system?: string;

@@ -111,10 +111,27 @@ export function MacrobenchView() {
         aria-labelledby="tab-macro"
       >
         <div className="t-head">
-          <h2 id="macro-title">Agent workflows</h2>
-          <p>Each workflow ranks on its own, so there is no overall score.</p>
+          <div>
+            <h2 id="macro-title">Agent workflows</h2>
+            <p>Each workflow ranks on its own, so there is no overall score.</p>
+          </div>
+          <p className="prov" id="macro-meta">
+            <span id="macro-shown">
+              {search.trim() ? `${matching.length} of ` : ''}
+              {plural(group.rows.length, 'system')}
+              {filtered ? ' after filters' : ''} on this host configuration
+              {group.nativeOnly ? ', native-only mode' : ''}
+              {search.trim() ? ' match the search' : ''}.
+            </span>{' '}
+            <span id="macro-updated">
+              {latest
+                ? `Last run ${latest}.`
+                : 'No runs for this host configuration.'}
+            </span>
+          </p>
         </div>
         <div className="tbl">
+          <div className="table-caption">Seconds, verified attempts only</div>
           {rows.length > 0 && (
             <p className="m-route">
               Sorted by <strong>{workflow(rank).name}</strong>.{' '}
@@ -166,7 +183,6 @@ export function MacrobenchView() {
                   <b className="ex">{fixed(sample)}</b>Fastest in its column
                 </p>
               )}
-              <p>Seconds, verified attempts only</p>
               {missing.length > 0 && (
                 <p className="st-key">
                   <span className="na-chip" aria-hidden="true" />
@@ -178,20 +194,6 @@ export function MacrobenchView() {
               )}
             </div>
           )}
-          <p className="prov" id="macro-meta">
-            <span id="macro-shown">
-              {search.trim() ? `${matching.length} of ` : ''}
-              {plural(group.rows.length, 'system')}
-              {filtered ? ' after filters' : ''} on this host configuration
-              {group.nativeOnly ? ', native-only mode' : ''}
-              {search.trim() ? ' match the search' : ''}.
-            </span>{' '}
-            <span id="macro-updated">
-              {latest
-                ? `Last run ${latest}.`
-                : 'No runs for this host configuration.'}
-            </span>
-          </p>
         </div>
         {group.rows.length > 0 && (
           <RankChart

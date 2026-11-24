@@ -92,8 +92,12 @@ export function useResult({
   useLayoutEffect(() => {
     const target = focus.current;
     focus.current = null;
-    if (target === 'title')
-      document.getElementById('p-title')?.focus({ preventScroll: true });
+    if (target === 'title') {
+      const title = document.getElementById('p-title');
+      // Reveal the title, not the whole inspector. A visible selection should not scroll the table.
+      title?.scrollIntoView({ block: 'nearest' });
+      title?.focus({ preventScroll: true });
+    }
     if (target === 'source' && source.current)
       document.getElementById(source.current)?.focus({ preventScroll: true });
     if (current && row)

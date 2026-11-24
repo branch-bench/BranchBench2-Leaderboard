@@ -40,14 +40,14 @@ export function MacroMethodology() {
                 A run starts only after validation: committed sources, all six
                 workflows, a runnable system and a free port. A finished run is
                 shown only if it also validates: sources unchanged, server
-                stopped, every database cleaned up and every attempt's evidence
+                stopped, every database cleaned up and every attempt’s evidence
                 readable. Excluded runs appear here with their reasons.
               </dd>
             </div>
             <div>
               <dt>Rank</dt>
               <dd>
-                By one workflow's completion time at a time, among systems run
+                By one workflow’s completion time at a time, among systems run
                 with the same workload, operation mode (native-only or
                 simulation enabled), benchmark revision, runtime and machine.
                 Tied times share a rank. There is no overall score.
@@ -56,8 +56,8 @@ export function MacroMethodology() {
             <div>
               <dt>Cell shading</dt>
               <dd>
-                Deeper shading is closer to the fastest time in its column. The
-                check marks the fastest.
+                Deeper shading is closer to the fastest time in its column. Bold
+                type marks the fastest time.
               </dd>
             </div>
           </dl>

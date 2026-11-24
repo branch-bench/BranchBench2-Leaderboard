@@ -65,7 +65,7 @@ export function microColumns(ctx: MicroContext): MatrixColumn<MicroRecord>[] {
               className="cell-absent"
               title={`No ${SCORE_NAMES[key]} score: ${missingText(result, record)}`}
             >
-              —
+              No score
             </span>
           );
         const composite = result.usable.length !== 1;

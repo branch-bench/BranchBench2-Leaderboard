@@ -50,6 +50,29 @@ function WorkflowPanel({
           onStep={onStep}
         />
       </div>
+      {!detail && (
+        <div className="best">
+          {best ? (
+            <>
+              <p>
+                Fastest: <strong>{best.campaign.system}</strong>
+              </p>
+              <p className="best-reading">
+                {fixed(best.time)} <span>s</span>
+              </p>
+              <button
+                type="button"
+                className="link"
+                onClick={() => onOpen(best.campaign)}
+              >
+                Open its evidence
+              </button>
+            </>
+          ) : (
+            'No system on screen has a verified attempt at this workflow.'
+          )}
+        </div>
+      )}
       {!detail && spec.caption && <p className="lede">{spec.caption}</p>}
       {spec.diagram && (
         <BranchDiagram
@@ -77,30 +100,11 @@ function WorkflowPanel({
           </a>
         </div>
       ) : (
-        <>
-          <p className="best">
-            {best ? (
-              <>
-                Fastest: <strong>{best.campaign.system}</strong> in{' '}
-                {fixed(best.time)} s.{' '}
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => onOpen(best.campaign)}
-                >
-                  Open its evidence
-                </button>
-              </>
-            ) : (
-              'No system on screen has a verified attempt at this workflow.'
-            )}
-          </p>
-          <div className="actions">
-            <button type="button" className="btn line" onClick={onRank}>
-              Rank systems on this workflow
-            </button>
-          </div>
-        </>
+        <div className="actions">
+          <button type="button" className="btn rank-action" onClick={onRank}>
+            Rank systems on this workflow
+          </button>
+        </div>
       )}
     </>
   );
@@ -164,6 +168,7 @@ function EvidencePanel({
           {row.system}
         </h2>
         <p>{spec.name}</p>
+        {row.demo && <p className="demo-note">{row.note}</p>}
       </div>
       {time !== null ? (
         <div className="reading">

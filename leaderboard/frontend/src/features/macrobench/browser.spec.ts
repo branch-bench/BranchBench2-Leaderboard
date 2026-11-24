@@ -281,6 +281,66 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await expect(cell(3)).toBeFocused();
 });
 
+test('the desktop inspector opens beside the table without moving the results', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const panel = page.locator('section.pair'),
+    table = page.locator('#macro-table'),
+    top = async () => (await table.boundingBox())!.y;
+  const results = (await table.boundingBox())!;
+  expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(
+    results.x + results.width,
+  );
+  const before = await top();
+  await page
+    .locator('#macro-table tbody tr')
+    .nth(6)
+    .locator('button.cell')
+    .first()
+    .click();
+  await expect(panel).toHaveClass(/\bev\b/);
+  expect(await top()).toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(panel).not.toHaveClass(/\bev\b/);
+  expect(await top()).toBe(before);
+});
+
+test('a measurement tooltip cannot follow its removed trigger to another suite', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const cell = page.locator('#macro-table button.cell').first();
+  await cell.focus();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.goto('/#microbench');
+  await expect(page.locator('#micro-view')).toBeVisible();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+test('phone ranking shows elapsed seconds and identifies illustrative evidence', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/#ranking?workflow=rl_env');
+  await expect(page.locator('#host-note')).toContainText(
+    'not benchmark measurements',
+  );
+  const row = page.locator('.rank-t tbody tr').first(),
+    seconds = row.locator('td.num').first();
+  await expect(seconds).toHaveText('38.400');
+  const box = (await seconds.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  await row.locator('.name-btn').click();
+  await expect(page.locator('.pair.ev .demo-note')).toContainText(
+    'Illustrative UI data',
+  );
+  await page.locator('#open-record').click();
+  await expect(page.locator('#run-dialog')).toContainText(
+    'not benchmark measurements',
+  );
+});
+
 test('reduced motion shows the final branch history and moves rows and lines at once', async ({
   page,
 }) => {

@@ -194,6 +194,9 @@ export function WorkflowRanking() {
             <SystemName row={campaign} />
           </button>
         </th>
+        <td className={time !== null && time === fastest ? 'num fast' : 'num'}>
+          {time !== null ? fixed(time) : ''}
+        </td>
         <td className="bar-cell">
           {time !== null ? (
             <span className="bar-track">
@@ -209,9 +212,6 @@ export function WorkflowRanking() {
           ) : (
             <StatusChip kind={statusKind(campaign.attempts[key])} />
           )}
-        </td>
-        <td className={time !== null && time === fastest ? 'num fast' : 'num'}>
-          {time !== null ? fixed(time) : ''}
         </td>
         <td className="num dim">{worker ? fixed(worker.branch_sec) : ''}</td>
         <td className="num dim">{worker ? fixed(worker.data_sec) : ''}</td>
@@ -241,8 +241,8 @@ export function WorkflowRanking() {
             <colgroup>
               <col className="c-rank" />
               <col className="c-sys" />
-              <col />
               <col className="c-num" />
+              <col />
               <col className="c-num" />
               <col className="c-num" />
             </colgroup>
@@ -254,10 +254,10 @@ export function WorkflowRanking() {
                 <th scope="col" className="sys">
                   System
                 </th>
+                <th scope="col">Seconds</th>
                 <th scope="col" className="sys">
                   Completion time
                 </th>
-                <th scope="col">Seconds</th>
                 <th scope="col">Branch ops</th>
                 <th scope="col">Data ops</th>
               </tr>

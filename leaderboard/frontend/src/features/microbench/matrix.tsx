@@ -294,7 +294,7 @@ export function BenchmarkMatrix<T extends PublishedRecord>({
                           column.timing ? (
                             <StatusChip kind="failed" />
                           ) : (
-                            <span className="cell-absent">—</span>
+                            <span className="cell-absent">Not recorded</span>
                           )
                         ) : column.timing ? (
                           figure(Number(value))
@@ -341,8 +341,8 @@ export function BenchmarkMatrix<T extends PublishedRecord>({
       {total > PAGE_SIZE && (
         <nav className="matrix-pagination" aria-label={`${label}: pages`}>
           <span>
-            {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} of{' '}
-            {total} systems
+            {page * PAGE_SIZE + 1} to {Math.min((page + 1) * PAGE_SIZE, total)}{' '}
+            of {total} systems
           </span>
           {(
             [

@@ -82,7 +82,7 @@ export function Intro({
     ? `${presetName(settings.preset)} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${settings.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
     : `The CH-benCHmark seed, identical for every database: ${counts.reduce((total, count) => total + count, 0).toLocaleString('en-US')} rows across ${counts.length} tables. Reads and writes target ${suite.table}, initially ${(suite.dataset.row_counts[suite.table] ?? 0).toLocaleString('en-US')} rows.`;
   return (
-    <>
+    <header className="wizard-intro">
       <h1 className="page-title">
         Run a benchmark{' '}
         <span className="phase-badge" data-phase="local">
@@ -108,7 +108,7 @@ export function Intro({
           1 DB = 1 VM architecture
         </a>
       </p>
-    </>
+    </header>
   );
 }
 
@@ -489,7 +489,7 @@ export function ReviewSection({
   onRun: () => void;
 }) {
   return (
-    <section className="wizard-card" aria-labelledby="script-title">
+    <section className="wizard-review" aria-labelledby="script-title">
       <div className="wizard-section">
         <h2 id="script-title">Review &amp; run</h2>
         <p className="wizard-description">

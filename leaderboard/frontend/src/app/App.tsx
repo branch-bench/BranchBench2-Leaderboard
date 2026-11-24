@@ -13,7 +13,7 @@ import { EvidenceDialog } from './evidence-dialog';
 import { PageHead } from './page-head';
 import { viewFor } from './routes';
 import { SiteFooter } from './site-footer';
-import { Toolbar } from './toolbar';
+import { HardwareControls, Toolbar } from './toolbar';
 import { TopBar } from './top-bar';
 
 function MethodologyView() {
@@ -56,7 +56,10 @@ function Shell() {
       <TopBar />
       <main className="page" id="main-content">
         <div id="leaderboard">
-          <PageHead view={view} />
+          <div className="workspace-heading">
+            <PageHead view={view} />
+            <HardwareControls />
+          </div>
           <Toolbar view={view} />
           {view === 'leaderboard' &&
             (state.suite === 'macro' ? <MacrobenchView /> : <MicrobenchView />)}

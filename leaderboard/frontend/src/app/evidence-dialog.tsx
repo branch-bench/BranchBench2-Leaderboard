@@ -48,6 +48,8 @@ export function EvidenceDialog({
     (evidence.suite === 'macro'
       ? macroEvidence(evidence)
       : microEvidence(evidence));
+  const record =
+    evidence?.suite === 'macro' ? evidence.campaign : evidence?.record;
   return (
     <dialog
       ref={ref}
@@ -99,7 +101,11 @@ export function EvidenceDialog({
         {view?.body}
       </div>
       <footer className="dialog-foot">
-        <span>Recorded measurements and run provenance.</span>
+        <span>
+          {record?.demo
+            ? record.note
+            : 'Recorded measurements and run provenance.'}
+        </span>
         {view?.source && (
           <a
             className="link"

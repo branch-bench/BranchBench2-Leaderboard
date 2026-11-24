@@ -1,4 +1,5 @@
 const PATHS = {
+  filters: ['M2 5h7m3 0h2M2 11h2m3 0h7', 'M9 3v4m-5 2v4'],
   chevron: ['M6 3.5L10.5 8 6 12.5'],
   caret: ['m4 6 4 4 4-4'],
   prev: ['m10 4-4 4 4 4'],

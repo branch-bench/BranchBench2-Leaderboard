@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 
 interface TipTarget {
   readonly onPointerEnter: (event: { currentTarget: Element }) => void;
+  readonly onPointerDown: () => void;
   readonly onPointerLeave: () => void;
   readonly onFocus: (event: { currentTarget: Element }) => void;
   readonly onBlur: () => void;
@@ -47,6 +48,7 @@ export function TipProvider({ children }: { children: ReactNode }) {
       hide,
       target: (content) => ({
         onPointerEnter: (event) => show(event, content),
+        onPointerDown: hide,
         onPointerLeave: hide,
         onFocus: (event) => show(event, content),
         onBlur: hide,
@@ -60,7 +62,13 @@ export function TipProvider({ children }: { children: ReactNode }) {
       width = tip.offsetWidth;
     tip.style.left = `${Math.min(innerWidth - width - 8, Math.max(8, box.left + box.width / 2 - width / 2)) + scrollX}px`;
     tip.style.top = `${box.top + scrollY - tip.offsetHeight - 8}px`;
-  }, [shown]);
+    // Removing a focused or hovered mark does not dispatch blur or pointerleave.
+    const observer = new MutationObserver(() => {
+      if (!shown.anchor.isConnected) hide();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [shown, hide]);
   return (
     <TipContext value={value}>
       {children}

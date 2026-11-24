@@ -43,6 +43,7 @@ function SuiteTabs() {
             }
           }}
         >
+          <Icon kind={suite === 'macro' ? 'macro' : 'micro'} />
           {suite === 'macro' ? 'Macrobench' : 'Microbench'}
           <span className="n">
             {suite === 'macro'
@@ -121,6 +122,7 @@ function BoardSearch() {
         aria-controls={`${suite}-filters`}
         onClick={() => dispatch({ type: 'toggleFilters', suite })}
       >
+        <Icon kind="filters" />
         Filters
         {active > 0 && <span className="count">{active}</span>}
       </button>
@@ -128,63 +130,68 @@ function BoardSearch() {
   );
 }
 
-/**
- * The tabs of the view, the host selector, and on the board the suite's search and filters. The host defines the
- * comparison and stays separate from the filters, which only narrow it.
- */
-export function Toolbar({ view }: { view: ViewName }) {
+/** Host selection defines the comparison cohort. Search and filters only narrow it. */
+export function HardwareControls() {
   const { bootstrap, state, dispatch } = useApp(),
     hosts = useMemo(() => hostsFor(bootstrap), [bootstrap]),
     unrecorded = isUnrecordedHost(state.host),
-    board = view === 'leaderboard';
+    selected = hosts.find(([key]) => key === state.host)?.[1],
+    demoNote = selected?.demo ? selected.note : undefined;
   const note = !hosts.length
     ? 'No published hardware configurations.'
     : unrecorded
       ? 'CPU capacity is not recorded. This run is shown alone, without a cross-system comparison.'
       : 'Host configuration stays fixed across Macrobench, Microbench, and their charts.';
   return (
-    <>
-      <div className="tools" id="hardware-controls">
-        {view === 'leaderboard' ? (
-          <SuiteTabs />
-        ) : view === 'ranking' ? (
-          <WorkflowTabs />
-        ) : (
-          <span />
-        )}
-        <div className="controls">
-          <Select
-            id="host-cpu"
-            className="host"
-            label={
-              <>
-                Host<span className="sr-only"> CPU configuration</span>
-              </>
-            }
-            describedBy="host-note"
-            options={hosts.map(([value, record]) => ({
-              value,
-              label: hostLabel(record, bootstrap.phase),
-            }))}
-            value={state.host}
-            onChange={(host) => dispatch({ type: 'host', host })}
-          />
-          {board && (
-            <>
-              <span className="gap" aria-hidden="true" />
-              <BoardSearch />
-            </>
-          )}
-        </div>
-      </div>
+    <div id="hardware-controls">
+      <Select
+        id="host-cpu"
+        className="host"
+        label={
+          <>
+            Host<span className="sr-only"> CPU configuration</span>
+          </>
+        }
+        describedBy="host-note"
+        options={hosts.map(([value, record]) => ({
+          value,
+          label:
+            (record.demo ? 'Demo: ' : '') + hostLabel(record, bootstrap.phase),
+        }))}
+        value={state.host}
+        onChange={(host) => dispatch({ type: 'host', host })}
+      />
       <p
         id="host-note"
         role="status"
-        className={!hosts.length || unrecorded ? 'host-note' : 'sr-only'}
+        className={
+          !hosts.length || unrecorded || demoNote ? 'host-note' : 'sr-only'
+        }
       >
-        {note}
+        {demoNote ?? note}
       </p>
-      {board && state[state.suite].filtersOpen && (
+    </div>
+  );
+}
+
+export function Toolbar({ view }: { view: ViewName }) {
+  const { state, dispatch } = useApp();
+  if (view === 'ranking')
+    return (
+      <div className="tools">
+        <WorkflowTabs />
+      </div>
+    );
+  if (view !== 'leaderboard') return null;
+  return (
+    <>
+      <div className="tools">
+        <SuiteTabs />
+        <div className="controls">
+          <BoardSearch />
+        </div>
+      </div>
+      {state[state.suite].filtersOpen && (
         <FilterChips
           id={`${state.suite}-filters`}
           chipPrefix={`${state.suite}-`}
