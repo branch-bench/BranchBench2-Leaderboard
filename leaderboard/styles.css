@@ -1103,15 +1103,16 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .best > * { margin: 0; }
     .board-view .pair:not(.ev) .best-reading { font-size: var(--text-xl); line-height: 1.2; letter-spacing: -.02em; }
     .board-view .pair:not(.ev) .lede { grid-column: 1; max-width: 68ch; margin: 0; }
-    .board-view .pair:not(.ev) :is(.diagram, .ops-line) { display: none; }
+    .board-view .pair:not(.ev) .ops-line { display: none; }
     .board-view .pair:not(.ev) .actions { grid-column: 2; grid-row: 2 / 4; align-self: center; margin: 0; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem); grid-template-areas: "top top" "best diagram" "lede diagram" "actions diagram"; align-items: start; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .p-top { grid-area: top; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best { grid-area: best; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .lede { grid-area: lede; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: center; margin: 0; padding-block: 0; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .actions { grid-area: actions; align-self: end; }
     .has-ev :is(.board-view, .detail-view) { padding-right: calc(26rem + var(--s-3)); }
     .pair.ev { border-left: 1px solid var(--rule); }
-}
-@media (min-width: 901px) and (max-width: 1199px) {
-    .board-view { grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem); grid-template-areas: "head pair" "tbl tbl" "below below" "chart chart"; }
-    .board-view .pair:not(.ev) .pair-in { grid-template-columns: minmax(0, 1fr); }
-    .board-view .pair:not(.ev) .actions { grid-column: 1; grid-row: auto; }
 }
 @media (max-width: 900px) {
     .nav, .bar-actions { display: none; }

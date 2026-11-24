@@ -274,8 +274,11 @@ test('the workflow summary stays at the top without dominating intermediate widt
     await page.setViewportSize({ width, height: 800 });
     const compact = await bounds();
     expect(compact.pair.y).toBeLessThan(compact.tbl.y);
-    expect(compact.pair.height).toBeLessThan(240);
-    await expect(panel.locator('figure.diagram')).toBeHidden();
+    expect(compact.pair.height).toBeLessThan(320);
+    const diagram = panel.locator('figure.diagram');
+    await expect(diagram).toBeVisible();
+    await diagram.getByRole('button', { name: 'Replay' }).click();
+    expect(await playing(diagram)).toBeGreaterThan(0);
     await expect(panel.locator('.ops-line')).toBeHidden();
   }
 });
