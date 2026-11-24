@@ -247,6 +247,39 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(next).toBeFocused();
 });
 
+test('the workflow summary stays at the top without dominating intermediate widths', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/#agent-workflows');
+  const heading = page.locator('#macro-view > .t-head'),
+    panel = page.locator('section.pair'),
+    table = page.locator('#macro-view > .tbl');
+  const bounds = async () => {
+    const [head, pair, tbl] = await Promise.all([
+      heading.boundingBox(),
+      panel.boundingBox(),
+      table.boundingBox(),
+    ]);
+    expect(head).not.toBeNull();
+    expect(pair).not.toBeNull();
+    expect(tbl).not.toBeNull();
+    return { head: head!, pair: pair!, tbl: tbl! };
+  };
+
+  const wide = await bounds();
+  expect(Math.abs(wide.pair.y - wide.head.y)).toBeLessThan(2);
+
+  for (const width of [1050, 840]) {
+    await page.setViewportSize({ width, height: 800 });
+    const compact = await bounds();
+    expect(compact.pair.y).toBeLessThan(compact.tbl.y);
+    expect(compact.pair.height).toBeLessThan(240);
+    await expect(panel.locator('figure.diagram')).toBeHidden();
+    await expect(panel.locator('.ops-line')).toBeHidden();
+  }
+});
+
 test('cell evidence steps through the ranking by keyboard and Escape returns to the stepped cell', async ({
   page,
 }) => {
