@@ -252,6 +252,9 @@ test('the workflow summary stays at the top without dominating intermediate widt
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#agent-workflows');
+  await expect(page.locator('#leaderboard-title')).toHaveText(
+    'Is your database really agent-ready?',
+  );
   const heading = page.locator('#macro-view > .t-head'),
     panel = page.locator('section.pair'),
     table = page.locator('#macro-view > .tbl');
@@ -359,9 +362,7 @@ test('phone ranking shows elapsed seconds and identifies illustrative evidence',
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/#ranking?workflow=rl_env');
-  await expect(page.locator('#host-note')).toContainText(
-    'not benchmark measurements',
-  );
+  await expect(page.locator('#host-note')).toHaveClass(/sr-only/);
   const row = page.locator('.rank-t tbody tr').first(),
     seconds = row.locator('td.num').first();
   await expect(seconds).toHaveText('38.400');
@@ -647,7 +648,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   const view = page.locator('#ranking-view'),
     table = view.locator('.rank-t tbody');
   const about = view.locator('section.pair');
-  await expect(about.locator('#p-title')).toHaveText('Workflow anatomy');
+  await expect(about.locator('#p-title')).toHaveText('About this workflow');
   const story = (await about.locator('.story').boundingBox())!,
     diagram = (await about.locator('figure.diagram').boundingBox())!;
   expect(story.y).toBeLessThan(diagram.y);

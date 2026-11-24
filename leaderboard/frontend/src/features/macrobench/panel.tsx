@@ -41,7 +41,7 @@ function WorkflowPanel({
     <>
       <div className="p-top">
         <h2 id="p-title" tabIndex={-1}>
-          {detail ? 'Workflow anatomy' : spec.name}
+          {detail ? 'About this workflow' : spec.name}
         </h2>
         <Stepper
           position={keys.indexOf(workflowKey) + 1}

@@ -5,8 +5,8 @@ import type { ViewName } from './state';
 
 const HEADINGS = {
   leaderboard: [
-    'Compare database branching.',
-    'Systems, measurements, and the evidence behind each result.',
+    'Is your database really agent-ready?',
+    'Fast branch operations are not enough. Compare six end-to-end agent workflows, then inspect the evidence behind every result.',
   ],
   workflows: [
     'Explore agent workflows.',

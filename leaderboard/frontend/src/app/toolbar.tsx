@@ -134,9 +134,7 @@ function BoardSearch() {
 export function HardwareControls() {
   const { bootstrap, state, dispatch } = useApp(),
     hosts = useMemo(() => hostsFor(bootstrap), [bootstrap]),
-    unrecorded = isUnrecordedHost(state.host),
-    selected = hosts.find(([key]) => key === state.host)?.[1],
-    demoNote = selected?.demo ? selected.note : undefined;
+    unrecorded = isUnrecordedHost(state.host);
   const note = !hosts.length
     ? 'No published hardware configurations.'
     : unrecorded
@@ -164,11 +162,9 @@ export function HardwareControls() {
       <p
         id="host-note"
         role="status"
-        className={
-          !hosts.length || unrecorded || demoNote ? 'host-note' : 'sr-only'
-        }
+        className={!hosts.length || unrecorded ? 'host-note' : 'sr-only'}
       >
-        {demoNote ?? note}
+        {note}
       </p>
     </div>
   );

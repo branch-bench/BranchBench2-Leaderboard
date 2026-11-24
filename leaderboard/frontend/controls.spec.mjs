@@ -69,7 +69,7 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await expect(host).toContainText('16 logical CPUs');
     await expect(page).toHaveURL(/host=/);
 
-    await page.getByRole('button', {name: 'Rank systems on this workflow'}).click();
+    await page.getByRole('button', {name: 'View full ranking'}).click();
     const workflows = page.getByRole('tablist', {name: 'Workflow'});
     const first = workflows.getByRole('tab', {name: 'Agentic RL environment', exact: true});
     const second = workflows.getByRole('tab', {name: 'Agent context management', exact: true});

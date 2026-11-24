@@ -139,7 +139,7 @@ code { font: max(12px, .92em)/1.5 var(--mono); }
 .crumbs { display: flex; gap: var(--s-2); align-items: center; margin-bottom: var(--s-2); font-size: var(--text-s); color: var(--muted); }
 
 /* ---------------------------------------------------------------- Controls: one row above the results, the suite or workflow first, then the host cohort, then the filters. */
-.tools { padding-block: var(--s-3); border-block: 1px solid var(--rule); display: flex; justify-content: space-between; align-items: center; gap: var(--s-3) var(--s-4); flex-wrap: wrap; }
+.tools { padding-block: var(--s-3); border-bottom: 1px solid var(--rule); display: flex; justify-content: space-between; align-items: center; gap: var(--s-3) var(--s-4); flex-wrap: wrap; }
 .tools > * { min-width: 0; }
 .tabs { display: flex; gap: var(--s-1); flex-wrap: wrap; }
 .tab { position: relative; display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); border: 0; background: none; color: var(--ink-2); font-weight: 500; transition: color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
