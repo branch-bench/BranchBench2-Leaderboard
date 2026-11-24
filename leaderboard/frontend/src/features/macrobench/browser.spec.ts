@@ -489,7 +489,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
   await expect(panel.locator('figure.diagram')).toHaveCount(0);
   await expect(panel.locator('.ops-line')).toHaveCount(0);
   await expect(
-    panel.getByRole('button', { name: 'Rank systems on this workflow' }),
+    panel.getByRole('button', { name: 'View full ranking' }),
   ).toBeVisible();
 });
 
@@ -552,9 +552,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   await rows.locator('button.cell').first().click();
   await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
   await page.keyboard.press('Escape');
-  await panel
-    .getByRole('button', { name: 'Rank systems on this workflow' })
-    .click();
+  await panel.getByRole('button', { name: 'View full ranking' }).click();
   await expect(page).toHaveURL(/#ranking\?(.+&)?q=region-only-marker/);
   const ranked = page.locator('#ranking-view .rank-t tbody tr');
   await expect(ranked).toHaveCount(1);
@@ -637,7 +635,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
   await page
     .locator('section.pair')
-    .getByRole('button', { name: 'Rank systems on this workflow' })
+    .getByRole('button', { name: 'View full ranking' })
     .click();
   await expect(page).toHaveURL(/#ranking\?workflow=ops_agent&systems=/);
   await expect(page.locator('#leaderboard-title')).toHaveText(
@@ -648,6 +646,11 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   ).toHaveAttribute('aria-selected', 'true');
   const view = page.locator('#ranking-view'),
     table = view.locator('.rank-t tbody');
+  const about = view.locator('section.pair');
+  await expect(about.locator('#p-title')).toHaveText('Workflow anatomy');
+  const story = (await about.locator('.story').boundingBox())!,
+    diagram = (await about.locator('figure.diagram').boundingBox())!;
+  expect(story.y).toBeLessThan(diagram.y);
   await expect(view).toContainText(
     'The leaderboard filters hide some systems.',
   );
@@ -692,7 +695,7 @@ test('moving between the board and the ranking view focuses the page heading', a
   const heading = page.locator('#leaderboard-title');
   await page
     .locator('section.pair')
-    .getByRole('button', { name: 'Rank systems on this workflow' })
+    .getByRole('button', { name: 'View full ranking' })
     .click();
   await expect(page.locator('#ranking-view')).toBeVisible();
   await expect(heading).toHaveText('Agentic RL environment');

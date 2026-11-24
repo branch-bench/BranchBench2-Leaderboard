@@ -41,7 +41,7 @@ function WorkflowPanel({
     <>
       <div className="p-top">
         <h2 id="p-title" tabIndex={-1}>
-          {detail ? 'About this workflow' : spec.name}
+          {detail ? 'Workflow anatomy' : spec.name}
         </h2>
         <Stepper
           position={keys.indexOf(workflowKey) + 1}
@@ -74,6 +74,7 @@ function WorkflowPanel({
         </div>
       )}
       {!detail && spec.caption && <p className="lede">{spec.caption}</p>}
+      {detail && spec.story && <p className="story">{spec.story}</p>}
       {spec.diagram && (
         <BranchDiagram
           spec={spec.diagram}
@@ -81,7 +82,6 @@ function WorkflowPanel({
           description={spec.alt}
         />
       )}
-      {detail && spec.story && <p className="story">{spec.story}</p>}
       {spec.ops.length > 0 && (
         <p className="ops-line">
           <b>Operations:</b> {spec.ops.join(', ')}.
@@ -102,7 +102,7 @@ function WorkflowPanel({
       ) : (
         <div className="actions">
           <button type="button" className="btn rank-action" onClick={onRank}>
-            Rank systems on this workflow
+            View full ranking
           </button>
         </div>
       )}
