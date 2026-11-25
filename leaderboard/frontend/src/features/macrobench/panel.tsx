@@ -36,19 +36,22 @@ function WorkflowPanel({
   onRank?: () => void;
 }) {
   const { keys, workflow } = useCatalog(),
-    spec = workflow(workflowKey);
+    spec = workflow(workflowKey),
+    scenarioStepper = (
+      <Stepper
+        position={keys.indexOf(workflowKey) + 1}
+        total={keys.length}
+        label="Workflow"
+        onStep={onStep}
+      />
+    );
   return (
     <>
       <div className="p-top">
         <h2 id="p-title" tabIndex={-1}>
           {detail ? 'About this workflow' : spec.name}
         </h2>
-        <Stepper
-          position={keys.indexOf(workflowKey) + 1}
-          total={keys.length}
-          label="Workflow"
-          onStep={onStep}
-        />
+        {detail && scenarioStepper}
       </div>
       {!detail && spec.diagram && (
         <BranchDiagram
@@ -61,7 +64,7 @@ function WorkflowPanel({
         <div className="best">
           {best ? (
             <>
-              <p className="best-label">Fastest verified result</p>
+              <p className="best-label">Wall-clock elapsed time</p>
               <p className="best-system">{best.campaign.system}</p>
               <p className="best-reading">
                 {fixed(best.time)} <span>s</span>
@@ -71,7 +74,7 @@ function WorkflowPanel({
                 className="link"
                 onClick={() => onOpen(best.campaign)}
               >
-                Open {best.campaign.system} evidence
+                Invariant checks
               </button>
             </>
           ) : (
@@ -86,7 +89,7 @@ function WorkflowPanel({
           className="workflow-method"
           aria-labelledby={`workflow-steps-${workflowKey}`}
         >
-          <h3 id={`workflow-steps-${workflowKey}`}>Workflow steps</h3>
+          <h3 id={`workflow-steps-${workflowKey}`}>Branching operations</h3>
           <ol className="workflow-steps">
             {spec.steps.map((step) => (
               <li key={step}>{step}</li>
@@ -121,8 +124,9 @@ function WorkflowPanel({
         </div>
       ) : (
         <div className="actions">
+          {scenarioStepper}
           <button type="button" className="btn rank-action" onClick={onRank}>
-            View system ranking
+            End-to-end performance
           </button>
         </div>
       )}

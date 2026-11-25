@@ -23,12 +23,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     name: 'Agentic RL environment',
     head: ['Agentic RL', 'environment'],
     caption:
-      'Try several repair paths from a faulty task state, compare their results, then discard the branches.',
+      'This scenario stresses bursty branch creation and deletion, and isolation across large numbers of related branches.',
     steps: [
-      'Branch from a seeded commit and commit the injected fault.',
-      'Create repair branches A and B from the fault commit.',
-      'Compare each repair tip with the fault commit.',
-      'Delete the task and repair branches without merging.',
+      'S tasks, each in a separate branch',
+      'The agent in each branch executes tree-based exploration',
+      'diffs between its T leaves and the initial state',
+      'The task’s branches are then deleted',
     ],
     ops: [
       'branch from a recorded commit',
@@ -37,18 +37,18 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'diff',
       'delete',
     ],
-    alt: 'main keeps only its seeded commits; a task branch leaves the current main commit and commits the injected fault; repair paths A and B each branch from that same task commit in turn, a representative example since later rollouts may fork recorded history of earlier rollouts, and commit checkpoints as configured; every repair tip is checked across branches and diffed against the task commit; the task and repair branches are deleted without merging.',
+    alt: 'This scenario stresses bursty branch creation and deletion, and isolation across large numbers of related branches.',
     story:
-      'A task branch commits a fault. Repair branches A and B start from that commit, and each repair tip is compared with it before every temporary branch is deleted.',
+      'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
     diagram: {
       main: 0,
-      lanes: ['main', 'task', 'repair A', 'repair B'],
+      lanes: ['main', 'task', 'rollout 1', 'rollout 2'],
       // prettier-ignore -- one row of marks per lane keeps the timeline readable
       cmd: [
         ['s', 0, 0, 1],
         ['c', 0, 0.05],
         ['c', 0, 0.17],
-        ['n', 0, 0, 'seeded state'],
+        ['n', 0, 0, 'initial state'],
         ['f', 0, 0.17, 1, 0.31],
         ['s', 1, 0.31, 0.9],
         ['c', 1, 0.31],
@@ -64,7 +64,6 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
         ['c', 3, 0.62],
         ['c', 3, 0.74],
         ['e', 3, 0.9],
-        ['n', 3, 1, 'temporary refs released; main unchanged', 'be'],
       ],
     },
   },

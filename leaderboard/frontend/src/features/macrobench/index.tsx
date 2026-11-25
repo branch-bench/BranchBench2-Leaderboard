@@ -143,7 +143,7 @@ export function MacrobenchView() {
             <p className="m-route">
               Sorted by <strong>{workflow(rank).name}</strong>.{' '}
               <button type="button" className="link" onClick={toRanking}>
-                View system ranking
+                End-to-end performance
               </button>
             </p>
           )}

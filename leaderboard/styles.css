@@ -404,6 +404,7 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .table-tools .board-controls { flex: 0 1 auto; max-width: 100%; }
 .table-tools .filter-bar { justify-content: flex-end; margin-top: var(--s-2); }
 .pair .actions { margin-top: var(--s-4); }
+.pair .actions:has(.rank-action) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; width: 100%; gap: var(--s-3); }
 .board-view .pair:not(.ev) .p-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .p-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .p-top h2 { margin: 0; font-size: var(--text-l); }
@@ -1120,11 +1121,14 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .workflow-method { grid-column: 1; max-width: 68ch; margin: 0; }
     .board-view .pair:not(.ev) .ops-line { display: none; }
     .board-view .pair:not(.ev) .actions { grid-column: 2; grid-row: 2 / 4; align-self: end; margin: 0; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(0, 36rem) minmax(16rem, 22rem); grid-template-areas: "top top" "diagram best" "diagram method" "diagram actions"; column-gap: var(--s-6); align-items: start; justify-content: center; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .p-top { grid-area: top; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best { grid-area: best; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(19rem, 28rem) minmax(20rem, 32rem); grid-template-areas: "diagram top" "diagram best" "diagram method" "diagram actions"; gap: var(--s-2) var(--s-6); align-items: start; justify-content: center; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .p-top { grid-area: top; display: block; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best { grid-area: best; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label label label" "system evidence time"; align-items: center; gap: var(--s-1) var(--s-3); }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best .link { padding-top: 0; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-method { grid-area: method; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: start; width: 100%; margin: 0; padding-block: 0; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-method h3 { margin-bottom: var(--s-1); }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1) var(--s-5); }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .actions { grid-area: actions; align-self: end; }
 }
 @media (min-width: 761px) and (max-width: 1199px) {

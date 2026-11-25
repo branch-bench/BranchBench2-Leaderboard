@@ -162,11 +162,7 @@ export function BranchDiagram({
   const height = TOP + GAP * (spec.lanes.length - 1) + 30;
   return (
     <figure ref={ref} className="diagram">
-      <svg
-        viewBox={`0 0 ${WIDTH} ${height}`}
-        role="img"
-        aria-label={`Workflow branch history for ${name}`}
-      >
+      <svg viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label={name}>
         <desc>{description}</desc>
         {marks(spec)}
       </svg>

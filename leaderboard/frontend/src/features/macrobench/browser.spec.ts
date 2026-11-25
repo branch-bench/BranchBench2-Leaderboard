@@ -220,7 +220,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
     panel.getByRole('button', { name: 'Previous workflow' }),
   ).toBeDisabled();
   await expect(diagram.getByRole('img')).toHaveAccessibleName(
-    'Workflow branch history for Agentic RL environment',
+    'Agentic RL environment',
   );
   await expect(diagram.locator('.fig-foot > span')).toHaveCount(0);
   await expect(panel.locator('.workflow-steps > li')).toHaveCount(4);
@@ -295,21 +295,53 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     expect(Math.abs(compact.pair.x - compact.head.x)).toBeLessThan(2);
     expect(Math.abs(compact.pair.width - compact.head.width)).toBeLessThan(2);
     const diagram = panel.locator('figure.diagram'),
-      method = panel.locator('.workflow-method');
+      method = panel.locator('.workflow-method'),
+      title = panel.locator('.p-top'),
+      actions = panel.locator('.actions'),
+      stepper = actions.locator('.stepper'),
+      rankAction = actions.locator('.rank-action');
     await expect(diagram).toBeVisible();
-    const [drawing, procedure, controls, results] = await Promise.all([
+    await expect(panel.locator('.p-top .stepper')).toHaveCount(0);
+    await expect(stepper).toHaveCount(1);
+    const [
+      drawing,
+      procedure,
+      panelTitle,
+      panelActions,
+      panelStepper,
+      ranking,
+      controls,
+      results,
+    ] = await Promise.all([
       diagram.boundingBox(),
       method.boundingBox(),
+      title.boundingBox(),
+      actions.boundingBox(),
+      stepper.boundingBox(),
+      rankAction.boundingBox(),
       tableTools.boundingBox(),
       resultTable.boundingBox(),
     ]);
     expect(drawing).not.toBeNull();
     expect(procedure).not.toBeNull();
+    expect(panelTitle).not.toBeNull();
+    expect(panelActions).not.toBeNull();
+    expect(panelStepper).not.toBeNull();
+    expect(ranking).not.toBeNull();
     expect(controls).not.toBeNull();
     expect(results).not.toBeNull();
     expect(drawing!.x).toBeLessThan(procedure!.x);
-    expect(drawing!.width).toBeGreaterThan(procedure!.width);
-    expect(compact.pair.height).toBeLessThan(460);
+    expect(drawing!.x + drawing!.width).toBeLessThanOrEqual(panelTitle!.x);
+    expect(panelActions!.x).toBeGreaterThan(drawing!.x);
+    expect(drawing!.height).toBeLessThan(240);
+    expect(compact.pair.height).toBeLessThan(380);
+    expect(
+      Math.abs(
+        panelStepper!.y +
+          panelStepper!.height / 2 -
+          (ranking!.y + ranking!.height / 2),
+      ),
+    ).toBeLessThan(2);
     expect(controls!.y + controls!.height).toBeLessThanOrEqual(results!.y);
     expect(results!.y - (controls!.y + controls!.height)).toBeLessThan(4);
     await diagram.getByRole('button', { name: 'Replay' }).click();
@@ -529,7 +561,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
   await expect(panel.locator('figure.diagram')).toHaveCount(0);
   await expect(panel.locator('.ops-line')).toHaveCount(0);
   await expect(
-    panel.getByRole('button', { name: 'View system ranking' }),
+    panel.getByRole('button', { name: 'End-to-end performance' }),
   ).toBeVisible();
 });
 
@@ -592,7 +624,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   await rows.locator('button.cell').first().click();
   await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
   await page.keyboard.press('Escape');
-  await panel.getByRole('button', { name: 'View system ranking' }).click();
+  await panel.getByRole('button', { name: 'End-to-end performance' }).click();
   await expect(page).toHaveURL(/#ranking\?(.+&)?q=region-only-marker/);
   const ranked = page.locator('#ranking-view .rank-t tbody tr');
   await expect(ranked).toHaveCount(1);
@@ -677,7 +709,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
   await page
     .locator('section.pair')
-    .getByRole('button', { name: 'View system ranking' })
+    .getByRole('button', { name: 'End-to-end performance' })
     .click();
   await expect(page).toHaveURL(/#ranking\?workflow=ops_agent&systems=/);
   await expect(page.locator('#leaderboard-title')).toHaveText(
@@ -739,7 +771,7 @@ test('moving between the board and the ranking view focuses the page heading', a
   const heading = page.locator('#leaderboard-title');
   await page
     .locator('section.pair')
-    .getByRole('button', { name: 'View system ranking' })
+    .getByRole('button', { name: 'End-to-end performance' })
     .click();
   await expect(page.locator('#ranking-view')).toBeVisible();
   await expect(heading).toHaveText('Agentic RL environment');
