@@ -1,11 +1,10 @@
 import { useMemo } from 'react';
-import { FilterChips } from '../components/filter-chips';
 import { Icon } from '../components/icon';
 import { Select } from '../components/select';
-import { activeFilterCount } from '../domain/filter';
 import { hostLabel, hostsFor, isUnrecordedHost } from '../domain/host';
 import { useCatalog } from '../features/macrobench/hooks';
 import { ScoreInputs } from '../features/microbench';
+import { BoardControls } from './board-controls';
 import { useApp } from './context';
 import type { SuiteName, ViewName } from './state';
 
@@ -92,44 +91,6 @@ function WorkflowTabs() {
   );
 }
 
-/** Search and the filter disclosure for the suite on the board. */
-function BoardSearch() {
-  const { state, dispatch } = useApp(),
-    { suite } = state,
-    { search, filters, filtersOpen } = state[suite],
-    active = activeFilterCount(filters);
-  return (
-    <>
-      <label className="field search">
-        <Icon kind="search" />
-        <span className="sr-only">Search systems and configurations</span>
-        <input
-          id="matrix-search"
-          type="search"
-          placeholder="Search systems"
-          autoComplete="off"
-          value={search}
-          onChange={(event) =>
-            dispatch({ type: 'search', suite, search: event.target.value })
-          }
-        />
-      </label>
-      <button
-        type="button"
-        className="btn line"
-        id="matrix-filter-toggle"
-        aria-expanded={filtersOpen}
-        aria-controls={`${suite}-filters`}
-        onClick={() => dispatch({ type: 'toggleFilters', suite })}
-      >
-        <Icon kind="filters" />
-        Filters
-        {active > 0 && <span className="count">{active}</span>}
-      </button>
-    </>
-  );
-}
-
 /** Host selection defines the comparison cohort. Search and filters only narrow it. */
 export function HardwareControls() {
   const { bootstrap, state, dispatch } = useApp(),
@@ -171,11 +132,18 @@ export function HardwareControls() {
 }
 
 export function Toolbar({ view }: { view: ViewName }) {
-  const { state, dispatch } = useApp();
+  const { state } = useApp();
   if (view === 'ranking')
     return (
       <div className="tools">
         <WorkflowTabs />
+        <HardwareControls />
+      </div>
+    );
+  if (view === 'workflows')
+    return (
+      <div className="tools tools-host-only">
+        <HardwareControls />
       </div>
     );
   if (view !== 'leaderboard') return null;
@@ -183,21 +151,12 @@ export function Toolbar({ view }: { view: ViewName }) {
     <>
       <div className="tools">
         <SuiteTabs />
-        <div className="controls">
-          <BoardSearch />
-        </div>
+        <HardwareControls />
       </div>
-      {state[state.suite].filtersOpen && (
-        <FilterChips
-          id={`${state.suite}-filters`}
-          chipPrefix={`${state.suite}-`}
-          filters={state[state.suite].filters}
-          onChange={(filters) =>
-            dispatch({ type: 'filters', suite: state.suite, filters })
-          }
-        >
-          {state.suite === 'micro' && <ScoreInputs />}
-        </FilterChips>
+      {state.suite === 'micro' && (
+        <BoardControls>
+          <ScoreInputs />
+        </BoardControls>
       )}
     </>
   );

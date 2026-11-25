@@ -13,7 +13,7 @@ import { EvidenceDialog } from './evidence-dialog';
 import { PageHead } from './page-head';
 import { viewFor } from './routes';
 import { SiteFooter } from './site-footer';
-import { HardwareControls, Toolbar } from './toolbar';
+import { Toolbar } from './toolbar';
 import { TopBar } from './top-bar';
 
 function MethodologyView() {
@@ -58,7 +58,6 @@ function Shell() {
         <div id="leaderboard">
           <div className="workspace-heading">
             <PageHead view={view} />
-            <HardwareControls />
           </div>
           <Toolbar view={view} />
           {view === 'leaderboard' &&

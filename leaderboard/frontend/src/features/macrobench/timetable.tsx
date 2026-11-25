@@ -132,6 +132,11 @@ export function Timetable({
                       {line}
                     </span>
                   ))}
+                  {on && (
+                    <span className="head-order" aria-hidden="true">
+                      {descending ? 'Slowest first' : 'Fastest first'}
+                    </span>
+                  )}
                 </button>
               </th>
             );

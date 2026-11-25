@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BoardControls } from '../../app/board-controls';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
 import { Ramp } from '../../components/marks';
@@ -131,12 +132,18 @@ export function MacrobenchView() {
           </p>
         </div>
         <div className="tbl">
-          <div className="table-caption">Seconds, verified attempts only</div>
+          <div className="table-tools">
+            <p className="table-caption">
+              Completion time in seconds. The table shows a time only when every
+              expected work unit and applicable correctness check passes.
+            </p>
+            <BoardControls />
+          </div>
           {rows.length > 0 && (
             <p className="m-route">
               Sorted by <strong>{workflow(rank).name}</strong>.{' '}
               <button type="button" className="link" onClick={toRanking}>
-                Rank systems
+                View system ranking
               </button>
             </p>
           )}
@@ -172,11 +179,12 @@ export function MacrobenchView() {
             <div className="key" aria-label="Key">
               <p>
                 <Ramp />
-                Five steps per column, fastest darkest
+                Five color steps per column. Darker cells are faster.
               </p>
               <p>
                 <span className="plate-chip" aria-hidden="true" />
-                Sorted column. Pick a head to sort, again to reverse.
+                The blue column is sorted. Select a column title to sort by it.
+                Select it again to reverse the order.
               </p>
               {sample !== null && (
                 <p>

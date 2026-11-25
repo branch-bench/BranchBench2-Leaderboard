@@ -246,7 +246,7 @@ function DotTip({
 }
 
 /**
- * Who leads where: each system is one line through its rank in every workflow, with names at both ends and each
+ * System rank by workflow: each system is one line through its rank in every workflow, with names at both ends and each
  * dot in its cell's ColorBrewer class. Rank and Gap to fastest morph into each other, and the chart draws itself once.
  */
 export function RankChart({
@@ -324,7 +324,7 @@ export function RankChart({
     <section className="ranks" aria-labelledby="rank-title">
       <div className="ranks-top">
         <div>
-          <h2 id="rank-title">Who leads where</h2>
+          <h2 id="rank-title">System rank by workflow</h2>
           <p className="story" id="rank-story" aria-live="polite">
             {story}
           </p>

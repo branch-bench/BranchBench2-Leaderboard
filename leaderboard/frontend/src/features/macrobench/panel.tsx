@@ -18,7 +18,7 @@ import { useCatalog } from './hooks';
 import { useCrossfade, type Result } from './result';
 import type { MacroRecord, WorkflowKey } from './types';
 
-/** The sorted workflow beside the table: what it does, its branch history, its operations and its fastest result. */
+/** The sorted workflow above the table: its branch history, procedure, and fastest result. */
 function WorkflowPanel({
   workflowKey,
   best,
@@ -50,13 +50,19 @@ function WorkflowPanel({
           onStep={onStep}
         />
       </div>
+      {!detail && spec.diagram && (
+        <BranchDiagram
+          spec={spec.diagram}
+          name={spec.name}
+          description={spec.alt}
+        />
+      )}
       {!detail && (
         <div className="best">
           {best ? (
             <>
-              <p>
-                Fastest: <strong>{best.campaign.system}</strong>
-              </p>
+              <p className="best-label">Fastest verified result</p>
+              <p className="best-system">{best.campaign.system}</p>
               <p className="best-reading">
                 {fixed(best.time)} <span>s</span>
               </p>
@@ -65,24 +71,38 @@ function WorkflowPanel({
                 className="link"
                 onClick={() => onOpen(best.campaign)}
               >
-                Open its evidence
+                Open {best.campaign.system} evidence
               </button>
             </>
           ) : (
-            'No system on screen has a verified attempt at this workflow.'
+            <p className="best-empty">
+              No system on screen has a verified attempt at this workflow.
+            </p>
           )}
         </div>
       )}
-      {!detail && spec.caption && <p className="lede">{spec.caption}</p>}
+      {!detail && spec.steps.length > 0 && (
+        <section
+          className="workflow-method"
+          aria-labelledby={`workflow-steps-${workflowKey}`}
+        >
+          <h3 id={`workflow-steps-${workflowKey}`}>Workflow steps</h3>
+          <ol className="workflow-steps">
+            {spec.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </section>
+      )}
       {detail && spec.story && <p className="story">{spec.story}</p>}
-      {spec.diagram && (
+      {detail && spec.diagram && (
         <BranchDiagram
           spec={spec.diagram}
           name={spec.name}
           description={spec.alt}
         />
       )}
-      {spec.ops.length > 0 && (
+      {detail && spec.ops.length > 0 && (
         <p className="ops-line">
           <b>Operations:</b> {spec.ops.join(', ')}.
         </p>
@@ -102,7 +122,7 @@ function WorkflowPanel({
       ) : (
         <div className="actions">
           <button type="button" className="btn rank-action" onClick={onRank}>
-            View full ranking
+            View system ranking
           </button>
         </div>
       )}

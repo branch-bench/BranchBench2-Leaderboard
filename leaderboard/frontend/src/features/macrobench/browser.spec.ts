@@ -220,8 +220,10 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
     panel.getByRole('button', { name: 'Previous workflow' }),
   ).toBeDisabled();
   await expect(diagram.getByRole('img')).toHaveAccessibleName(
-    'Illustrative branch history for Agentic RL environment',
+    'Workflow branch history for Agentic RL environment',
   );
+  await expect(diagram.locator('.fig-foot > span')).toHaveCount(0);
+  await expect(panel.locator('.workflow-steps > li')).toHaveCount(4);
   await expect(diagram).toHaveClass(/\bplay\b/);
   await settle(diagram);
   expect(await playing(diagram)).toBe(0);
@@ -232,7 +234,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await page.keyboard.press('Enter');
   await expect(page.locator('#p-title')).toHaveText('Agent context management');
   await expect(position).toHaveText('2 of 6');
-  await expect(page.locator('#macro-table th.plate')).toHaveText(
+  await expect(page.locator('#macro-table th.plate')).toContainText(
     'Agent context management',
   );
   await expect(page).toHaveURL(/workflow=context_mgmt/);
@@ -247,7 +249,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(next).toBeFocused();
 });
 
-test('the workflow summary stays above the table without dominating wide or intermediate widths', async ({
+test('the workflow diagram leads the panel and the table controls stay with the table', async ({
   page,
 }) => {
   await page.goto('/#agent-workflows');
@@ -256,7 +258,18 @@ test('the workflow summary stays above the table without dominating wide or inte
   );
   const heading = page.locator('#macro-view > .t-head'),
     panel = page.locator('section.pair'),
-    table = page.locator('#macro-view > .tbl');
+    table = page.locator('#macro-view > .tbl'),
+    tableTools = table.locator('.table-tools'),
+    resultTable = page.locator('#macro-table');
+  await expect(
+    page.locator('.workspace-heading #hardware-controls'),
+  ).toHaveCount(0);
+  await expect(page.locator('.tools #hardware-controls')).toHaveCount(1);
+  await expect(table.locator('#matrix-search')).toHaveCount(1);
+  await expect(table.locator('#matrix-filter-toggle')).toHaveCount(1);
+  await expect(table.locator('.table-caption')).toHaveText(
+    'Completion time in seconds. The table shows a time only when every expected work unit and applicable correctness check passes.',
+  );
   const bounds = async () => {
     const [head, pair, tbl] = await Promise.all([
       heading.boundingBox(),
@@ -281,12 +294,27 @@ test('the workflow summary stays above the table without dominating wide or inte
     );
     expect(Math.abs(compact.pair.x - compact.head.x)).toBeLessThan(2);
     expect(Math.abs(compact.pair.width - compact.head.width)).toBeLessThan(2);
-    expect(compact.pair.height).toBeLessThan(320);
-    const diagram = panel.locator('figure.diagram');
+    const diagram = panel.locator('figure.diagram'),
+      method = panel.locator('.workflow-method');
     await expect(diagram).toBeVisible();
+    const [drawing, procedure, controls, results] = await Promise.all([
+      diagram.boundingBox(),
+      method.boundingBox(),
+      tableTools.boundingBox(),
+      resultTable.boundingBox(),
+    ]);
+    expect(drawing).not.toBeNull();
+    expect(procedure).not.toBeNull();
+    expect(controls).not.toBeNull();
+    expect(results).not.toBeNull();
+    expect(drawing!.x).toBeLessThan(procedure!.x);
+    expect(drawing!.width).toBeGreaterThan(procedure!.width);
+    expect(compact.pair.height).toBeLessThan(460);
+    expect(controls!.y + controls!.height).toBeLessThanOrEqual(results!.y);
+    expect(results!.y - (controls!.y + controls!.height)).toBeLessThan(4);
     await diagram.getByRole('button', { name: 'Replay' }).click();
     expect(await playing(diagram)).toBeGreaterThan(0);
-    await expect(panel.locator('.ops-line')).toBeHidden();
+    await expect(panel.locator('.ops-line')).toHaveCount(0);
   }
 });
 
@@ -417,7 +445,7 @@ test('reduced motion shows the final branch history and moves rows and lines at 
   expect(await frame()).toEqual(still);
 
   await page.locator('#sort-ops_agent').click();
-  await expect(page.locator('#macro-table th.plate')).toHaveText(
+  await expect(page.locator('#macro-table th.plate')).toContainText(
     'Operations agent',
   );
   expect(
@@ -501,7 +529,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
   await expect(panel.locator('figure.diagram')).toHaveCount(0);
   await expect(panel.locator('.ops-line')).toHaveCount(0);
   await expect(
-    panel.getByRole('button', { name: 'View full ranking' }),
+    panel.getByRole('button', { name: 'View system ranking' }),
   ).toBeVisible();
 });
 
@@ -564,7 +592,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   await rows.locator('button.cell').first().click();
   await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
   await page.keyboard.press('Escape');
-  await panel.getByRole('button', { name: 'View full ranking' }).click();
+  await panel.getByRole('button', { name: 'View system ranking' }).click();
   await expect(page).toHaveURL(/#ranking\?(.+&)?q=region-only-marker/);
   const ranked = page.locator('#ranking-view .rank-t tbody tr');
   await expect(ranked).toHaveCount(1);
@@ -598,7 +626,8 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
       );
   await expect(head).toHaveAccessibleName('Sort by Operations agent');
   await head.click();
-  await expect(plate).toHaveText('Operations agent');
+  await expect(plate).toContainText('Operations agent');
+  await expect(head.locator('.head-order')).toHaveText('Fastest first');
   await expect(plate).toHaveAttribute('aria-sort', 'ascending');
   await expect(head).toHaveAccessibleName(
     'Operations agent, sorted fastest first. Reverse the order',
@@ -622,6 +651,7 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
   ]);
   await head.click();
   await expect(plate).toHaveAttribute('aria-sort', 'descending');
+  await expect(head.locator('.head-order')).toHaveText('Slowest first');
   await expect(head).toHaveAccessibleName(
     'Operations agent, sorted slowest first. Reverse the order',
   );
@@ -647,7 +677,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
   await page
     .locator('section.pair')
-    .getByRole('button', { name: 'View full ranking' })
+    .getByRole('button', { name: 'View system ranking' })
     .click();
   await expect(page).toHaveURL(/#ranking\?workflow=ops_agent&systems=/);
   await expect(page.locator('#leaderboard-title')).toHaveText(
@@ -696,7 +726,9 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
     .getByRole('navigation', { name: 'Breadcrumb' })
     .getByRole('link', { name: 'Agent workflows' })
     .click();
-  await expect(page.locator('#macro-table th.plate')).toHaveText('Data agent');
+  await expect(page.locator('#macro-table th.plate')).toContainText(
+    'Data agent',
+  );
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
 });
 
@@ -707,7 +739,7 @@ test('moving between the board and the ranking view focuses the page heading', a
   const heading = page.locator('#leaderboard-title');
   await page
     .locator('section.pair')
-    .getByRole('button', { name: 'View full ranking' })
+    .getByRole('button', { name: 'View system ranking' })
     .click();
   await expect(page.locator('#ranking-view')).toBeVisible();
   await expect(heading).toHaveText('Agentic RL environment');

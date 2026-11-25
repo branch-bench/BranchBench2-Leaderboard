@@ -11,6 +11,7 @@ export interface WorkflowDefinition {
   /** The column head, broken into the lines a timetable prints. */
   readonly head: readonly string[];
   readonly caption: string;
+  readonly steps: readonly string[];
   readonly story: string;
   readonly ops: readonly string[];
   readonly alt: string;
@@ -23,6 +24,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     head: ['Agentic RL', 'environment'],
     caption:
       'Try several repair paths from a faulty task state, compare their results, then discard the branches.',
+    steps: [
+      'Branch from a seeded commit and commit the injected fault.',
+      'Create repair branches A and B from the fault commit.',
+      'Compare each repair tip with the fault commit.',
+      'Delete the task and repair branches without merging.',
+    ],
     ops: [
       'branch from a recorded commit',
       'commit checkpoints',
@@ -66,6 +73,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     head: ['Agent context', 'management'],
     caption:
       'Compare context-compaction strategies, adopt one, and later replace a rejected choice with a retained alternative.',
+    steps: [
+      'Commit interactions and a checkpoint on main.',
+      'Branch selected and retained compaction candidates from the checkpoint.',
+      'Fast-forward main to the selected candidate, then commit later work.',
+      'Revert the selected compaction and rebase main onto the retained candidate.',
+    ],
     ops: [
       'branch',
       'commit',
@@ -109,6 +122,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     head: ['Multi-agent', 'collaboration'],
     caption:
       'Agents revise the same plan independently and integrate their changes one at a time under a fixed conflict policy.',
+    steps: [
+      'Branch agents A and B from the same checkpoint on main.',
+      "Commit each agent's revisions independently.",
+      'Merge the agent branches into main one at a time under the fixed conflict policy.',
+      'Delete both agent branches.',
+    ],
     ops: ['branch', 'commit', 'merge under a fixed conflict policy', 'delete'],
     alt: 'agents A and B branch from the same shared checkpoint on main and commit their revisions independently while main keeps receiving updates that are not committed one by one; the agent branches merge into main one at a time under the fixed conflict policy, A then B being a representative order for a configurable number of agents, and how many merge commits that leaves depends on the backend; the agent branches are deleted after integration.',
     story:
@@ -147,6 +166,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     head: ['Agentic', 'development'],
     caption:
       'Build and backfill a feature while production changes, refresh the branch by rebasing, then review and discard it.',
+    steps: [
+      'Branch the feature from production and commit its schema and backfill.',
+      'Continue committing production changes while the feature develops.',
+      'Rebase the feature commits onto the latest production commit.',
+      'Review and delete the feature branch without merging it.',
+    ],
     ops: [
       'branch',
       'commit',
@@ -188,6 +213,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     head: ['Operations', 'agent'],
     caption:
       'Investigate earlier production checkpoints and attempt recovery by resetting to a selected checkpoint.',
+    steps: [
+      'Commit production checkpoints until a deployment corrupts the head.',
+      'Branch investigations from earlier checkpoints.',
+      'Compare each investigation with the corrupted head and select a checkpoint.',
+      'Reset production to the selected checkpoint and delete the investigation branches.',
+    ],
     ops: ['commit', 'branch at a historical commit', 'diff', 'reset', 'delete'],
     alt: 'production commits checkpoints under load. A bad deployment lands some commits before the head and leaves the head corrupted. Investigation branches open at earlier checkpoints, each runs the consistency checks, diffs against the corrupted head and commits its findings; production is reset to the selected investigated checkpoint, so its ref moves back along its own history to that original checkpoint, not to a findings commit, without a new commit; the investigation branches are deleted.',
     story:
@@ -226,6 +257,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     head: ['Data agent'],
     caption:
       'Validate an ingestion batch in isolation, retry from a checkpoint when needed, then rebase and merge it into the warehouse.',
+    steps: [
+      'Branch the batch from the warehouse and commit each ingestion and validation step.',
+      'Retry a failed step from an earlier checkpoint.',
+      'Rebase the completed batch onto the current warehouse branch.',
+      'Merge the batch into the warehouse and delete the batch branch.',
+    ],
     ops: [
       'branch',
       'commit',
@@ -296,6 +333,7 @@ export const workflow = (
         name: scenarios[key] ?? key,
         head: [scenarios[key] ?? key],
         caption: '',
+        steps: [],
         story: '',
         ops: [],
         alt: '',

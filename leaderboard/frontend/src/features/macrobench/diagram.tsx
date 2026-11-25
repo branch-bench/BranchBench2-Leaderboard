@@ -165,13 +165,12 @@ export function BranchDiagram({
       <svg
         viewBox={`0 0 ${WIDTH} ${height}`}
         role="img"
-        aria-label={`Illustrative branch history for ${name}`}
+        aria-label={`Workflow branch history for ${name}`}
       >
         <desc>{description}</desc>
         {marks(spec)}
       </svg>
       <figcaption className="fig-foot">
-        <span>Illustrative branch history, not a trace of any attempt.</span>
         <button type="button" className="replay" onClick={play}>
           <Icon kind="replay" />
           Replay
