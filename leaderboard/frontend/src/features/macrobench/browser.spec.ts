@@ -296,6 +296,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     expect(Math.abs(compact.pair.width - compact.head.width)).toBeLessThan(2);
     const diagram = panel.locator('figure.diagram'),
       method = panel.locator('.workflow-method'),
+      best = panel.locator('.best'),
       title = panel.locator('.p-top'),
       actions = panel.locator('.actions'),
       stepper = actions.locator('.stepper'),
@@ -306,6 +307,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     const [
       drawing,
       procedure,
+      measurement,
       panelTitle,
       panelActions,
       panelStepper,
@@ -315,6 +317,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     ] = await Promise.all([
       diagram.boundingBox(),
       method.boundingBox(),
+      best.boundingBox(),
       title.boundingBox(),
       actions.boundingBox(),
       stepper.boundingBox(),
@@ -324,6 +327,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     ]);
     expect(drawing).not.toBeNull();
     expect(procedure).not.toBeNull();
+    expect(measurement).not.toBeNull();
     expect(panelTitle).not.toBeNull();
     expect(panelActions).not.toBeNull();
     expect(panelStepper).not.toBeNull();
@@ -335,6 +339,15 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     expect(panelActions!.x).toBeGreaterThan(drawing!.x);
     expect(drawing!.height).toBeLessThan(240);
     expect(compact.pair.height).toBeLessThan(380);
+    if (width >= 1100) {
+      expect(procedure!.x).toBeLessThan(measurement!.x);
+      expect(Math.abs(panelTitle!.x - procedure!.x)).toBeLessThan(2);
+      expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
+      expect(compact.pair.height).toBeLessThan(300);
+    } else {
+      expect(Math.abs(procedure!.x - measurement!.x)).toBeLessThan(2);
+      expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
+    }
     expect(
       Math.abs(
         panelStepper!.y +
