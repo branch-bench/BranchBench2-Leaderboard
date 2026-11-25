@@ -1430,5 +1430,6 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
 
 .paper-matrix th, .paper-matrix td { min-width: 8rem; padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
 .paper-matrix tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); }
-.paper-matrix td > div { padding: .35rem .5rem; }
+.paper-reading { display: block; width: 100%; padding: .35rem .5rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.paper-reading:hover strong, .paper-reading:focus-visible strong { text-decoration: underline; }
 .paper-matrix small { display: block; }

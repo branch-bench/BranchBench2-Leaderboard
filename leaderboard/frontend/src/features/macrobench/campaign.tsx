@@ -1,6 +1,6 @@
 import { clsx } from 'clsx';
 import { useApp } from '../../app/context';
-import type { EvidenceView } from '../../app/evidence-dialog';
+import type { EvidenceView } from '../../data/types';
 import { StatusChip } from '../../components/status';
 import type { MacroEvidence } from '../../data/types';
 import { gib, ordinal, PROFILE_LABELS, seconds } from '../../domain/format';

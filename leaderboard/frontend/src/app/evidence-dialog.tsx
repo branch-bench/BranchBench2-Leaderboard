@@ -1,16 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Icon } from '../components/icon';
 import { Parts } from '../components/meta';
 import type { Evidence } from '../data/types';
 import { macroEvidence } from '../features/macrobench/campaign';
-
-/** What the dialog shows for one result: a title and subtitle, the record's body, and its raw JSON. */
-export interface EvidenceView {
-  readonly title: string;
-  readonly subtitle: readonly string[];
-  readonly source: string;
-  readonly body: ReactNode;
-}
 
 /**
  * The full record of one result in a modal dialog. It opens at the top with Close focused, and closing returns focus
@@ -42,8 +34,12 @@ export function EvidenceDialog({
     onClose();
     opener?.focus();
   };
-  const view = evidence && macroEvidence(evidence);
-  const record = evidence?.campaign;
+  const view =
+    evidence?.suite === 'micro'
+      ? evidence.view
+      : evidence && macroEvidence(evidence);
+  const record =
+    evidence?.suite === 'micro' ? evidence.record : evidence?.campaign;
   return (
     <dialog
       ref={ref}
@@ -97,7 +93,9 @@ export function EvidenceDialog({
       <footer className="dialog-foot">
         <span>
           {record?.demo
-            ? record.note
+            ? evidence?.suite === 'micro'
+              ? 'Demo run'
+              : record.note
             : 'Recorded measurements and run provenance.'}
         </span>
         {view?.source && (

@@ -40,9 +40,27 @@ test('lists exactly the v2 operations without inventing measurements from connec
   await expect(
     view.getByRole('table', { name: 'Median latency heatmap' }),
   ).toContainText('41 ms');
-  await expect(view.getByRole('listitem').first()).toContainText(
-    'illustrative',
-  );
+  await expect(view).not.toContainText('illustrative');
+  const branchCell = view.getByRole('button', { name: /^Dolt, branch,/ });
+  await branchCell.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading')).toHaveText('Dolt · branch');
+  await expect(
+    dialog.getByRole('table', { name: 'Timed repetitions' }).getByRole('row'),
+  ).toHaveCount(4);
+  await expect(
+    dialog.getByRole('link', { name: /Raw record JSON/ }),
+  ).toHaveAttribute('href', 'demo/dolt_mysql-8-micro.json');
+  await page.keyboard.press('Escape');
+  await expect(branchCell).toBeFocused();
+  const sqlCell = view.getByRole('button', {
+    name: /^Dolt, exec, SELECT \(point\)/,
+  });
+  await sqlCell.click();
+  await expect(
+    dialog.getByRole('columnheader', { name: 'Batch total' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close details' }).click();
   await expect(view).not.toContainText(
     /first query|reads & writes|score|workload breakdown/i,
   );
@@ -73,7 +91,7 @@ test('lists exactly the v2 operations without inventing measurements from connec
   );
   await expect(
     matrix.getByRole('columnheader', {
-      name: 'Dolt (illustrative)',
+      name: 'Dolt',
       exact: true,
     }),
   ).toBeVisible();
@@ -145,7 +163,7 @@ test('shows only the selected branch operation and keeps zero, unsupported and m
     view.getByRole('table', { name: 'Median latency heatmap' }),
   ).not.toContainText(/control|first query/i);
   await expect(
-    view.getByRole('columnheader', { name: 'Paper DB (illustrative)' }),
+    view.getByRole('columnheader', { name: 'Paper DB' }),
   ).toBeVisible();
   await view.getByRole('button', { name: 'delete', exact: true }).click();
   await expect(page).toHaveURL(/operation=delete/);

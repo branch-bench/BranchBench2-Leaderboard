@@ -1,5 +1,6 @@
 import { medianMs } from './median';
 import { useApp } from '../../app/context';
+import { MetaGrid } from '../../components/meta';
 import { BoardControls } from '../../app/board-controls';
 import { ScrollRegion } from '../../components/scroll-region';
 import type { Bootstrap, PublishedRecord } from '../../data/types';
@@ -36,6 +37,9 @@ interface Reading {
   storage?: number;
   status: string;
   batch?: boolean;
+  tries?: readonly (number | null)[];
+  reps?: NonNullable<VerbRecord['points']>[number]['reps'];
+  reason?: string;
 }
 
 function gridReadings(record: VerbRecord): Reading[] {
@@ -65,6 +69,8 @@ function gridReadings(record: VerbRecord): Reading[] {
             : undefined,
         storage: point.status === 'ok' ? point.storage?.p50 : undefined,
         status: point.status,
+        reps: point.reps,
+        reason: point.unsupported ?? point.errors?.[0],
         batch: axis === 'parallel',
       },
     ];
@@ -77,6 +83,7 @@ function historicalReading(record: Bootstrap['branchRuns'][number]): Reading {
     operation: 'branch',
     condition: 'Branch from head · ' + record.suite,
     ms: medianMs(record.times),
+    tries: record.times,
     status: 'ok',
   };
 }
@@ -93,10 +100,69 @@ function latency(reading: Reading) {
       ? 'Unsupported'
       : 'Failed';
 }
-const systemLabel = (record: PublishedRecord) =>
-  record.system + (record.demo ? ' (illustrative)' : '');
 const readingKey = (reading: Reading) =>
   reading.record.source + ':' + reading.operation + ':' + reading.condition;
+
+function ReadingDetails({ reading: r }: { reading: Reading }) {
+  const repetitions =
+    r.tries?.map((seconds) => ({
+      seconds,
+      status: seconds === null ? 'Not measured' : 'OK',
+    })) ??
+    r.reps?.map((rep) => ({
+      seconds: rep.latency,
+      status: rep.status ?? 'Not recorded',
+    }));
+  return (
+    <>
+      <MetaGrid
+        items={[
+          ['Condition', r.condition],
+          [
+            r.operation === 'exec' ? 'Median batch total' : 'Median latency',
+            latency(r),
+          ],
+          [
+            'Storage overhead',
+            r.storage === undefined
+              ? undefined
+              : number.format(r.storage) + ' bytes',
+          ],
+          ['Machine', r.record.machine],
+          ['Version', r.record.version],
+          ['Date', r.record.date],
+          ['Reason', r.reason],
+        ]}
+      />
+      {repetitions?.length ? (
+        <table className="detail-table" aria-label="Timed repetitions">
+          <thead>
+            <tr>
+              <th scope="col">Try</th>
+              <th scope="col">Status</th>
+              <th scope="col">
+                {r.operation === 'exec' ? 'Batch total' : 'Latency'}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {repetitions.map((rep, i) => (
+              <tr key={i}>
+                <th scope="row">{i + 1}</th>
+                <td>{rep.status}</td>
+                <td>
+                  {typeof rep.seconds === 'number'
+                    ? number.format(rep.seconds * 1000) + ' ms'
+                    : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </>
+  );
+}
 
 function Heatmap({
   readings,
@@ -105,6 +171,7 @@ function Heatmap({
   readings: Reading[];
   systems: string[];
 }) {
+  const { openEvidence } = useApp();
   const conditions = [
     ...new Set(
       readings.filter((r) => r.operation === 'exec').map((r) => r.condition),
@@ -118,7 +185,7 @@ function Heatmap({
         reading.condition,
         Math.max(maxima.get(reading.condition) ?? 0, reading.ms ?? 0),
       );
-      const system = systemLabel(reading.record);
+      const system = reading.record.system;
       const cell = cells.get(system);
       if (cell) cell.push(reading);
       else cells.set(system, [reading]);
@@ -137,21 +204,39 @@ function Heatmap({
                     (1 + (max ? Math.round((4 * r.ms) / max) : 0)) +
                     ')';
               return (
-                <div key={readingKey(r)} style={{ backgroundColor }}>
-                  {r.record.demo ? (
-                    <strong>{latency(r)}</strong>
-                  ) : (
-                    <a className="link" href={r.record.source}>
-                      {latency(r)}
-                    </a>
-                  )}
+                <button
+                  key={readingKey(r)}
+                  id={'micro-cell-' + encodeURIComponent(readingKey(r))}
+                  type="button"
+                  className="paper-reading"
+                  style={{ backgroundColor }}
+                  aria-haspopup="dialog"
+                  onClick={(event) =>
+                    openEvidence({
+                      suite: 'micro',
+                      opener: event.currentTarget.id,
+                      record: r.record,
+                      view: {
+                        title: r.record.system + ' · ' + r.operation,
+                        subtitle: [r.condition],
+                        source: r.record.source,
+                        body: <ReadingDetails reading={r} />,
+                      },
+                    })
+                  }
+                >
+                  <span className="sr-only">
+                    {r.record.system}, {r.operation},{' '}
+                    {r.operation === 'exec' ? r.condition + ', ' : ''}
+                  </span>
+                  <strong>{latency(r)}</strong>
                   {r.operation !== 'exec' && <small>{r.condition}</small>}
                   {r.storage !== undefined && (
                     <small>
                       Storage overhead: {number.format(r.storage)} bytes
                     </small>
                   )}
-                </div>
+                </button>
               );
             }) ?? (
               <span aria-label="Not measured" title="Not measured">
@@ -224,7 +309,7 @@ function Bars({ bars }: { bars: Reading[] }) {
       {bars.map((r) => (
         <li key={readingKey(r)}>
           <span>
-            {systemLabel(r.record)}
+            {r.record.system}
             {r.operation !== 'exec' ? ' · ' + r.condition : ''}
           </span>
           <span className="paper-bar-track" aria-hidden="true">
@@ -252,7 +337,7 @@ export function MicrobenchView() {
   const records = grid.filter(visible),
     branches = historical.filter(visible);
   const systems = Array.from(
-    new Set([...records, ...branches].map(systemLabel)),
+    new Set([...records, ...branches].map((record) => record.system)),
   );
   const readings = [
     ...records.flatMap(gridReadings),
@@ -264,6 +349,7 @@ export function MicrobenchView() {
         condition:
           row.statement + ' · ' + row.batch.toLocaleString('en-US') + ' calls',
         ms: medianMs(row.tries),
+        tries: row.tries,
         status: 'ok',
       })),
     ),

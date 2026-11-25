@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type {
   MacroRecord,
   VerbRecord,
@@ -56,10 +57,23 @@ export interface Bootstrap {
   };
 }
 /** The result whose evidence the dialog shows, and the id of the control that opened it. */
-export interface Evidence {
+export interface MacroEvidence {
   readonly suite: 'macro';
   readonly campaign: MacroRecord;
   readonly workflow: WorkflowKey;
   readonly opener: string;
 }
-export type MacroEvidence = Evidence;
+export interface EvidenceView {
+  readonly title: string;
+  readonly subtitle: readonly string[];
+  readonly source: string;
+  readonly body: ReactNode;
+}
+export type Evidence =
+  | MacroEvidence
+  | {
+      suite: 'micro';
+      opener: string;
+      record: PublishedRecord;
+      view: EvidenceView;
+    };
