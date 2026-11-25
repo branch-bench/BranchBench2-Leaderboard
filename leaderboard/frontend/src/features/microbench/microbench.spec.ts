@@ -78,18 +78,14 @@ test('lists exactly the v2 operations without inventing measurements from connec
     }),
   ).toBeVisible();
   await expect(
-    matrix
-      .getByRole('row')
-      .filter({
-        has: page.getByRole('rowheader', { name: 'branch', exact: true }),
-      }),
+    matrix.getByRole('row').filter({
+      has: page.getByRole('rowheader', { name: 'branch', exact: true }),
+    }),
   ).toContainText('41 ms');
   await expect(
-    matrix
-      .getByRole('row')
-      .filter({
-        has: page.getByRole('rowheader', { name: 'commit', exact: true }),
-      }),
+    matrix.getByRole('row').filter({
+      has: page.getByRole('rowheader', { name: 'commit', exact: true }),
+    }),
   ).toContainText('—');
   await view.getByRole('link', { name: 'Microbenchmark methodology' }).click();
   await expect(page.locator('#micro-methodology')).toContainText(
