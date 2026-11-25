@@ -36,7 +36,28 @@ test('lists exactly the v2 operations without inventing measurements from connec
     view.getByRole('heading', { name: 'Median latency bar chart' }),
   ).toBeVisible();
   await view.getByRole('button', { name: 'commit', exact: true }).click();
-  await expect(view.getByRole('table')).toHaveCount(0);
+  const matrix = view.getByRole('table', { name: 'Median latency heatmap' });
+  await expect(matrix.getByRole('rowheader')).toHaveText([
+    'branch',
+    'commit',
+    'reset',
+    'diff',
+    'merge',
+    'rebase',
+    'revert',
+    'delete',
+  ]);
+  await expect(matrix.getByRole('columnheader').first()).toHaveText(
+    'Branch operation',
+  );
+  await expect(
+    matrix.getByRole('columnheader', {
+      name: 'Dolt (illustrative)',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(matrix.getByRole('row').nth(1)).toContainText('41 ms');
+  await expect(matrix.getByRole('row').nth(2)).toContainText('—');
   await view.getByRole('link', { name: 'Microbenchmark methodology' }).click();
   await expect(page.locator('#micro-methodology')).toContainText(
     'Median latency',
@@ -75,20 +96,20 @@ test('shows only the selected branch operation and keeps zero, unsupported and m
   const view = page.locator('#micro-view');
   await expect(view.getByRole('table')).toContainText('Live branches: 8');
   await expect(view.getByRole('table')).toContainText('12.5 ms');
-  await expect(view.getByRole('listitem')).toHaveCount(2);
-  await expect(view.getByRole('listitem').first()).toContainText('12.5 ms');
-  await expect(view.getByRole('cell', { name: '12.5 ms' })).toHaveCSS(
-    'background-color',
-    'rgb(158, 202, 225)',
-  );
+  await expect(
+    view.getByRole('listitem').filter({ hasText: 'Paper DB' }),
+  ).toHaveCount(2);
+  await expect(
+    view.getByRole('listitem').filter({ hasText: 'Paper DB' }).first(),
+  ).toContainText('12.5 ms');
   await expect(view.getByRole('table')).toContainText('0 bytes');
-  await expect(view.getByRole('table')).toContainText('Not measured');
+  await expect(view.getByRole('table')).toContainText('—');
   await expect(view.getByRole('table')).not.toContainText(
     /control|first query/i,
   );
   await expect(
-    view.getByRole('link', { name: 'Paper DB' }).first(),
-  ).toHaveAttribute('href', 'paper/verbs/fixture.json');
+    view.getByRole('columnheader', { name: 'Paper DB (illustrative)' }),
+  ).toBeVisible();
   await view.getByRole('button', { name: 'delete', exact: true }).click();
   await expect(page).toHaveURL(/operation=delete/);
   await page.reload();

@@ -1,7 +1,7 @@
 import { useApp } from '../../app/context';
-import { HistoricalBranchResults } from './historical-branch';
 import { BoardControls } from '../../app/board-controls';
 import { ScrollRegion } from '../../components/scroll-region';
+import type { Bootstrap, PublishedRecord } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
 import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
@@ -9,6 +9,7 @@ import type { VerbRecord } from '../macrobench/types';
 import {
   BRANCH_OPERATIONS,
   DESCRIPTION,
+  isBranchOperation,
   type BranchOperation,
 } from './operations';
 
@@ -25,199 +26,192 @@ const CONDITIONS: Readonly<Record<string, string>> = {
   conflict: 'Fraction of conflicting rows',
   distance: 'Rows written after the target commit',
 };
+const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
+interface Reading {
+  record: PublishedRecord;
+  operation: BranchOperation;
+  condition: string;
+  ms?: number;
+  storage?: number;
+  status: string;
+  batch?: boolean;
+}
 
-function measurements(record: VerbRecord, operation: BranchOperation) {
+function gridReadings(record: VerbRecord): Reading[] {
   return (record.points ?? []).flatMap((point) => {
-    const [name, condition] = point.id.split(':');
-    if (name !== operation || (point.verb && point.verb !== name) || !condition)
+    const [op, condition] = point.id.split(':');
+    if (
+      !isBranchOperation(op) ||
+      (point.verb && point.verb !== op) ||
+      !condition
+    )
       return [];
     const [axis, value] = condition.split('=');
     if (!axis || !Object.hasOwn(CONDITIONS, axis) || value === undefined)
       return [];
-    return [{ point, axis, value }];
+    const axisLabel =
+      axis === 'rows' && op === 'merge'
+        ? 'Rows changed on each side'
+        : CONDITIONS[axis];
+    return [
+      {
+        record,
+        operation: op,
+        condition: `W = ${record.scale} · ${record.native_only ? 'Native-only' : 'Simulation enabled'} · ${axisLabel}: ${value}`,
+        ms:
+          point.status === 'ok' && typeof point.latency?.p50 === 'number'
+            ? point.latency.p50 * 1000
+            : undefined,
+        storage: point.status === 'ok' ? point.storage?.p50 : undefined,
+        status: point.status,
+        batch: axis === 'parallel',
+      },
+    ];
   });
 }
 
-const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
+function historicalReading(record: Bootstrap['branchRuns'][number]): Reading {
+  const times = record.times
+    .filter((v): v is number => typeof v === 'number')
+    .sort((a, b) => a - b);
+  const middle = Math.floor(times.length / 2);
+  return {
+    record,
+    operation: 'branch',
+    condition: 'Branch from head · ' + record.suite,
+    ms: times.length
+      ? 500 * (times[middle]! + times[Math.floor((times.length - 1) / 2)]!)
+      : undefined,
+    status: 'ok',
+  };
+}
+function latency(reading: Reading) {
+  if (reading.ms !== undefined)
+    return (
+      number.format(reading.ms) +
+      ' ms' +
+      (reading.batch ? ' (batch wall-clock elapsed time)' : '')
+    );
+  return reading.status === 'ok'
+    ? 'Not measured'
+    : reading.status === 'unsupported'
+      ? 'Unsupported'
+      : 'Failed';
+}
+const systemLabel = (record: PublishedRecord) =>
+  record.system + (record.demo ? ' (illustrative)' : '');
+const readingKey = (reading: Reading) =>
+  reading.record.source + ':' + reading.operation + ':' + reading.condition;
 
-function OperationResults({
-  records,
-  operation,
-  empty,
+function Heatmap({
+  readings,
+  systems,
 }: {
-  records: readonly VerbRecord[];
-  operation: BranchOperation;
-  empty: string;
+  readings: Reading[];
+  systems: string[];
 }) {
-  const runs = records
-    .map((record) => ({ record, rows: measurements(record, operation) }))
-    .filter((run) => run.rows.length);
-  const bars = runs.flatMap(({ record, rows }) =>
-    rows.flatMap(({ point, axis, value }) =>
-      point.status === 'ok' && typeof point.latency?.p50 === 'number'
-        ? [
-            {
-              key: record.source + ':' + point.id,
-              label:
-                record.system +
-                ' · W = ' +
-                record.scale +
-                ' · ' +
-                (record.native_only ? 'Native-only' : 'Simulation enabled') +
-                ' · ' +
-                CONDITIONS[axis] +
-                ': ' +
-                value,
-              latency: point.latency.p50,
-              batch: axis === 'parallel',
-            },
-          ]
-        : [],
-    ),
-  );
-  const maximum = bars.reduce((max, bar) => Math.max(max, bar.latency), 0);
   return (
-    <>
-      <h4>Median latency heatmap</h4>
-      {runs.length > 0 ? (
-        <>
-          <p className="section-note">
-            Darker cells indicate longer median latency for the selected
-            operation.
-          </p>
-          <table
-            className="heatmap"
-            aria-label={`Branching operation costs: ${operation}`}
-          >
-            <thead>
-              <tr>
-                <th scope="col">System</th>
-                <th scope="col">Scale factor</th>
-                <th scope="col">Mode</th>
-                <th scope="col">Condition</th>
-                <th scope="col">Median latency</th>
-                <th scope="col">Storage overhead</th>
+    <ScrollRegion
+      label="Median latency heatmap"
+      remember={{ group: 'micro', key: 'heatmap' }}
+    >
+      <table
+        className="heatmap paper-matrix"
+        aria-label="Median latency heatmap"
+      >
+        <thead>
+          <tr>
+            <th scope="col">Branch operation</th>
+            {systems.map((system) => (
+              <th key={system} scope="col">
+                {system}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {BRANCH_OPERATIONS.map((operation) => {
+            const row = readings.filter((r) => r.operation === operation);
+            const maxima = new Map<string, number>();
+            const cells = new Map<string, Reading[]>();
+            for (const reading of row) {
+              maxima.set(
+                reading.condition,
+                Math.max(maxima.get(reading.condition) ?? 0, reading.ms ?? 0),
+              );
+              const system = systemLabel(reading.record);
+              const cell = cells.get(system);
+              if (cell) cell.push(reading);
+              else cells.set(system, [reading]);
+            }
+            return (
+              <tr key={operation}>
+                <th scope="row">{operation}</th>
+                {systems.map((system) => (
+                  <td key={system}>
+                    {cells.get(system)?.map((r) => {
+                      const max = maxima.get(r.condition) ?? 0;
+                      const backgroundColor =
+                        r.ms === undefined
+                          ? undefined
+                          : 'var(--heat-' +
+                            (1 + (max ? Math.round((4 * r.ms) / max) : 0)) +
+                            ')';
+                      return (
+                        <div key={readingKey(r)} style={{ backgroundColor }}>
+                          {r.record.demo ? (
+                            <strong>{latency(r)}</strong>
+                          ) : (
+                            <a className="link" href={r.record.source}>
+                              {latency(r)}
+                            </a>
+                          )}
+                          <small>{r.condition}</small>
+                          {r.storage !== undefined && (
+                            <small>
+                              Storage overhead: {number.format(r.storage)} bytes
+                            </small>
+                          )}
+                        </div>
+                      );
+                    }) ?? (
+                      <span aria-label="Not measured" title="Not measured">
+                        —
+                      </span>
+                    )}
+                  </td>
+                ))}
               </tr>
-            </thead>
-            <tbody>
-              {runs.flatMap(({ record, rows }) =>
-                rows.map(({ point, axis, value }) => {
-                  const latency = point.latency?.p50,
-                    storage = point.storage?.p50;
-                  const status =
-                    point.status === 'unsupported' ? 'Unsupported' : 'Failed';
-                  return (
-                    <tr key={record.source + ':' + point.id}>
-                      <th scope="row">
-                        <a
-                          className="link"
-                          href={record.source}
-                          title={`Raw result: ${record.system}, ${record.date}, ${point.id}`}
-                        >
-                          {record.system}
-                        </a>
-                      </th>
-                      <td>W = {record.scale}</td>
-                      <td>
-                        {record.native_only
-                          ? 'Native-only'
-                          : 'Simulation enabled'}
-                      </td>
-                      <td>
-                        {axis === 'rows' && operation === 'merge'
-                          ? 'Rows changed on each side'
-                          : CONDITIONS[axis]}
-                        : {value}
-                      </td>
-                      <td
-                        style={
-                          point.status === 'ok' && typeof latency === 'number'
-                            ? {
-                                backgroundColor:
-                                  'var(--heat-' +
-                                  (1 +
-                                    (maximum
-                                      ? Math.round((4 * latency) / maximum)
-                                      : 0)) +
-                                  ')',
-                              }
-                            : undefined
-                        }
-                      >
-                        {point.status !== 'ok'
-                          ? status
-                          : typeof latency === 'number'
-                            ? number.format(latency * 1000) +
-                              (axis === 'parallel'
-                                ? ' ms (batch wall-clock elapsed time)'
-                                : ' ms')
-                            : 'Not measured'}
-                      </td>
-                      <td>
-                        {point.status !== 'ok'
-                          ? status
-                          : typeof storage === 'number'
-                            ? number.format(storage) + ' bytes'
-                            : 'Not measured'}
-                      </td>
-                    </tr>
-                  );
-                }),
-              )}
-            </tbody>
-          </table>
-        </>
-      ) : (
-        <p className="paper-chart-empty" role="status">
-          {empty}
-        </p>
-      )}
-      <h4>Median latency bar chart</h4>
-      {bars.length ? (
-        <ul className="paper-latency-bars">
-          {bars.map((bar) => (
-            <li key={bar.key}>
-              <span>{bar.label}</span>
-              <span className="paper-bar-track" aria-hidden="true">
-                <i
-                  style={{
-                    width: (maximum ? (bar.latency / maximum) * 100 : 0) + '%',
-                  }}
-                />
-              </span>
-              <span>
-                {number.format(bar.latency * 1000)} ms
-                {bar.batch ? ' (batch wall-clock elapsed time)' : ''}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="paper-chart-empty">
-          No median latency measurements to plot.
-        </p>
-      )}
-    </>
+            );
+          })}
+        </tbody>
+      </table>
+    </ScrollRegion>
   );
 }
 
 export function MicrobenchView() {
   const { bootstrap, state, dispatch } = useApp();
   const { operation, filters, search } = state.micro;
-  const onHost = bootstrap.verbs.filter(
-    (record) => hostKey(record, bootstrap.phase) === state.host,
+  const onHost = (r: PublishedRecord) =>
+    hostKey(r, bootstrap.phase) === state.host;
+  const visible = (r: PublishedRecord) =>
+    matchesFilters(r, filters) && matchesSearch(r, search);
+  const grid = bootstrap.verbs.filter(onHost),
+    historical = bootstrap.branchRuns.filter(onHost);
+  const records = grid.filter(visible),
+    branches = historical.filter(visible);
+  const systems = Array.from(
+    new Set([...records, ...branches].map(systemLabel)),
   );
-  const records = onHost.filter(
-    (record) =>
-      matchesFilters(record, filters) && matchesSearch(record, search),
-  );
-  const branchRuns = bootstrap.branchRuns.filter(
-    (r) => hostKey(r, bootstrap.phase) === state.host,
-  );
-  const historical =
-    operation === 'branch' &&
-    branchRuns.length > 0 &&
-    !onHost.some((r) => measurements(r, operation).length);
+  const readings = [
+    ...records.flatMap(gridReadings),
+    ...branches.map(historicalReading),
+  ];
+  const bars = readings
+    .filter((r) => r.operation === operation && r.ms !== undefined)
+    .sort((a, b) => a.ms! - b.ms!);
+  const maximum = bars.at(-1)?.ms ?? 0;
   return (
     <section
       className="suite-view paper-micro"
@@ -226,6 +220,19 @@ export function MicrobenchView() {
       aria-labelledby="tab-micro"
     >
       <h2>Branch operations</h2>
+      {(grid.length > 0 || historical.length > 0) && <BoardControls />}
+      <h3>Median latency heatmap</h3>
+      <p className="section-note">
+        Darker cells indicate longer median latency under the same condition. A
+        dash means no measurement was recorded.
+      </p>
+      <Heatmap readings={readings} systems={systems} />
+      {!systems.length && (
+        <p role="status">
+          No microbenchmark results for the selected host and filters.
+        </p>
+      )}
+      <h3>Median latency bar chart</h3>
       <div
         className="paper-operations"
         role="group"
@@ -244,32 +251,30 @@ export function MicrobenchView() {
         ))}
       </div>
       <p className="section-note">{DESCRIPTION[operation]}</p>
-      <h3>Branching operation costs</h3>
-      {(onHost.length > 0 || historical) && <BoardControls />}
-      <ScrollRegion
-        label={`Branching operation costs: ${operation}`}
-        remember={{ group: 'micro', key: operation }}
-      >
-        {historical ? (
-          <HistoricalBranchResults
-            records={branchRuns.filter(
-              (r) => matchesFilters(r, filters) && matchesSearch(r, search),
-            )}
-          />
-        ) : (
-          <OperationResults
-            records={records}
-            operation={operation}
-            empty={
-              !bootstrap.verbs.length
-                ? 'No BranchBench2 microbenchmark results have been published.'
-                : !onHost.length
-                  ? 'No microbenchmark results for this host configuration.'
-                  : 'No recorded measurements for this operation in the selection.'
-            }
-          />
-        )}
-      </ScrollRegion>
+      {bars.length ? (
+        <ul className="paper-latency-bars">
+          {bars.map((r) => (
+            <li key={readingKey(r)}>
+              <span>
+                {systemLabel(r.record)} · {r.condition}
+              </span>
+              <span className="paper-bar-track" aria-hidden="true">
+                <i
+                  style={{
+                    width: (maximum ? (100 * r.ms!) / maximum : 0) + '%',
+                  }}
+                />
+              </span>
+              <span>{latency(r)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status">
+          No recorded measurements of median latency for {operation} in the
+          selection.
+        </p>
+      )}
       <h2>Data operations</h2>
       <p>
         <code>exec</code> executes queries, transactions, or changes to data or
