@@ -14,13 +14,34 @@ export interface WorkflowDefinition {
   readonly caption: string;
   readonly summary: string;
   readonly steps: readonly string[];
-  readonly configuration: string;
+  readonly settings: readonly (readonly [string, string])[];
+  readonly terms: readonly (readonly [string, string])[];
   readonly story: string;
   readonly ops: readonly string[];
   readonly alt: string;
   readonly summaryDiagram: BranchSpec | null;
   readonly diagram: BranchSpec | null;
 }
+
+export const DRIVER_TERMS: readonly (readonly [string, string])[] = [
+  [
+    'Agent workers',
+    'A run first seeds the database, starts the scenario’s background data load, and then executes the scenario’s work using a thread pool of agent workers. Each worker has its own backend connection and random seed for reproducibility.',
+  ],
+  [
+    'exec()',
+    'Appendix B lists the statements issued by each scenario’s exec() calls.',
+  ],
+  ['Data scale', 'The data scale sets how large the database is.'],
+  [
+    'Branch intensity',
+    'The branch intensity sets how many branch operations the scenario issues.',
+  ],
+  [
+    'Data intensity',
+    'The data intensity sets how much SQL runs on each branch.',
+  ],
+];
 
 const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
   rl_env: {
@@ -36,8 +57,20 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'Each task then computes diffs between its T leaves and the initial state U_L, and performs a cross-branch query across all T leaves within its group to compute GRPO rewards.',
       'The task’s branches are then deleted.',
     ],
-    configuration:
-      '16 agent workers · 16 tasks × 16 rollouts (one branch each) · 30 exec() steps per rollout',
+    settings: [
+      ['Agent workers', '16'],
+      ['Branch work', '16 tasks × 16 rollouts (one branch each)'],
+      [
+        'Data work',
+        'Per rollout: 30 exec() steps; per step: 4 reads + 4 writes + 10% probability of schema change',
+      ],
+    ],
+    terms: [
+      [
+        'Rollouts',
+        'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
+      ],
+    ],
     ops: ['branch', 'commit', 'diff', 'delete'],
     alt: 'It generates S tasks, each in a separate branch, and initializes the branch with injected errors. The agent in each branch executes tree-based exploration to generate T rollouts. Each task then computes diffs between its T leaves and the initial state. The task’s branches are then deleted.',
     story:
@@ -57,8 +90,18 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'The agent commits each branch and compares them to tentatively select X, and fast-forwards (ff) into main.',
       'If later evaluations suggest it was a poor strategy, the agent reverts X and rebases the later interactions onto branch W.',
     ],
-    configuration:
-      '3 agent workers · 8 compaction cycles × 3 candidate branches · 1 × (merge, revert, rebase)',
+    settings: [
+      ['Agent workers', '3'],
+      [
+        'Branch work',
+        '8 compaction cycles × 3 candidate branches; 1 × (merge, revert, rebase)',
+      ],
+      [
+        'Data work',
+        'Per cycle: 100 exec() on spine (1 write + 1 read each), 50% probability of index/view creation on a candidate branch',
+      ],
+    ],
+    terms: [],
     ops: ['branch', 'commit', 'merge', 'rebase', 'revert', 'delete'],
     alt: 'At the start of compaction, the agent forks V branches to try alternative strategies. The agent commits each branch and compares them, and fast-forwards into main. The agent reverts X and rebases the later interactions onto branch W.',
     story:
@@ -80,8 +123,15 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'To reconcile conflicts, each agent reviews the conflicting histories and chooses a resolution strategy.',
       'Agent branches are deleted post-merge.',
     ],
-    configuration:
-      '16 agent workers · 4 rounds × 128 agent branches · 1 merge each',
+    settings: [
+      ['Agent workers', '16'],
+      ['Branch work', '4 rounds × 128 agent branches (1 merge each)'],
+      [
+        'Data work',
+        'Per round: 1 exec() on each agent branch (5 writes + 3 reads, 30% of edits on shared keys), 200 spine exec() (1 write each)',
+      ],
+    ],
+    terms: [],
     ops: ['branch', 'commit', 'merge', 'delete'],
     alt: 'Agents branch from a common checkpoint and perform small batches of reads and writes. Agents merge into main individually. Each agent reviews the conflicting histories and chooses a resolution strategy. Agent branches are deleted post-merge.',
     story:
@@ -102,8 +152,16 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'The main branch is constantly under heavy production traffic, which may result in a rebase conflict for the dev branch.',
       'After review, code changes and schema migrations are deployed to production, and development branches are deleted.',
     ],
-    configuration:
-      '4 agent workers · 24 dev branches (2 rebases each) · 8 spine workers',
+    settings: [
+      ['Agent workers', '4'],
+      ['Branch work', '24 dev branches (2 rebases each)'],
+      [
+        'Data work',
+        'Per dev branch: 30 dev exec() (1 with 4 DDL, 29 with 5 writes and 1 read); 150 review steps, each with a 10% chance of an exec() (1 write + 1 read) or a 0.5 s sleep. Spine: one commit every 200 txns',
+      ],
+      ['Spine workers', '8'],
+    ],
+    terms: [],
     ops: ['branch', 'commit', 'rebase', 'delete'],
     alt: 'Each branch makes many schema and data changes during development, periodically rebases to main, then enters a quieter review phase with occasional modifications. The main branch is constantly under heavy production traffic. Development branches are deleted.',
     story:
@@ -124,8 +182,19 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'It creates X investigation branches from historical commits. Each branch runs diagnostic queries and calls diff() to compare its historical state with the current head.',
       'After finding a valid recovery point, the agent hard-resets main to that commit and deletes the branches.',
     ],
-    configuration:
-      '4 agent workers · 8 investigation branches · 1 reset · 8 spine workers',
+    settings: [
+      ['Agent workers', '4'],
+      [
+        'Branch work',
+        '8 investigation branches (1 diff + 1 commit on each); 1 reset',
+      ],
+      [
+        'Data work',
+        'Per branch: 1 exec() (10 reads and 10 writes). Spine: a commit every 20 TPC-C txns, 500 commits + 1 injected schema corruption 40 commits before HEAD per incident.',
+      ],
+      ['Spine workers', '8'],
+    ],
+    terms: [],
     ops: ['branch', 'commit', 'diff', 'reset', 'delete'],
     alt: 'The workload generates a dense history of main commits and places a corrupting deployment before the head. It creates investigation branches from historical commits. Each branch calls diff() to compare its historical state with the current head. The agent hard-resets main to a valid recovery point and deletes the branches.',
     story:
@@ -146,8 +215,16 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       'Completed batches are rebased onto the latest warehouse state, conflicts are resolved, and the batches are merged.',
       'Their branches are then deleted.',
     ],
-    configuration:
-      '8 agent workers · 32 batch branches · 1 reset, 1 rebase, 1 merge each · 4 spine workers',
+    settings: [
+      ['Agent workers', '8'],
+      ['Branch work', '32 batch branches (1 reset, 1 rebase, 1 merge each)'],
+      [
+        'Data work',
+        'Per batch: 10 exec() steps (1500 writes + 500 reads each). Spine: CH-benCHmark load at analytical fraction 80%',
+      ],
+      ['Spine workers', '4'],
+    ],
+    terms: [],
     ops: ['branch', 'commit', 'merge', 'rebase', 'reset', 'delete'],
     alt: 'Each batch branches from the latest commit on main, updates base and derived tables, periodically commits completed updates, and reads data for verification. Every ingestion pipeline may fail validations, then resume after resetting to an earlier commit. Completed batches are rebased, conflicts are resolved, and the batches are merged. Their branches are then deleted.',
     story:
@@ -184,7 +261,8 @@ export const workflow = (
         caption: '',
         summary: '',
         steps: [],
-        configuration: '',
+        settings: [],
+        terms: [],
         story: '',
         ops: [],
         alt: '',

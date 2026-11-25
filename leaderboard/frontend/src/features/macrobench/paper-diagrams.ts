@@ -15,7 +15,7 @@ interface PathOptions {
 
 interface LabelOptions {
   readonly anchor?: 'start' | 'middle' | 'end';
-  readonly variant?: 'phase' | 'variable';
+  readonly variant?: 'phase' | 'variable' | 'ellipsis';
 }
 
 const path = (
@@ -123,7 +123,7 @@ export const PAPER_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> = {
     label(133, 8, 0.02, 'S steps', { anchor: 'middle', variant: 'variable' }),
     label(47, 30, 0.14, 't₁', { anchor: 'end', variant: 'variable' }),
     label(47, 137, 0.14, 'tₜ', { anchor: 'end', variant: 'variable' }),
-    label(39, 84, 0.1, '⋮', { anchor: 'middle' }),
+    label(39, 84, 0.1, '⋮', { anchor: 'middle', variant: 'ellipsis' }),
     label(220, 15, 0.5, 'G leaves', { variant: 'variable' }),
     label(244, 29, 0.66, 'diff vs t₁', { variant: 'variable' }),
     label(244, 121, 0.66, 'diff vs tₜ', { variant: 'variable' }),
@@ -366,50 +366,50 @@ export const PAPER_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> = {
 export const SUMMARY_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> =
   {
     rl_env: frame([
-      path('M20 90L65 42', 0.02, 0.16),
-      path('M65 42L92 24H205', 0.16, 0.5),
-      path('M65 42H205', 0.16, 0.5),
-      path('M112 42L140 62H205', 0.3, 0.52),
-      path('M205 24L232 42M205 42H232M205 62L232 42', 0.52, 0.68, {
+      path('M20 82H64', 0.02, 0.16),
+      path('M64 82L92 48H198', 0.16, 0.5),
+      path('M64 82H198', 0.16, 0.5),
+      path('M116 82L140 112H198', 0.29, 0.52),
+      path('M198 48L226 82M198 82H226M198 112L226 82', 0.52, 0.68, {
         tone: 'operation',
         line: 'dot',
       }),
-      path('M238 42H316', 0.7, 0.88, {
+      path('M238 82H318', 0.7, 0.88, {
         tone: 'operation',
         arrow: true,
       }),
-      path('M100 11H178M100 7V15M178 7V15', 0.02, 0.08, {
+      path('M108 27H178M108 23V31M178 23V31', 0.02, 0.08, {
         tone: 'operation',
       }),
-      node(20, 90, 0.02, 'start'),
+      node(20, 82, 0.02, 'start'),
       ...[
-        [65, 42, 0.16],
-        [92, 24, 0.235],
-        [122, 24, 0.305],
-        [152, 24, 0.376],
-        [182, 24, 0.446],
-        [92, 42, 0.226],
-        [112, 42, 0.274],
-        [152, 42, 0.371],
-        [182, 42, 0.444],
-        [140, 62, 0.377],
-        [182, 62, 0.469],
+        [64, 82, 0.16],
+        [92, 48, 0.26],
+        [122, 48, 0.33],
+        [152, 48, 0.4],
+        [182, 48, 0.47],
+        [94, 82, 0.236],
+        [116, 82, 0.292],
+        [152, 82, 0.383],
+        [182, 82, 0.459],
+        [140, 112, 0.39],
+        [182, 112, 0.48],
       ].map(([x, y, at]) => node(x!, y!, at!, 'branch')),
       ...[
-        [205, 24, 0.5],
-        [205, 42, 0.505],
-        [205, 62, 0.52],
+        [198, 48, 0.5],
+        [198, 82, 0.505],
+        [198, 112, 0.52],
       ].map(([x, y, at]) => node(x!, y!, at!, 'read')),
-      node(326, 42, 0.92, 'deleted'),
-      label(139, 10, 0.02, 'S steps', {
+      node(328, 82, 0.92, 'deleted'),
+      label(143, 19, 0.02, 'S steps', {
         anchor: 'middle',
         variant: 'variable',
       }),
-      label(56, 37, 0.14, 't₁', { anchor: 'end', variant: 'variable' }),
-      label(65, 126, 0.2, '⋮', { anchor: 'middle' }),
-      label(220, 18, 0.52, 'G leaves', { variant: 'variable' }),
-      label(244, 37, 0.68, 'diff vs t₁', { variant: 'variable' }),
-      label(244, 57, 0.72, 'after scoring'),
+      label(64, 70, 0.14, 't₁', { anchor: 'middle', variant: 'variable' }),
+      label(64, 142, 0.2, '⋮', { anchor: 'middle', variant: 'ellipsis' }),
+      label(204, 39, 0.52, 'G leaves', { variant: 'variable' }),
+      label(246, 69, 0.68, 'diff vs t₁', { variant: 'variable' }),
+      label(246, 104, 0.72, 'after scoring'),
     ]),
     context_mgmt: PAPER_DIAGRAMS.context_mgmt,
     multi_agent: frame([
@@ -434,7 +434,10 @@ export const SUMMARY_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> =
         anchor: 'middle',
         variant: 'variable',
       }),
-      label(115, 138, 0.3, '⋮', { anchor: 'middle' }),
+      label(115, 138, 0.3, '⋮', {
+        anchor: 'middle',
+        variant: 'ellipsis',
+      }),
       label(274, 52, 0.62, 'after merge'),
       label(274, 114, 0.68, 'merge (conflicts)'),
     ]),
@@ -464,7 +467,10 @@ export const SUMMARY_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> =
       ].map(([x, at]) => node(x!, 92, at!, 'main')),
       node(190, 30, 0.5, 'branch'),
       node(190, 10, 0.68, 'deleted'),
-      label(232, 38, 0.52, '⋮', { anchor: 'middle' }),
+      label(232, 38, 0.52, '⋮', {
+        anchor: 'middle',
+        variant: 'ellipsis',
+      }),
       label(340, 76, 0.7, 'incident head', { anchor: 'end' }),
       label(260, 148, 0.82, 'reset', { anchor: 'middle' }),
       label(20, 116, 0.1, 'heavy production traffic'),

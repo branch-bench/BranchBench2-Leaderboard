@@ -78,24 +78,19 @@ test('history selection replaces one campaign and restores the selected run from
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-id', 'newer-run');
   await page.locator('#cell-newer-run-rl_env').click();
-  await page.locator('#open-record').click();
-  await expect(page.locator('#run-dialog')).toBeVisible();
+  const panel = page.locator('section.pair');
+  await panel
+    .getByText('Other runs on this machine (2)', { exact: true })
+    .click();
   const old = page.getByRole('button', { name: /2026-11-10 12:00/ });
   await expect(old).toHaveAttribute('aria-pressed', 'false');
   await old.click();
   await expect(page).toHaveURL(/campaign=older-run/);
-  await expect(page.locator('#run-subtitle')).toContainText('2026-11-10');
-  await expect(
-    page.getByRole('button', { name: /2026-11-10 12:00/ }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('.ev-prov')).toContainText('2026-11-10');
   await expect(rows).toHaveAttribute('data-id', 'older-run');
-  await page
-    .getByRole('button', { name: 'Close details', exact: true })
-    .click();
-  // Focus returns to the evidence of the run now shown. Soft, so the URL restore below is still checked.
-  await expect
-    .soft(page.locator(':focus'))
-    .toHaveId(/^(open-record|cell-older-run-rl_env)$/);
+  await expect(page.locator('#run-dialog')).toBeHidden();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('#cell-older-run-rl_env')).toBeFocused();
   await page.reload();
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-id', 'older-run');
@@ -153,40 +148,19 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expect(cell).toBeFocused();
   await cell.click();
-  await page.locator('#open-record').click();
-  const result = page.locator('#run-body .selected-result');
+  await panel.getByText('Attempt details', { exact: true }).click();
+  const result = panel.locator('.compact-result');
   await expect(result).toContainText('Not ranked');
   await expect(result).toContainText('Deadline reached');
   await expect(result).toContainText(
     'Partial elapsed 73.500s, not a completion time',
   );
-  await expect(page.locator('#close-run')).toBeFocused();
-  const body = page.locator('#run-body');
-  await body.evaluate((element) => {
-    element.scrollTop = 500;
-  });
-  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(
-    0,
-  );
-  await page
-    .getByRole('button', { name: 'Close details', exact: true })
-    .click();
-  await expect(page.locator('#open-record')).toBeFocused();
-  await page.locator('#open-record').click();
-  await expect
-    .poll(() => body.evaluate((element) => element.scrollTop))
-    .toBe(0);
-  await page
-    .getByRole('button', { name: 'Close details', exact: true })
-    .click();
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expect(cell).toBeFocused();
 });
 
-test('Escape closes the full record before the evidence panel', async ({
-  page,
-}) => {
+test('Escape closes the integrated evidence panel', async ({ page }) => {
   await page.goto('/#agent-workflows');
   const cell = page
     .locator('#macro-table tbody tr')
@@ -195,12 +169,12 @@ test('Escape closes the full record before the evidence panel', async ({
     .first();
   const panel = page.locator('section.pair');
   await cell.click();
-  await page.locator('#open-record').click();
-  await expect(page.locator('#close-run')).toBeFocused();
-  await page.keyboard.press('Escape');
+  await expect(
+    panel.getByText('Attempt details', { exact: true }),
+  ).toBeVisible();
+  await expect(panel.locator('#open-record')).toHaveCount(0);
   await expect(page.locator('#run-dialog')).toBeHidden();
   await expect(panel).toHaveClass(/\bev\b/);
-  await expect(page.locator('#open-record')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expect(cell).toBeFocused();
@@ -224,9 +198,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   );
   await expect(diagram.locator('.fig-foot > span')).toHaveCount(0);
   await expect(diagram.locator('.fig-foot')).toHaveClass(/\bcontrols-only\b/);
-  await expect(panel.locator('.workflow-config')).toContainText(
-    '16 agent workers · 16 tasks × 16 rollouts (one branch each) · 30 exec() steps per rollout',
-  );
+  await expect(panel.locator('.workflow-config')).toHaveCount(0);
   await expect(panel.locator('.workflow-operation-summary')).toHaveText(
     'It generates S tasks, each in a separate branch, and initializes the branch with injected errors. The task’s branches are then deleted.',
   );
@@ -240,6 +212,14 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   );
   await expect(diagram.locator('.node-read')).toHaveCount(3);
   await expect(diagram.locator('.deleted')).toHaveCount(1);
+  await expect(diagram.locator('.seg').first()).toHaveAttribute(
+    'd',
+    'M20 82H64',
+  );
+  await expect(diagram.getByText('⋮', { exact: true })).toHaveCSS(
+    'font-size',
+    '20px',
+  );
   await expect(diagram.locator('.diagram-progress')).toHaveText(
     /Step \d+ of \d+/,
   );
@@ -316,6 +296,21 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
   await expect(stage.getByRole('heading', { name: 'Example' })).toBeVisible();
   await expect(stage.locator('.stage-explanation')).toContainText(
     'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
+  );
+  await expect(
+    stage.getByRole('heading', { name: 'Driver settings' }),
+  ).toBeVisible();
+  await expect(stage.locator('.driver-settings')).toContainText(
+    '16 tasks × 16 rollouts (one branch each)',
+  );
+  await expect(stage.locator('.driver-settings')).toContainText(
+    'Per rollout: 30 exec() steps; per step: 4 reads + 4 writes + 10% probability of schema change',
+  );
+  await expect(stage.locator('.driver-terms')).toContainText(
+    'Appendix B lists the statements issued by each scenario’s exec() calls.',
+  );
+  await expect(stage.locator('.driver-terms')).toContainText(
+    'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
   );
 
   await page.locator('#workflow-context_mgmt').click();
@@ -501,6 +496,9 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await expect(
     panel.getByRole('link', { name: /Raw record JSON/ }),
   ).toHaveAttribute('href', /\.json$/);
+  await expect(panel.locator('.pair-in > :last-child')).toHaveClass(
+    /\bev-source\b/,
+  );
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('3 of 10');
   await expect(page.locator('#p-title')).toHaveText(
@@ -581,10 +579,10 @@ test('phone ranking shows elapsed seconds and identifies illustrative evidence',
   await expect(page.locator('.pair.ev .demo-note')).toContainText(
     'Illustrative UI data',
   );
-  await page.locator('#open-record').click();
-  await expect(page.locator('#run-dialog')).toContainText(
+  await expect(page.locator('.pair.ev .demo-note')).toContainText(
     'not benchmark measurements',
   );
+  await expect(page.locator('#open-record')).toHaveCount(0);
 });
 
 test('reduced motion shows the final branch history and moves rows and lines at once', async ({

@@ -15,7 +15,15 @@ import {
 import { useCatalog, useMacroSelection } from './hooks';
 
 /** The full record of one campaign: the opened workflow first, then the other workflows, other runs and provenance. */
-function CampaignDetails({ evidence }: { evidence: MacroEvidence }) {
+export function CampaignDetails({
+  evidence,
+  compact = false,
+  onSelectCampaign,
+}: {
+  evidence: MacroEvidence;
+  compact?: boolean;
+  onSelectCampaign?: (campaign: MacroEvidence['campaign']) => void;
+}) {
   const { dispatch, openEvidence } = useApp(),
     { keys, workflow, scenarioName, scenarioId } = useCatalog(),
     { slots, group } = useMacroSelection(),
@@ -45,18 +53,66 @@ function CampaignDetails({ evidence }: { evidence: MacroEvidence }) {
     ...(campaign.native_only ? ([['Mode', 'Native-only']] as const) : []),
     ['Execution profile', PROFILE_LABELS[campaign.execution_profile]],
   ];
-  return (
-    <>
-      <section className="selected-result">
-        <h3>{scenarioName(selected)}</h3>
-        <p className="section-note">{workflow(selected).caption}</p>
+  const verdict =
+      rank && time !== null
+        ? `${ordinal(rank)} of ${stats.timed.length} by ${name}: ${seconds(time)}${stats.timed.length === 1 ? ', the only completed time in this comparison' : time === stats.fastest ? ', the fastest' : stats.fastest !== null && stats.fastest > 0 ? `, ×${(time / stats.fastest).toFixed(2)} the fastest` : ''}.`
+        : `Not ranked by ${name}: ${outcomeLabel(attempt)}${attempt.outcome.reasons[0] ? `, ${attempt.outcome.reasons[0]}` : ''}.`,
+    selectedDetails = (
+      <>
         <p className={rank ? 'verdict' : 'verdict verdict-unranked'}>
-          {rank && time !== null
-            ? `${ordinal(rank)} of ${stats.timed.length} by ${name}: ${seconds(time)}${stats.timed.length === 1 ? ', the only completed time in this comparison' : time === stats.fastest ? ', the fastest' : stats.fastest !== null && stats.fastest > 0 ? `, ×${(time / stats.fastest).toFixed(2)} the fastest` : ''}.`
-            : `Not ranked by ${name}: ${outcomeLabel(attempt)}${attempt.outcome.reasons[0] ? `, ${attempt.outcome.reasons[0]}` : ''}.`}
+          {verdict}
         </p>
         <AttemptBody attempt={attempt} />
-      </section>
+      </>
+    ),
+    runChoices = others.length > 1 && (
+      <>
+        <p className="section-note">
+          Choose which run the leaderboard shows for this system.
+        </p>
+        <div className="campaign-choices">
+          {others.map((other) => (
+            <button
+              key={other.campaign_id}
+              type="button"
+              className={clsx(
+                'selector',
+                other === campaign && 'selector-active',
+              )}
+              id={`campaign-${other.campaign_id}`}
+              aria-pressed={other === campaign}
+              onClick={() => {
+                dispatch({
+                  type: 'run',
+                  slot: others.map((item) => item.campaign_id),
+                  campaign: other.campaign_id,
+                });
+                if (onSelectCampaign) onSelectCampaign(other);
+                else openEvidence({ ...evidence, campaign: other });
+              }}
+            >
+              {other.started.slice(0, 16).replace('T', ' ')},{' '}
+              {coverageText(other, keys)}
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  return (
+    <>
+      {compact ? (
+        <Disclosure title="Attempt details">
+          <div className="selected-result compact-result">
+            {selectedDetails}
+          </div>
+        </Disclosure>
+      ) : (
+        <section className="selected-result">
+          <h3>{scenarioName(selected)}</h3>
+          <p className="section-note">{workflow(selected).caption}</p>
+          {selectedDetails}
+        </section>
+      )}
       <Disclosure title={`Other workflows (${keys.length - 1})`}>
         <div className="why-list">
           {keys
@@ -98,41 +154,19 @@ function CampaignDetails({ evidence }: { evidence: MacroEvidence }) {
             })}
         </div>
       </Disclosure>
-      {others.length > 1 && (
-        <>
-          <div className="dialog-section">
-            <h3>Other runs on this machine</h3>
-            <p className="section-note">
-              Choose which run the leaderboard shows for this system.
-            </p>
-          </div>
-          <div className="campaign-choices">
-            {others.map((other) => (
-              <button
-                key={other.campaign_id}
-                type="button"
-                className={clsx(
-                  'selector',
-                  other === campaign && 'selector-active',
-                )}
-                id={`campaign-${other.campaign_id}`}
-                aria-pressed={other === campaign}
-                onClick={() => {
-                  dispatch({
-                    type: 'run',
-                    slot: others.map((item) => item.campaign_id),
-                    campaign: other.campaign_id,
-                  });
-                  openEvidence({ ...evidence, campaign: other });
-                }}
-              >
-                {other.started.slice(0, 16).replace('T', ' ')},{' '}
-                {coverageText(other, keys)}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      {runChoices &&
+        (compact ? (
+          <Disclosure title={`Other runs on this machine (${others.length})`}>
+            {runChoices}
+          </Disclosure>
+        ) : (
+          <>
+            <div className="dialog-section">
+              <h3>Other runs on this machine</h3>
+            </div>
+            {runChoices}
+          </>
+        ))}
       <Disclosure title="Host configuration & provenance">
         <Meta items={provenance} />
       </Disclosure>

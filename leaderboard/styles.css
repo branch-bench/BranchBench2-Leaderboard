@@ -419,7 +419,7 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .icon-btn:hover:not(:disabled) { background: var(--tint); }
 .icon-btn:active:not(:disabled) { scale: 0.94; }
 .icon-btn:disabled { color: var(--rule-2); background: none; }
-.workflow-summary { display: grid; grid-template-areas: "top" "diagram" "method" "config" "result"; gap: var(--s-4); min-width: 0; }
+.workflow-summary { display: grid; grid-template-areas: "top" "diagram" "method" "result"; gap: var(--s-4); min-width: 0; }
 .workflow-copy { display: contents; }
 .workflow-summary .p-top { grid-area: top; }
 .workflow-summary .p-top h2 { font-size: var(--text-xl); }
@@ -430,10 +430,6 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .workflow-summary .workflow-steps li { display: grid; grid-template-columns: var(--s-5) minmax(0, 1fr); align-content: start; gap: var(--s-1); counter-increment: workflow-step; }
 .workflow-summary .workflow-steps li + li { margin-top: 0; }
 .workflow-summary .workflow-steps li::before { content: counter(workflow-step) "."; color: var(--ink); font-weight: 600; }
-.workflow-summary .workflow-config { grid-area: config; }
-.workflow-config { margin: var(--s-3) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
-.workflow-config b, .workflow-config span { display: block; }
-.workflow-config b { margin-bottom: var(--s-1); color: var(--ink-2); font-weight: 600; }
 .workflow-result { grid-area: result; display: grid; align-content: start; gap: var(--s-4); min-width: 0; }
 .workflow-result .best { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "rank rank" "label time" "system time" "evidence evidence" "note note"; align-content: start; align-items: start; gap: var(--s-1) var(--s-4); margin: 0; padding: var(--s-4); border-radius: var(--r-control); background: var(--tint); }
 .workflow-result .best-rank { grid-area: rank; }
@@ -476,6 +472,7 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .diagram .note { font: 400 10px var(--font-ui); fill: var(--muted); }
 .diagram .note.phase { font-weight: 500; }
 .diagram .note.variable { font-style: italic; }
+.diagram .note.ellipsis { font-size: var(--text-xl); font-style: normal; }
 .diagram.play .seg:not(.dash, .dot, .arrow) { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw var(--t) linear var(--d) forwards; }
 .diagram.play :is(.seg.dash, .seg.dot, .seg.arrow, .end, .note, .symbol) { opacity: 0; animation: appear var(--dur-short) var(--ease-out) var(--d) forwards; }
 .diagram.play .dot { opacity: 0; transform-box: fill-box; transform-origin: center; animation: land var(--dur-short) var(--ease-out) var(--d) forwards; }
@@ -492,7 +489,7 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .replay:active { scale: 0.96; }
 .replay .icon { width: 14px; height: 14px; }
 
-/* ---------------------------------------------------------------- Evidence keeps to the result first: the reading, six facts, then the full record one action away. */
+/* ---------------------------------------------------------------- Evidence keeps the result first, then places its record in compact disclosures. */
 .ev-name { margin-top: var(--s-3); }
 .ev-name h2 { margin: 0; font-size: var(--text-l); }
 .ev-name p { color: var(--muted); font-size: var(--text-s); }
@@ -507,8 +504,21 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .facts dt { color: var(--muted); font-size: var(--text-xs); }
 .facts dd { margin: 2px 0 0; font-weight: 500; }
 .facts dd .status-chip { color: var(--ink); font-weight: 500; }
-.ev-links { display: flex; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--s-5); font-size: var(--text-s); }
 .ev-prov { margin-top: var(--s-4); font-size: var(--text-xs); color: var(--muted); }
+.record-details { margin-top: var(--s-5); }
+.record-details > .inline-more { margin-top: 0; }
+.record-details > .inline-more + .inline-more { margin-top: var(--s-1); }
+.record-details > .inline-more > summary { width: 100%; min-height: 44px; }
+.record-details .compact-result > .why-body { padding: 0 0 var(--s-4); }
+.record-details .compact-result .verdict { margin: 0 0 var(--s-4); }
+.record-details .outcome { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: var(--s-3); background: var(--canvas); }
+.record-details .outcome > div + div { padding-left: 0; }
+.record-details .stacks, .record-details .meta-grid { grid-template-columns: minmax(0, 1fr); }
+.record-details .why-row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); padding-inline: 0; }
+.record-details .why-item + .why-item { margin-top: 0; }
+.record-details .campaign-choices { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: var(--s-3); }
+.record-details .campaign-choices .selector { width: 100%; text-align: left; }
+.ev-source { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); font-size: var(--text-s); }
 
 /* ---------------------------------------------------------------- Tooltip: above its mark, never under the pointer. */
 .tip { position: absolute; z-index: 60; max-width: 260px; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--ink); color: var(--paper); font-size: var(--text-xs); line-height: 1.4; pointer-events: none; box-shadow: 0 4px 12px var(--shadow); }
@@ -1164,7 +1174,6 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
     .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: minmax(13rem, 1fr) minmax(14rem, 1.08fr) minmax(13rem, 1fr); grid-template-areas: "diagram copy result"; gap: var(--s-2) var(--s-4); align-items: start; justify-content: center; }
     .board-view .pair:not(.ev) .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
     .board-view .pair:not(.ev) .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
-    .board-view .pair:not(.ev) .workflow-copy .workflow-config { margin-top: 0; }
     .board-view .pair:not(.ev) .workflow-summary .p-top { display: block; }
     .board-view .pair:not(.ev) .workflow-summary .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
     .board-view .pair:not(.ev) .workflow-summary .workflow-method { grid-area: auto; grid-column: auto; max-width: none; }
@@ -1241,6 +1250,9 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
 #micro-view .t-tools { gap: var(--s-3); }
 #micro-view .t-tools .mode { white-space: nowrap; }
 #micro-view .table-notes { padding-inline-start: var(--s-5); }
+#micro-view .bars-panel > .panel-note { margin-bottom: var(--s-5); }
+#micro-view .bars-panel .bar-kind { padding-top: var(--s-4); }
+#micro-view .bars-panel .bar-kind + .bar-kind { margin-top: var(--s-7); }
 
 /* The explorer pairs the branch history with its recorded comparison. The
    scenario list stays in place when the selected workflow changes. */
@@ -1261,7 +1273,11 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
 .stage-explanation section > p { margin: 0; max-width: 72ch; color: var(--ink-2); font-size: var(--text-s); line-height: 1.55; }
 .workflow-detail-steps { display: grid; gap: var(--s-3); margin: 0; padding-left: var(--s-5); color: var(--ink-2); font-size: var(--text-s); line-height: 1.5; }
 .workflow-detail-steps li::marker { color: var(--ink); font-weight: 600; }
-.stage-explanation .workflow-config { margin-top: 0; }
+.driver-settings, .driver-terms { display: grid; gap: var(--s-3); margin: 0; }
+.driver-settings > div, .driver-terms > div { display: grid; gap: var(--s-1); }
+.driver-settings dt, .driver-terms dt { color: var(--ink); font-size: var(--text-s); font-weight: 600; }
+.driver-settings dd, .driver-terms dd { max-width: 72ch; margin: 0; color: var(--ink-2); font-size: var(--text-s); line-height: 1.55; }
+.driver-terms { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); }
 .stage-facts h3 { font-size: var(--text-l); color: var(--ink); }
 #workflow-ops { display: grid; gap: var(--s-1); }
 #workflow-ops li { padding: 0; }

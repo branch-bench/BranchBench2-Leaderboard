@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { useApp } from '../../app/context';
 import { seconds } from '../../domain/format';
 import { BranchDiagram } from './diagram';
+import { DRIVER_TERMS } from './definitions';
 import { completion, groupStats, outcomeLabel } from './domain';
 import { useCatalog, useMacroSelection } from './hooks';
 
@@ -92,7 +93,7 @@ export function WorkflowExplorer() {
           </div>
           {(current.steps.length > 0 ||
             current.story ||
-            current.configuration) && (
+            current.settings.length > 0) && (
             <div className="stage-explanation">
               {current.steps.length > 0 && (
                 <section aria-labelledby={`workflow-procedure-${key}`}>
@@ -110,11 +111,28 @@ export function WorkflowExplorer() {
                   <p>{current.story}</p>
                 </section>
               )}
-              {current.configuration && (
-                <p className="workflow-config">
-                  <b>Benchmark scenario configuration</b>
-                  <span>{current.configuration}</span>
-                </p>
+              {current.settings.length > 0 && (
+                <section aria-labelledby={`workflow-settings-${key}`}>
+                  <h3 id={`workflow-settings-${key}`}>Driver settings</h3>
+                  <dl className="driver-settings">
+                    {current.settings.map(([term, value]) => (
+                      <div key={term}>
+                        <dt>{term}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <dl className="driver-terms">
+                    {[...current.terms, ...DRIVER_TERMS].map(
+                      ([term, description]) => (
+                        <div key={term}>
+                          <dt>{term}</dt>
+                          <dd>{description}</dd>
+                        </div>
+                      ),
+                    )}
+                  </dl>
+                </section>
               )}
             </div>
           )}

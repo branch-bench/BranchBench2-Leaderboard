@@ -1,5 +1,4 @@
 import type { KeyboardEvent } from 'react';
-import { useApp } from '../../app/context';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
 import { StatusChip } from '../../components/status';
@@ -14,6 +13,7 @@ import {
 } from './domain';
 import { BranchDiagram } from './diagram';
 import { count, type Stats } from './board';
+import { CampaignDetails } from './campaign';
 import { useCatalog } from './hooks';
 import { useCrossfade, type Result } from './result';
 import type { MacroRecord, WorkflowKey } from './types';
@@ -44,13 +44,7 @@ function WorkflowPanel({
         label="Workflow"
         onStep={onStep}
       />
-    ),
-    configuration = spec.configuration ? (
-      <p className="workflow-config">
-        <b>Benchmark scenario configuration</b>
-        <span>{spec.configuration}</span>
-      </p>
-    ) : null;
+    );
   if (!detail) {
     return (
       <div className="workflow-summary">
@@ -71,7 +65,6 @@ function WorkflowPanel({
               <p className="workflow-operation-summary">{spec.summary}</p>
             </section>
           )}
-          {configuration}
         </div>
         {spec.summaryDiagram && (
           <BranchDiagram
@@ -129,7 +122,6 @@ function WorkflowPanel({
         {scenarioStepper}
       </div>
       {spec.story && <p className="story">{spec.story}</p>}
-      {configuration}
       {spec.diagram && (
         <BranchDiagram
           spec={spec.diagram}
@@ -169,6 +161,7 @@ function EvidencePanel({
   stats,
   sequence,
   onStep,
+  onSelectCampaign,
   onClose,
 }: {
   row: MacroRecord;
@@ -176,10 +169,10 @@ function EvidencePanel({
   stats: Stats;
   sequence: readonly MacroRecord[];
   onStep: (direction: 1 | -1) => void;
+  onSelectCampaign: (campaign: MacroRecord) => void;
   onClose: () => void;
 }) {
-  const { openEvidence } = useApp(),
-    { keys, workflow } = useCatalog(),
+  const { keys, workflow } = useCatalog(),
     spec = workflow(workflowKey),
     attempt = row.attempts[workflowKey],
     time = completion(row, workflowKey),
@@ -280,23 +273,23 @@ function EvidencePanel({
               ] as const)),
         ]}
       />
-      <div className="ev-links">
-        <button
-          type="button"
-          className="link"
-          id="open-record"
-          aria-haspopup="dialog"
-          onClick={(event) =>
-            openEvidence({
-              suite: 'macro',
-              campaign: row,
-              workflow: workflowKey,
-              opener: event.currentTarget.id,
-            })
-          }
-        >
-          Open the full record
-        </button>
+      <p className="ev-prov">
+        v{row.version}.{row.tags.length ? ` ${row.tags.join(', ')}.` : ''}{' '}
+        Engine {row.commit.slice(0, 7)}. Recorded {row.started.slice(0, 10)}.
+      </p>
+      <div className="record-details">
+        <CampaignDetails
+          evidence={{
+            suite: 'macro',
+            campaign: row,
+            workflow: workflowKey,
+            opener: '',
+          }}
+          compact
+          onSelectCampaign={onSelectCampaign}
+        />
+      </div>
+      <div className="ev-source">
         <a
           className="link"
           href={attempt.source}
@@ -306,10 +299,6 @@ function EvidencePanel({
           Raw record JSON<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </div>
-      <p className="ev-prov">
-        v{row.version}.{row.tags.length ? ` ${row.tags.join(', ')}.` : ''}{' '}
-        Engine {row.commit.slice(0, 7)}. Recorded {row.started.slice(0, 10)}.
-      </p>
     </>
   );
 }
@@ -365,6 +354,9 @@ export function PairedPanel({
               stats={stats[result.pick.key]}
               sequence={result.sequence}
               onStep={result.step}
+              onSelectCampaign={(campaign) =>
+                result.open(campaign, result.pick!.key)
+              }
               onClose={result.close}
             />
           </div>

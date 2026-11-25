@@ -104,7 +104,7 @@ export type BranchMark =
       readonly at: number;
       readonly text: string;
       readonly anchor?: 'start' | 'middle' | 'end';
-      readonly variant?: 'phase' | 'variable';
+      readonly variant?: 'phase' | 'variable' | 'ellipsis';
     };
 
 /** A hand-authored small instance of one branch shape from Figure 1. */
