@@ -13,33 +13,24 @@ export function MicroMethodology() {
           <dd>{BRANCH_OPERATIONS.join(', ')}.</dd>
         </div>
         <div>
-          <dt>Data operations</dt>
+          <dt>Untimed setup</dt>
           <dd>
-            <code>exec</code> executes an ordered list of statements within or
-            across branches (§2.2).
+            Setup builds a branch history of the specified size and shape and
+            populates it with seed data (§4.2).
           </dd>
         </div>
         <div>
-          <dt>Branching operation costs</dt>
+          <dt>Timed phase</dt>
           <dd>
-            Setup builds the branch history and seeds the data before timing
-            begins. After warmup, each experiment measures a single operation
-            type (§4.2).
+            After warmup, the driver issues calls of one operation type. The
+            latency experiment is single-threaded (§4.2).
           </dd>
         </div>
         <div>
-          <dt>Median latency</dt>
+          <dt>Reported result</dt>
           <dd>
-            The median duration of the successful timed repetitions at one
-            condition. For concurrent deletion, latency measures the batch’s
-            wall-clock elapsed time (§5.3).
-          </dd>
-        </div>
-        <div>
-          <dt>Storage overhead</dt>
-          <dd>
-            The median change in storage, in bytes, for the measured
-            repetitions. A negative value means storage was freed.
+            Each operation reports median latency and storage overhead over 10
+            runs. One condition varies at a time (§5.3).
           </dd>
         </div>
       </dl>

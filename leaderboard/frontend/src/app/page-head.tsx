@@ -43,8 +43,8 @@ export function PageHead({ view }: { view: ViewName }) {
   const [title, description] =
     view === 'leaderboard' && state.suite === 'micro'
       ? [
-          'Microbenchmark',
-          'BranchBench2 measures individual branch and data operations under controlled conditions.',
+          'Branching operation costs',
+          'We measure each operation’s median latency and storage overhead over 10 runs, varying one condition at a time.',
         ]
       : HEADINGS[view];
   return (

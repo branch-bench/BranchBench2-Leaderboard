@@ -154,6 +154,14 @@ class Local(Board):
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["alpha", "local", "prod"], "all three phases are isolated directories")
 
+    def test_branch_operation_grid_comes_from_the_pinned_engine(self):
+        data = self.read(self.assemble("local"))
+        expected = [
+            {"verb": axis.verb, "name": axis.name, "label": axis.label, "values": list(axis.values)}
+            for axis in site.verbs_lane.AXES
+        ]
+        self.assertEqual(data["verbsGrid"], expected)
+
     def test_demo_cohorts_are_local_and_keep_downloadable_evidence_separate(self):
         local = self.assemble("local")
         data = self.read(local)

@@ -54,7 +54,7 @@ export function initialState(bootstrap: Bootstrap): AppState {
     },
     micro: {
       search: '',
-      filters: filtersFor([...bootstrap.verbs, ...bootstrap.branchRuns]),
+      filters: filtersFor(bootstrap.verbs),
       filtersOpen: false,
       operation: 'branch',
     },

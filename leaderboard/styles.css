@@ -566,8 +566,6 @@ pre[tabindex]:focus-visible { outline: 3px solid var(--ink); outline-offset: -3p
 .details-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .details-button .icon { width: 13px; height: 13px; stroke-width: 2; }
 /* ---------------------------------------------------------------- Boards: the groups and their tables */
-.board-group { min-width: 0; }
-.board-group + .board-group { margin-top: 40px; }
 .table-notes { max-height: 100px; margin: 0; padding: 12px 20px 12px 36px; overflow: auto; color: var(--muted); font-size: var(--text-xs); line-height: 1.6; }
 :is(.heatmap, .detail-table) { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .score-value { font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
@@ -659,28 +657,60 @@ pre[tabindex]:focus-visible { outline: 3px solid var(--ink); outline-offset: -3p
 .dataset-table thead th { color: var(--muted); font-weight: 600; }
 .dataset-table th:last-child, .dataset-table td { text-align: right; }
 .dataset-target-label { display: block; margin-top: 2px; color: var(--ink); font-size: 12px; }
-/* ---------------------------------------------------------------- Supplemental measurements and charts */
+/* ---------------------------------------------------------------- The paper's branch-operation microbenchmark. */
 .paper-micro { padding-block: var(--s-5); }
 .paper-micro h2 { margin: 0 0 var(--s-3); }
 .paper-micro h2:not(:first-child) { margin-top: var(--s-7); }
 .paper-micro h3 { margin: var(--s-5) 0 var(--s-3); }
 .paper-micro p { max-width: 75ch; }
-.paper-operations { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.paper-operations button { font-family: var(--mono); }
-.paper-operations .btn[aria-pressed="true"] { color: var(--paper); background: var(--ink); }
-.breakdown-group { margin-top: var(--s-7); }
-.breakdown-group > h2 { margin: 0; font-size: var(--text-xl); }
-.breakdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-7); margin-top: var(--s-4); align-items: start; }
-.breakdown-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto minmax(300px, auto) auto auto; gap: 8px var(--s-6); min-width: 0; }
-.breakdown-side:empty { display: none; }
-.breakdown-side > .panel { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 8px; }
-.breakdown-side > :only-child { grid-column: 1 / -1; }
-.breakdown-side > .panel > :is(h3, .panel-note, .chart-legend, .benchmark-chart, .dotplot) { margin-block: 0; }
-.breakdown-side > .panel > .benchmark-chart { align-self: center; justify-self: center; max-width: 400px; }
-.breakdown-side > .panel > .dotplot { align-self: center; flex: none; }
-.breakdown-side .dotplot-row { flex: none; min-height: 28px; }
-.heatmap-panel { display: flex; flex-direction: column; }
-.heatmap-panel > .scroll-wrap { display: flex; flex: 1; flex-direction: column; }
+.microbench { min-width: 0; padding-top: var(--s-5); }
+.micro-operations { display: grid; grid-template-columns: repeat(8, minmax(5.75rem, 1fr)); overflow-x: auto; border-bottom: 1px solid var(--rule-2); scrollbar-color: var(--rule-2) transparent; scrollbar-width: thin; }
+.micro-operations button { min-height: 44px; padding: var(--s-2) var(--s-3); border: 0; border-bottom: 3px solid transparent; background: none; color: var(--ink-2); font: 500 var(--text-s)/1.2 var(--mono); transition: color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
+.micro-operations button:hover { background: var(--paper); color: var(--ink); }
+.micro-operations button[aria-pressed="true"] { border-bottom-color: var(--accent); background: var(--paper); color: var(--accent); font-weight: 600; }
+.micro-operation-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4) var(--s-7); padding-block: var(--s-5); }
+.micro-operation-head h2 { margin: 0; font: 600 var(--text-2xl)/1.2 var(--mono); letter-spacing: -.02em; }
+.micro-operation-head p { max-width: 72ch; margin: var(--s-2) 0 0; color: var(--ink-2); }
+.micro-operation-head .micro-conditions { color: var(--muted); font-size: var(--text-s); }
+.micro-operation-head .micro-conditions strong { color: var(--ink-2); font-weight: 600; }
+.micro-table-tools { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3) var(--s-5); padding-bottom: var(--s-4); }
+.micro-table-tools > div:first-child { min-width: 0; }
+.micro-table-tools .table-caption { max-width: 72ch; margin: 0; color: var(--ink-2); font-size: var(--text-s); }
+.micro-source { max-width: 72ch; margin: var(--s-1) 0 0; color: var(--muted); font-size: var(--text-xs); }
+.micro-table-tools .board-controls { flex: none; }
+.micro-mode + .micro-mode { margin-top: var(--s-7); }
+.micro-mode h3 { margin: 0 0 var(--s-3); font-size: var(--text-l); }
+.micro-mode .scroll-wrap { min-width: 0; }
+.micro-matrix { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; border-block: 1px solid var(--rule-2); background: var(--paper); font-size: var(--text-s); font-variant-numeric: tabular-nums; }
+.micro-matrix th, .micro-matrix td { min-width: 9rem; padding: 0; text-align: right; }
+.micro-matrix tr:not(.micro-axis-row) > th:first-child { position: sticky; left: 0; z-index: 1; min-width: 13rem; padding-inline: var(--s-3); background: var(--paper); text-align: left; }
+.micro-matrix thead th { height: 52px; padding: var(--s-2) var(--s-3); background: var(--tint); color: var(--ink-2); font-size: var(--text-xs); font-weight: 600; vertical-align: bottom; }
+.micro-matrix thead th:first-child { z-index: 3; background: var(--tint); }
+.micro-matrix thead th span, .micro-matrix thead th small { display: block; }
+.micro-matrix thead th small { margin-top: 2px; color: var(--muted); font-size: var(--text-xs); font-weight: 400; }
+.micro-axis-row th { min-width: 0; padding: var(--s-2) var(--s-3); background: var(--canvas); color: var(--ink-2); font-size: var(--text-xs); font-weight: 600; text-align: left; }
+.micro-matrix tbody tr:not(.micro-axis-row) > th { height: 58px; border-bottom: 1px solid var(--rule); color: var(--ink-2); font-weight: 500; }
+.micro-matrix tbody:last-child tr:last-child > th { border-bottom: 0; }
+.micro-matrix td.tile { height: 58px; border: solid var(--paper); border-width: 3px 2px; }
+.micro-matrix td.h1 { background: var(--heat-1); }
+.micro-matrix td.h2 { background: var(--heat-2); }
+.micro-matrix td.h3 { background: var(--heat-3); }
+.micro-matrix td.h4 { background: var(--heat-4); }
+.micro-matrix td.h5 { background: var(--heat-5); }
+.micro-matrix td.na, .micro-matrix td.missing { background: var(--na); }
+.micro-cell { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; width: 100%; min-height: 52px; padding: var(--s-1) var(--s-3); border: 0; background: none; text-align: right; outline-offset: -3px; }
+.micro-cell:hover { outline: 1px solid var(--ink-2); outline-offset: -3px; }
+.micro-cell.sel, .micro-cell.sel:hover { outline: 2px solid var(--accent); outline-offset: -3px; }
+.micro-cell strong { font-size: var(--text-m); font-weight: 500; }
+.micro-cell.fast strong { font-weight: 600; }
+.micro-cell strong span, .micro-cell small { color: var(--ink); font-size: var(--text-xs); font-weight: 400; }
+.micro-cell small { display: block; margin-top: 1px; }
+.micro-cell .status-chip { margin-left: auto; }
+.micro-matrix td.missing { padding: 0 var(--s-3); color: var(--muted); text-align: right; }
+.micro-empty { margin: 0; padding: var(--s-6) var(--s-3); border-block: 1px solid var(--rule-2); background: var(--paper); color: var(--ink-2); }
+.micro-evidence .ev-name p { overflow-wrap: anywhere; }
+.micro-evidence .reading .r:empty { display: none; }
+.micro-evidence .micro-repetitions { min-width: 26rem; }
 .panel { min-width: 0; margin: 0; padding: 0; }
 .panel h2 { margin: 0 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -.5px; }
 .panel h3 { margin: 0; font-size: var(--text-l); font-weight: 600; }
@@ -959,69 +989,15 @@ body:has(.dialog[open]) { overflow-y: hidden; overflow-x: clip; }
 .launch-status[data-state="success"] { border-color: var(--ink-2); color: var(--ink); }
 .launch-status[data-state="error"] { border-color: var(--bad); color: var(--bad); }
 .wizard-run-note { margin: 16px 0 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
-/* ---------------------------------------------------------------- Microbench: the matrix is a timetable of scores and seconds. Rank and system stay at the left, the head row at the top. */
 .suite-view { padding-top: var(--s-5); }
-.t-tools { display: flex; align-items: center; gap: var(--s-3) var(--s-5); flex-wrap: wrap; margin-left: auto; }
-.score-input-note { margin: 8px 12px; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
-.columns-menu { display: flex; flex-direction: column; width: 320px; max-height: min(540px, 65dvh); padding: 0; overflow: hidden; }
-#column-options { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
-.columns-menu-head { flex: none; padding: 16px; background: var(--paper); }
-.columns-menu-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.columns-menu-head p { margin: 8px 0 12px; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
-.columns-menu-head input { width: 100%; min-height: 36px; padding: 8px 12px; border: 1px solid var(--field); border-radius: var(--r-control); color: var(--ink); background: var(--paper); font-size: 13px; }
-.column-group { margin: 20px 16px 8px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.5; }
-.column-option { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
-.column-option .chip-option { flex: 1; margin: 0 4px; }
-.column-pin { min-height: 32px; min-width: 40px; padding: 4px; border: 0; border-radius: var(--r-control); background: none; color: var(--ink); font-size: var(--text-xs); }
-.column-pin:hover { background: var(--tint); }
-.column-pin[aria-pressed="true"] { background: var(--tint); color: var(--ink); }
-.column-pin:disabled { color: var(--muted); cursor: not-allowed; }
-.column-actions { flex: none; display: flex; justify-content: space-between; padding: 16px 16px; background: var(--paper); }
-.column-actions button { min-height: 32px; padding: 4px 8px; border: 0; background: none; color: var(--ink); font-size: var(--text-xs); font-weight: 600; }
-.matrix-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 0; color: var(--muted); font-size: var(--text-xs); }
-.matrix-pagination > span { margin-right: auto; }
-.matrix-pagination .button { min-height: 32px; font-size: var(--text-xs); }
-.matrix-pagination .button:disabled { color: var(--muted); cursor: default; background: var(--tint); }
-.matrix-failure { display: inline-flex; align-items: center; gap: 4px; color: var(--bad); font-size: 12px; font-weight: 600; }
-.board-group > .scroll-wrap { margin: 0; }
-.board-group > .scroll-wrap > .scroll { max-height: clamp(240px, 100dvh - 260px, 760px); overscroll-behavior: contain; }
-.matrix { --rank-w: 44px; --sys-w: 184px; --col-w: 110px; width: max-content; min-width: 100%; }
-.matrix thead { position: sticky; top: 0; z-index: 2; }
-.matrix thead th { background: var(--paper); }
-.matrix .rank { width: var(--rank-w); min-width: var(--rank-w); }
-.matrix .sys { width: var(--sys-w); min-width: var(--sys-w); max-width: var(--sys-w); }
-.matrix :is(.wf, .tile) { width: var(--col-w); min-width: var(--col-w); max-width: var(--col-w); }
-.matrix .details { width: 96px; min-width: 96px; padding: 0 var(--s-3); white-space: nowrap; }
-.matrix :is(.rank, .sys, .pinned-col) { position: sticky; z-index: 1; }
-.matrix :is(.rank, .sys) { background: var(--paper); }
-.matrix .rank { left: 0; }
-.matrix .sys { left: var(--rank-w); }
-.matrix .pinned-col { left: calc(var(--rank-w) + var(--sys-w)); }
-/* A pinned tile without a heat class keeps paper under its text. The heat classes are more specific and win. */
-.matrix .tile { background: var(--paper); }
-.matrix .head-btn { text-wrap: balance; }
-.matrix .matrix-text { margin-right: auto; text-align: left; overflow-wrap: anywhere; }
-.matrix .score-value { font: inherit; letter-spacing: inherit; }
-.matrix-no-matches { position: sticky; left: var(--s-2); max-width: min(70vw, 440px); margin: var(--s-3) 0; color: var(--ink-2); }
-.workloads { width: max-content; min-width: 100%; }
-.workloads th.sys { position: sticky; left: 0; z-index: 1; background: var(--paper); }
-.workloads tr.workload-divider > * { border-top: 12px solid var(--paper); }
 @media (max-width: 600px) {
-    .columns-menu { max-height: 55dvh; }
     .dialog { margin-inline: auto; }
-}
-@media (pointer: coarse) {
-    .column-pin, .column-actions button { min-height: 44px; }
 }
 /* ---------------------------------------------------------------- Responsive */
 @media (max-width: 1100px) {
     .wizard-layout { gap: 20px; }
 }
 @media (max-width: 900px) {
-    .breakdown-side { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 16px; }
-    .breakdown-side > .panel { display: flex; flex-direction: column; grid-row: auto; gap: 12px; }
-    .breakdown-side > .panel > .benchmark-chart { align-self: center; }
-    .breakdown-side > .panel > .dotplot { align-self: stretch; }
     .explorer { grid-template-columns: minmax(0, 1fr); }
     .explorer-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .explorer-option { border-color: transparent; }
@@ -1088,7 +1064,6 @@ body:has(.dialog[open]) { overflow-y: hidden; overflow-x: clip; }
 .methodology-tabs a:hover { background: var(--tint); }
 .methodology-tabs a[aria-current="page"] { background: var(--ink); color: var(--paper); }
 #methodology-view .disclosure:first-child { margin-top: 0; }
-.columns-menu { transform-origin: top right; }
 body[data-view="workflows"] :is(.board-card, #macro-breakdowns, #macro-guide, #macro-excluded), body[data-view="methodology"] :is(.board-card, .suite-more), body[data-view="leaderboard"] #workflows { display: none; }
 body[data-view="workflows"] #workflows { margin-top: 28px; }
 body[data-view="workflows"] #workflows > .section-head { display: none; }
@@ -1165,7 +1140,7 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
     #macro-table { min-width: 820px; }
     .timetable td.rank, .timetable thead th.rank { position: sticky; left: 0; z-index: 1; background: var(--paper); }
     .timetable tbody th.sys, .timetable thead th.sys { position: sticky; left: 44px; z-index: 1; background: var(--paper); }
-    :is(.ops-t, .workloads) :is(tbody, thead) th.sys { left: 0; }
+    .ops-t :is(tbody, thead) th.sys { left: 0; }
 }
 @media (min-width: 761px) {
     .board-view { grid-template-areas: "head" "pair" "tbl" "below" "chart"; }
@@ -1232,9 +1207,6 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
     .m-hint { display: block; margin-bottom: var(--s-2); font-size: var(--text-xs); color: var(--muted); }
     .mh { display: none; }
     #macro-table { width: 880px; }
-    .matrix { --sys-w: 148px; }
-    .matrix .pinned-col { position: static; }
-    .t-tools { margin-left: 0; align-self: stretch; justify-content: space-between; }
     .rank-t, .ops-t { width: 680px; }
     .rank-t col.c-sys { width: 128px; }
     .rank-t col.c-num { width: 80px; }
@@ -1245,22 +1217,19 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
     .foot-in { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Microbench keeps a group’s controls next to its table. Column widths fit the
-   actual header, including the selected workload count, not one fixed label. */
-@media (min-width: 761px) {
-    @media (min-width: 761px) { .board-group > .t-head { align-items: center; } }
+@media (min-width: 761px) and (max-width: 1199px) {
+    .has-ev #micro-view { padding-right: calc(26rem + var(--s-3)); }
 }
-.board-group .matrix { table-layout: auto; }
-.matrix th.wf { width: auto; max-width: none; }
-.matrix .head-btn { text-wrap: nowrap; }
-.matrix .cell-absent { color: var(--muted); font-size: var(--text-xs); }
-#micro-view .breakdown-side > figure.panel { padding: var(--s-4); }
-#micro-view .t-tools { gap: var(--s-3); }
-#micro-view .t-tools .mode { white-space: nowrap; }
-#micro-view .table-notes { padding-inline-start: var(--s-5); }
-#micro-view .bars-panel > .panel-note { margin-bottom: var(--s-5); }
-#micro-view .bars-panel .bar-kind { padding-top: var(--s-4); }
-#micro-view .bars-panel .bar-kind + .bar-kind { margin-top: var(--s-7); }
+@media (max-width: 760px) {
+    .micro-operations { display: flex; }
+    .micro-operations button { flex: 0 0 6rem; }
+    .micro-operation-head, .micro-table-tools { align-items: stretch; flex-direction: column; }
+    .micro-operation-head { gap: var(--s-2); }
+    .micro-operation-head .link { align-self: flex-start; }
+    .micro-table-tools .board-controls { width: 100%; }
+    .micro-matrix th, .micro-matrix td { min-width: 8.5rem; }
+    .micro-matrix tr:not(.micro-axis-row) > th:first-child { width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; }
+}
 
 /* The explorer pairs the branch history with its recorded comparison. The
    scenario list stays in place when the selected workflow changes. */
@@ -1308,7 +1277,6 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
 }
 @media (max-width: 600px) {
     .explorer-stage { padding: var(--s-4); }
-    .matrix { --rank-w: 36px; --sys-w: 116px; }
     body[data-view="leaderboard"] .workspace-heading { padding-block: var(--s-6); }
     body[data-view="leaderboard"] #leaderboard-title { font-size: 2.5rem; }
 }
@@ -1413,23 +1381,6 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
     .ts-wrapper.single .ts-control::after { transition: none; }
     .diagram.play :is(.seg, .dot, .end, .note, .symbol) { animation: none; opacity: 1; stroke-dashoffset: 0; }
     .rk :is(.band, .plate-mark, .sys, .seg, .guides, .lbl, .val), .modes .ind { transition: none; }
-    .nav a, .bar-btn, .bar-link, .tab, .head-btn, .field, .btn, .button, .close, .icon-btn, .replay, .chip > summary, .link, .text-link, .foot-nav a { transition: none; }
+    .nav a, .bar-btn, .bar-link, .tab, .head-btn, .field, .btn, .button, .close, .icon-btn, .replay, .chip > summary, .link, .text-link, .foot-nav a, .micro-operations button { transition: none; }
     .arch-svg *, .why-chevron, :is(.disclosure, .inline-more) > summary::after, .explorer-option { transition: none; }
 }
-
-.paper-chart-empty { padding: 1.5rem 1rem; border: 1px dashed var(--rule); color: var(--muted); }
-.paper-latency-bars { list-style: none; padding: 0; }
-.paper-latency-bars li { display: grid; grid-template-columns: minmax(12rem, 2fr) minmax(6rem, 3fr) minmax(6rem, 1fr); gap: .75rem; align-items: center; padding: .45rem 0; font-variant-numeric: tabular-nums; }
-.paper-bar-track { background: var(--heat-1); border-left: 1px solid var(--rule); }
-.paper-bar-track i { display: block; height: .75rem; background: var(--time-bar); }
-.paper-micro .scroll h4 { margin: 1.25rem 0 .5rem; }
-@media (max-width: 620px) {
-    .paper-latency-bars li { grid-template-columns: minmax(0, 1fr) auto; }
-    .paper-latency-bars li > :first-child { grid-column: 1 / -1; }
-}
-
-.paper-matrix th, .paper-matrix td { min-width: 8rem; padding: .5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
-.paper-matrix tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); }
-.paper-reading { display: block; width: 100%; padding: .35rem .5rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.paper-reading:hover strong, .paper-reading:focus-visible strong { text-decoration: underline; }
-.paper-matrix small { display: block; }

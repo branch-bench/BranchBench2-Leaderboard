@@ -99,13 +99,13 @@ describe('design tokens and static presentation', () => {
 
   it('preserves native table layout, pinned system cells, and readable status wrapping', () => {
     expect(css).not.toMatch(
-      /\.(workflow-table|timetable|matrix|workloads)(?![\w-])[^{]*\{[^}]*display:\s*(block|grid|flex)/,
+      /\.(workflow-table|timetable|micro-matrix)\s*\{[^}]*display:\s*(block|grid|flex)/,
     );
     expect(css).not.toMatch(
       /\.(wf|done|score|ratio|system)-cell\s*(,[^{]*)?\{[^}]*display:\s*(flex|grid|block)/,
     );
     expect(css).toMatch(
-      /\.matrix :is\(\.rank, \.sys, \.pinned-col\) \{ position: sticky;/,
+      /\.micro-matrix tr:not\(\.micro-axis-row\) > th:first-child \{ position: sticky;/,
     );
     expect(css).not.toMatch(/data-label|attr\(data-label\)/);
     expect(css).toMatch(/\.status-chip \{[^}]*overflow-wrap: anywhere/);

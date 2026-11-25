@@ -33,6 +33,15 @@ const alpha: VerbRecord = {
   environment,
   date: '2026-11-11',
   scale: 1,
+  run_id: 'bb_00000001',
+  native_only: false,
+  verbs: ['branch'],
+  axes: null,
+  reps: 10,
+  warmup: 3,
+  engine_commit: '1'.repeat(40),
+  commit: '2'.repeat(40),
+  points: [],
 };
 const beta: VerbRecord = {
   ...alpha,
@@ -81,8 +90,8 @@ const bootstrap: Bootstrap = {
     },
   ],
   macroExcluded: [],
-  branchRuns: [],
   verbs: [alpha, beta],
+  verbsGrid: [],
   verbsExcluded: [],
   macroSuite: {
     scenarios: Object.fromEntries(workflows.map((key) => [key, key])),

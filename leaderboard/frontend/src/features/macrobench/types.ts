@@ -58,23 +58,51 @@ export interface MacroRecord extends PublishedRecord {
   readonly attempts: Readonly<Record<WorkflowKey, Attempt>>;
 }
 
+export interface VerbRepetition {
+  readonly status?: string;
+  readonly latency?: number;
+  readonly storage_delta?: number;
+  readonly deferred_delta?: number;
+  readonly error?: string;
+}
+
+export interface VerbQuantiles {
+  readonly n?: number;
+  readonly p50?: number;
+  readonly p10?: number;
+  readonly p90?: number;
+  readonly min?: number;
+  readonly max?: number;
+}
+
+export interface VerbPoint {
+  readonly id: string;
+  readonly status: string;
+  readonly verb?: string;
+  readonly params?: Readonly<Record<string, number>>;
+  readonly reps?: readonly VerbRepetition[];
+  readonly unsupported?: string;
+  readonly errors?: readonly string[];
+  readonly latency?: VerbQuantiles;
+  readonly storage?: VerbQuantiles;
+  readonly deferred?: VerbQuantiles;
+}
+
 export interface VerbRecord extends PublishedRecord {
+  readonly run_id: string;
   readonly date: string;
+  readonly started?: string;
   readonly scale: number;
-  readonly native_only?: boolean;
-  readonly points?: readonly {
-    readonly id: string;
-    readonly status: string;
-    readonly verb?: string;
-    readonly reps?: readonly {
-      readonly status?: string;
-      readonly latency?: number;
-    }[];
-    readonly unsupported?: string;
-    readonly errors?: readonly string[];
-    readonly latency?: { readonly p50?: number };
-    readonly storage?: { readonly p50?: number };
-  }[];
+  readonly native_only: boolean;
+  readonly verbs: readonly string[];
+  readonly axes: readonly string[] | null;
+  readonly reps: number;
+  readonly warmup: number;
+  readonly engine_commit: string;
+  readonly commit: string;
+  readonly lock_sha256?: string;
+  readonly python?: string;
+  readonly points: readonly VerbPoint[];
 }
 
 export interface MacroGroup {

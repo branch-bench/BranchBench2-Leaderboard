@@ -15,15 +15,18 @@ export const isBranchOperation = (value?: string): value is BranchOperation =>
 
 export const DESCRIPTION: Readonly<Record<BranchOperation, string>> = {
   branch:
-    'Create a branch from a branch head or a commit. The operation completes when the new branch can serve a query.',
-  commit: 'Record the head of a branch as a commit.',
-  reset: 'Set the head of a branch to a commit in its history.',
-  diff: 'Compare two states and report their schema and data differences.',
+    'Creates a branch from a state. It completes when the branch can serve a data query.',
+  commit:
+    'Records the head of a branch as a commit. It completes when the commit can be passed to branch, reset, or diff.',
+  reset:
+    'Sets the head of a branch to a commit in its history. It completes when reads on the branch observe that commit.',
+  diff: 'Compares two states and returns their schema and data differences.',
   merge:
-    'Reconcile the source and target states against their common ancestor.',
-  rebase: 'Apply a branch’s changes to the head of another branch.',
+    'Performs a three-way merge of a source state into a target branch. It completes when reads observe the merged state.',
+  rebase:
+    'Moves a branch onto the head of another branch. It completes when reads observe the rebased state.',
   revert:
-    'Undo the changes introduced by a commit. Record the result as a new commit.',
+    'Undoes the changes that a commit introduced relative to its parent and records the result as a new commit.',
   delete:
-    'Remove a branch or commit reference. Storage reclamation is measured separately.',
+    'Removes a branch or commit reference. It completes when the reference is removed; storage reclamation is measured separately.',
 };

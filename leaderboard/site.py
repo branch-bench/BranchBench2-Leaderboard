@@ -79,6 +79,14 @@ def phase(value: str | None = None, env: dict = os.environ) -> str:
     return chosen
 
 
+def verbs_grid() -> list[dict]:
+    """The browser's condition grid, read from the pinned benchmark engine."""
+    return [
+        {"verb": axis.verb, "name": axis.name, "label": axis.label, "values": list(axis.values)}
+        for axis in verbs_lane.AXES
+    ]
+
+
 def plain_file(board: Path, rel: str) -> Path:
     """<board>/<rel> as a regular file reached without any symlink below the board."""
     path = board / rel
@@ -288,6 +296,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
                 ("data", rows),
                 ("excluded", excluded),
                 ("verbs", verbs_entries),
+                ("verbsGrid", verbs_grid()),
                 ("verbsExcluded", verbs_excluded),
             ))
         )

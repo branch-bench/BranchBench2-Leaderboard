@@ -41,16 +41,13 @@ export interface Bootstrap {
   readonly phase: Phase;
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly ExcludedRecord[];
-  readonly branchRuns: readonly (PublishedRecord & {
-    readonly sql: readonly {
-      statement: string;
-      batch: number;
-      tries: readonly (number | null)[];
-    }[];
-    readonly times: readonly (number | null)[];
-    readonly suite: string;
-  })[];
   readonly verbs: readonly VerbRecord[];
+  readonly verbsGrid: readonly {
+    readonly verb: string;
+    readonly name: string;
+    readonly label: string;
+    readonly values: readonly number[];
+  }[];
   readonly verbsExcluded: readonly ExcludedRecord[];
   readonly macroSuite: {
     readonly scenarios: Readonly<Record<string, string>>;
@@ -69,11 +66,4 @@ export interface EvidenceView {
   readonly source: string;
   readonly body: ReactNode;
 }
-export type Evidence =
-  | MacroEvidence
-  | {
-      suite: 'micro';
-      opener: string;
-      record: PublishedRecord;
-      view: EvidenceView;
-    };
+export type Evidence = MacroEvidence;

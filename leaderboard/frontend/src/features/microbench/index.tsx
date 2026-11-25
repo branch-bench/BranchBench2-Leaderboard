@@ -1,441 +1,536 @@
-import { medianMs } from './median';
-import { useApp } from '../../app/context';
-import { MetaGrid } from '../../components/meta';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { BoardControls } from '../../app/board-controls';
+import { useApp } from '../../app/context';
+import { DetailTable } from '../../components/detail-table';
+import { Icon } from '../../components/icon';
+import { Ramp } from '../../components/marks';
+import { MetaGrid } from '../../components/meta';
 import { ScrollRegion } from '../../components/scroll-region';
-import type { Bootstrap, PublishedRecord } from '../../data/types';
+import { StatusChip } from '../../components/status';
+import type { PublishedRecord } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
+import { heatColumn } from '../../domain/heat';
 import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
-import type { VerbRecord } from '../macrobench/types';
+import { Disclosure } from '../macrobench/attempt';
+import type { VerbPoint, VerbRecord } from '../macrobench/types';
+import {
+  cellKey,
+  columnsFor,
+  measurementsFor,
+  sourceKey,
+  type Measurement,
+  type SystemColumn,
+  type VerbAxis,
+} from './model';
 import {
   BRANCH_OPERATIONS,
   DESCRIPTION,
-  isBranchOperation,
   type BranchOperation,
 } from './operations';
 
 export { MicroMethodology } from './methodology';
 
-const CONDITIONS: Readonly<Record<string, string>> = {
-  scale: 'Warehouses',
-  rows: 'Rows changed',
-  age: 'Commits behind head',
-  live: 'Live branches',
-  commits: 'Commits on the branch',
-  written: 'Rows written on the branch',
-  parallel: 'Branches deleted at once',
-  conflict: 'Fraction of conflicting rows',
-  distance: 'Rows written after the target commit',
+const number = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 3,
+});
+const bytesNumber = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 1,
+});
+
+const modeLabel = (nativeOnly: boolean) =>
+  nativeOnly ? 'Native only' : 'Simulation enabled';
+
+const latency = (seconds: number | undefined) => {
+  if (seconds === undefined) return null;
+  return seconds < 1
+    ? { value: number.format(seconds * 1000), unit: 'ms' }
+    : { value: number.format(seconds), unit: 's' };
 };
-const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
-interface Reading {
-  record: PublishedRecord;
-  operation: BranchOperation | 'exec';
-  condition: string;
-  ms?: number;
-  storage?: number;
-  status: string;
-  batch?: boolean;
-  tries?: readonly (number | null)[];
-  reps?: NonNullable<VerbRecord['points']>[number]['reps'];
-  reason?: string;
-}
 
-function gridReadings(record: VerbRecord): Reading[] {
-  return (record.points ?? []).flatMap((point) => {
-    const [op, condition] = point.id.split(':');
-    if (
-      !isBranchOperation(op) ||
-      (point.verb && point.verb !== op) ||
-      !condition
-    )
-      return [];
-    const [axis, value] = condition.split('=');
-    if (!axis || !Object.hasOwn(CONDITIONS, axis) || value === undefined)
-      return [];
-    const axisLabel =
-      axis === 'rows' && op === 'merge'
-        ? 'Rows changed on each side'
-        : CONDITIONS[axis];
-    return [
-      {
-        record,
-        operation: op,
-        condition: `W = ${record.scale} · ${record.native_only ? 'Native-only' : 'Simulation enabled'} · ${axisLabel}: ${value}`,
-        ms:
-          point.status === 'ok' && typeof point.latency?.p50 === 'number'
-            ? point.latency.p50 * 1000
-            : undefined,
-        storage: point.status === 'ok' ? point.storage?.p50 : undefined,
-        status: point.status,
-        reps: point.reps,
-        reason: point.unsupported ?? point.errors?.[0],
-        batch: axis === 'parallel',
-      },
-    ];
-  });
-}
+const latencyText = (seconds: number | undefined) => {
+  const formatted = latency(seconds);
+  return formatted ? `${formatted.value} ${formatted.unit}` : 'Not recorded';
+};
 
-function historicalReading(record: Bootstrap['branchRuns'][number]): Reading {
-  return {
-    record,
-    operation: 'branch',
-    condition: 'Branch from head · ' + record.suite,
-    ms: medianMs(record.times),
-    tries: record.times,
-    status: 'ok',
+const storageText = (bytes: number | undefined) =>
+  bytes === undefined ? 'Not recorded' : `${bytesNumber.format(bytes)} B`;
+
+const conditionValue = (axis: VerbAxis, value: number) =>
+  axis.name === 'scale' ? `R = ${number.format(value)}` : number.format(value);
+
+const conditionText = (measurement: Measurement) =>
+  `${measurement.axis.label}: ${conditionValue(measurement.axis, measurement.value)}`;
+
+const cellId = (measurement: Measurement) =>
+  `micro-cell-${encodeURIComponent(sourceKey(measurement))}`;
+
+const pointKind = (point: VerbPoint) =>
+  point.status === 'unsupported' ? 'unsupported' : 'failed';
+
+function useMicroEvidence() {
+  const [selection, setSelection] = useState<Measurement | null>(null);
+  const focus = useRef<'title' | 'source' | null>(null);
+  const source = useRef<string | null>(null);
+  const open = (measurement: Measurement, opener: HTMLButtonElement) => {
+    source.current = opener.id;
+    focus.current = 'title';
+    setSelection(measurement);
   };
+  const close = useCallback(() => {
+    focus.current = 'source';
+    setSelection(null);
+  }, []);
+  const dismiss = useCallback(() => {
+    focus.current = null;
+    setSelection(null);
+  }, []);
+  useLayoutEffect(() => {
+    const target = focus.current;
+    focus.current = null;
+    if (target === 'title')
+      document
+        .getElementById('micro-evidence-title')
+        ?.focus({ preventScroll: true });
+    if (target === 'source' && source.current)
+      document.getElementById(source.current)?.focus({ preventScroll: true });
+  }, [selection]);
+  useEffect(() => {
+    document.body.classList.toggle('has-ev', selection !== null);
+    if (!selection) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]'))
+        close();
+    };
+    addEventListener('keydown', escape);
+    return () => {
+      removeEventListener('keydown', escape);
+      document.body.classList.remove('has-ev');
+    };
+  }, [selection, close]);
+  return { selection, open, close, dismiss };
 }
-function latency(reading: Reading) {
-  if (reading.ms !== undefined)
-    return (
-      number.format(reading.ms) +
-      ' ms' +
-      (reading.batch ? ' (batch wall-clock elapsed time)' : '')
-    );
-  return reading.status === 'ok'
-    ? 'Not measured'
-    : reading.status === 'unsupported'
-      ? 'Unsupported'
-      : 'Failed';
-}
-const readingKey = (reading: Reading) =>
-  reading.record.source + ':' + reading.operation + ':' + reading.condition;
 
-function ReadingDetails({ reading: r }: { reading: Reading }) {
-  const repetitions =
-    r.tries?.map((seconds) => ({
-      seconds,
-      status: seconds === null ? 'Not measured' : 'OK',
-    })) ??
-    r.reps?.map((rep) => ({
-      seconds: rep.latency,
-      status: rep.status ?? 'Not recorded',
-    }));
+function TimedRuns({ point }: { point: VerbPoint }) {
+  if (!point.reps?.length) return null;
   return (
-    <>
-      <MetaGrid
-        items={[
-          ['Condition', r.condition],
-          [
-            r.operation === 'exec' ? 'Median batch total' : 'Median latency',
-            latency(r),
-          ],
-          [
-            'Storage overhead',
-            r.storage === undefined
-              ? undefined
-              : number.format(r.storage) + ' bytes',
-          ],
-          ['Machine', r.record.machine],
-          ['Version', r.record.version],
-          ['Date', r.record.date],
-          ['Reason', r.reason],
-        ]}
-      />
-      {repetitions?.length ? (
-        <table className="detail-table" aria-label="Timed repetitions">
+    <Disclosure title={`Timed runs (${point.reps.length})`}>
+      <DetailTable
+        label="Timed runs"
+        className="micro-repetitions"
+        head={['Run', 'Status', 'Latency', 'Storage overhead']}
+      >
+        {point.reps.map((rep, index) => (
+          <tr key={index}>
+            <th scope="row">{index + 1}</th>
+            <td>{rep.status ?? 'Not recorded'}</td>
+            <td>{latencyText(rep.latency)}</td>
+            <td>{storageText(rep.storage_delta)}</td>
+          </tr>
+        ))}
+      </DetailTable>
+    </Disclosure>
+  );
+}
+
+function EvidencePanel({
+  measurement,
+  onClose,
+}: {
+  measurement: Measurement;
+  onClose: () => void;
+}) {
+  const { record, point, operation } = measurement;
+  const measuredLatency = latency(point.latency?.p50);
+  const reason = point.unsupported ?? point.errors?.[0];
+  return (
+    <section
+      className="pair ev micro-evidence"
+      aria-labelledby="micro-evidence-title"
+    >
+      <div className="pair-box">
+        <div className="pair-in">
+          <div className="p-top">
+            <span />
+            <button type="button" className="close" onClick={onClose}>
+              <Icon kind="close" />
+              Close
+            </button>
+          </div>
+          <div className="ev-name">
+            <h2 id="micro-evidence-title" tabIndex={-1}>
+              {record.system}
+            </h2>
+            <p>
+              {operation}: {conditionText(measurement)}
+            </p>
+          </div>
+          <div className="reading">
+            <span className="v">
+              {measuredLatency ? (
+                <>
+                  {measuredLatency.value}
+                  <span className="unit">{measuredLatency.unit}</span>
+                </>
+              ) : (
+                <StatusChip kind={pointKind(point)} />
+              )}
+            </span>
+            <span className="r">
+              {measuredLatency ? 'Median of 10 timed runs.' : reason}
+            </span>
+            <span className="n">
+              {measuredLatency
+                ? 'Median latency for this condition.'
+                : 'No measured latency for this condition.'}
+            </span>
+          </div>
+          <MetaGrid
+            className="facts"
+            items={[
+              ['Condition', conditionText(measurement)],
+              ['Median storage overhead', storageText(point.storage?.p50)],
+              ['Data size', `R = ${record.scale}`],
+              ['Mode', modeLabel(record.native_only)],
+              ['Version', record.version],
+              ['Warmup runs', record.warmup],
+            ]}
+          />
+          <p className="ev-prov">
+            Engine {record.engine_commit.slice(0, 7)}. Recorded {record.date}.
+          </p>
+          <div className="record-details">
+            <TimedRuns point={point} />
+            <Disclosure title="Run provenance">
+              <MetaGrid
+                items={[
+                  ['Run ID', record.run_id],
+                  ['Engine commit', record.engine_commit],
+                  ['Source commit', record.commit],
+                  ['Machine', record.machine],
+                  ['Execution profile', record.execution_profile],
+                  ['Started', record.started ?? record.date],
+                ]}
+              />
+            </Disclosure>
+          </div>
+          <div className="ev-source">
+            <a
+              className="link"
+              href={record.source}
+              target="_blank"
+              rel="noopener"
+            >
+              Raw record JSON
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const lookupKey = (column: SystemColumn, axis: VerbAxis, value: number) =>
+  `${column.key}\u0000${axis.name}\u0000${value}`;
+
+function MeasurementCell({
+  measurement,
+  heat,
+  selected,
+  onOpen,
+}: {
+  measurement: Measurement;
+  heat: ReturnType<typeof heatColumn>;
+  selected: boolean;
+  onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
+}) {
+  const { point, record, operation } = measurement;
+  const measured = latency(point.latency?.p50);
+  const level = heat.level(point.latency?.p50 ?? null);
+  const status = point.status === 'ok' && measured ? 'ok' : pointKind(point);
+  return (
+    <td className={`tile ${level ? `h${level}` : status === 'ok' ? '' : 'na'}`}>
+      <button
+        type="button"
+        id={cellId(measurement)}
+        className={`micro-cell${heat.fastest === point.latency?.p50 ? ' fast' : ''}${selected ? ' sel' : ''}`}
+        aria-expanded={selected || undefined}
+        onClick={(event) => onOpen(measurement, event.currentTarget)}
+      >
+        {measured ? (
+          <>
+            <strong>
+              {measured.value} <span>{measured.unit}</span>
+            </strong>
+            <small>{storageText(point.storage?.p50)}</small>
+          </>
+        ) : (
+          <StatusChip kind={pointKind(point)} />
+        )}
+        <span className="sr-only">
+          . {record.system}, {operation}, {conditionText(measurement)}.{' '}
+          {measured ? 'Median over 10 runs.' : `Status ${pointKind(point)}.`}{' '}
+          Storage overhead {storageText(point.storage?.p50)}.
+        </span>
+      </button>
+    </td>
+  );
+}
+
+function ModeTable({
+  nativeOnly,
+  records,
+  grid,
+  operation,
+  selected,
+  onOpen,
+}: {
+  nativeOnly: boolean;
+  records: readonly VerbRecord[];
+  grid: readonly VerbAxis[];
+  operation: BranchOperation;
+  selected: Measurement | null;
+  onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
+}) {
+  const axes = grid.filter((axis) => axis.verb === operation);
+  const measurements = measurementsFor(records, grid, operation, nativeOnly);
+  const columns = columnsFor(measurements);
+  if (!columns.length) return null;
+  const byCell = new Map(
+    measurements.map((measurement) => [cellKey(measurement), measurement]),
+  );
+  const duplicateNames = new Set(
+    columns
+      .filter(
+        (column) =>
+          columns.filter(
+            (other) => other.record.system === column.record.system,
+          ).length > 1,
+      )
+      .map((column) => column.record.system),
+  );
+  return (
+    <section
+      className="micro-mode"
+      aria-labelledby={`micro-mode-${nativeOnly}`}
+    >
+      <h3 id={`micro-mode-${nativeOnly}`}>{modeLabel(nativeOnly)}</h3>
+      <ScrollRegion
+        label={`${operation}, ${modeLabel(nativeOnly)}: median latency and storage overhead`}
+        remember={{ group: `micro-${operation}`, key: String(nativeOnly) }}
+      >
+        <table
+          className="micro-matrix"
+          aria-label={`${operation}, ${modeLabel(nativeOnly)}`}
+        >
           <thead>
             <tr>
-              <th scope="col">Try</th>
-              <th scope="col">Status</th>
-              <th scope="col">
-                {r.operation === 'exec' ? 'Batch total' : 'Latency'}
-              </th>
+              <th scope="col">Condition</th>
+              {columns.map(({ key, record }) => (
+                <th
+                  scope="col"
+                  key={key}
+                  aria-label={`${record.system} v${record.version}${
+                    duplicateNames.has(record.system)
+                      ? `, ${record.machine}`
+                      : ''
+                  }`}
+                >
+                  <span>{record.system}</span>
+                  <small>
+                    v{record.version}
+                    {duplicateNames.has(record.system)
+                      ? `, ${record.machine}`
+                      : ''}
+                  </small>
+                </th>
+              ))}
             </tr>
           </thead>
-          <tbody>
-            {repetitions.map((rep, i) => (
-              <tr key={i}>
-                <th scope="row">{i + 1}</th>
-                <td>{rep.status}</td>
-                <td>
-                  {typeof rep.seconds === 'number'
-                    ? number.format(rep.seconds * 1000) + ' ms'
-                    : '—'}
-                </td>
+          {axes.map((axis) => (
+            <tbody key={axis.name} aria-label={axis.label}>
+              <tr className="micro-axis-row">
+                <th scope="rowgroup" colSpan={columns.length + 1}>
+                  {axis.label}
+                </th>
               </tr>
-            ))}
-          </tbody>
+              {axis.values.map((value) => {
+                const row = columns.map((column) =>
+                  byCell.get(lookupKey(column, axis, value)),
+                );
+                const heat = heatColumn(
+                  row.map(
+                    (measurement) => measurement?.point.latency?.p50 ?? null,
+                  ),
+                );
+                return (
+                  <tr key={value}>
+                    <th scope="row">{conditionValue(axis, value)}</th>
+                    {row.map((measurement, index) =>
+                      measurement ? (
+                        <MeasurementCell
+                          key={columns[index].key}
+                          measurement={measurement}
+                          heat={heat}
+                          selected={
+                            selected !== null &&
+                            sourceKey(selected) === sourceKey(measurement)
+                          }
+                          onOpen={onOpen}
+                        />
+                      ) : (
+                        <td key={columns[index].key} className="tile missing">
+                          <span aria-label="Not recorded">—</span>
+                        </td>
+                      ),
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
         </table>
-      ) : null}
-    </>
+      </ScrollRegion>
+    </section>
   );
 }
 
-function Heatmap({
-  readings,
-  systems,
-}: {
-  readings: Reading[];
-  systems: string[];
-}) {
-  const { openEvidence } = useApp();
-  const conditions = [
-    ...new Set(
-      readings.filter((r) => r.operation === 'exec').map((r) => r.condition),
-    ),
-  ];
-  function renderRow(label: string, row: Reading[]) {
-    const maxima = new Map<string, number>();
-    const cells = new Map<string, Reading[]>();
-    for (const reading of row) {
-      maxima.set(
-        reading.condition,
-        Math.max(maxima.get(reading.condition) ?? 0, reading.ms ?? 0),
-      );
-      const system = reading.record.system;
-      const cell = cells.get(system);
-      if (cell) cell.push(reading);
-      else cells.set(system, [reading]);
-    }
-    return (
-      <tr key={label}>
-        <th scope="row">{label}</th>
-        {systems.map((system) => (
-          <td key={system}>
-            {cells.get(system)?.map((r) => {
-              const max = maxima.get(r.condition) ?? 0;
-              const backgroundColor =
-                r.ms === undefined
-                  ? undefined
-                  : 'var(--heat-' +
-                    (1 + (max ? Math.round((4 * r.ms) / max) : 0)) +
-                    ')';
-              return (
-                <button
-                  key={readingKey(r)}
-                  id={'micro-cell-' + encodeURIComponent(readingKey(r))}
-                  type="button"
-                  className="paper-reading"
-                  style={{ backgroundColor }}
-                  aria-haspopup="dialog"
-                  onClick={(event) =>
-                    openEvidence({
-                      suite: 'micro',
-                      opener: event.currentTarget.id,
-                      record: r.record,
-                      view: {
-                        title: r.record.system + ' · ' + r.operation,
-                        subtitle: [r.condition],
-                        source: r.record.source,
-                        body: <ReadingDetails reading={r} />,
-                      },
-                    })
-                  }
-                >
-                  <span className="sr-only">
-                    {r.record.system}, {r.operation},{' '}
-                    {r.operation === 'exec' ? r.condition + ', ' : ''}
-                  </span>
-                  <strong>{latency(r)}</strong>
-                  {r.operation !== 'exec' && <small>{r.condition}</small>}
-                  {r.storage !== undefined && (
-                    <small>
-                      Storage overhead: {number.format(r.storage)} bytes
-                    </small>
-                  )}
-                </button>
-              );
-            }) ?? (
-              <span aria-label="Not measured" title="Not measured">
-                —
-              </span>
-            )}
-          </td>
-        ))}
-      </tr>
-    );
-  }
-  return (
-    <ScrollRegion
-      label="Median latency heatmap"
-      remember={{ group: 'micro', key: 'heatmap' }}
-    >
-      <table
-        className="heatmap paper-matrix"
-        aria-label="Median latency heatmap"
-      >
-        <thead>
-          <tr>
-            <th scope="col">Operation</th>
-            {systems.map((system) => (
-              <th key={system} scope="col">
-                {system}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody aria-label="Branch operations">
-          <tr>
-            <th colSpan={systems.length + 1} scope="rowgroup">
-              Branch operations
-            </th>
-          </tr>
-          {BRANCH_OPERATIONS.map((op) =>
-            renderRow(
-              op,
-              readings.filter((r) => r.operation === op),
-            ),
-          )}
-        </tbody>
-        {conditions.length > 0 && (
-          <tbody aria-label="Data operations">
-            <tr>
-              <th colSpan={systems.length + 1} scope="rowgroup">
-                Data operations · exec
-              </th>
-            </tr>
-            {conditions.map((condition) =>
-              renderRow(
-                condition,
-                readings.filter(
-                  (r) => r.operation === 'exec' && r.condition === condition,
-                ),
-              ),
-            )}
-          </tbody>
-        )}
-      </table>
-    </ScrollRegion>
-  );
-}
-
-function Bars({ bars }: { bars: Reading[] }) {
-  const maximum = bars.reduce((max, r) => Math.max(max, r.ms ?? 0), 0);
-  return (
-    <ul className="paper-latency-bars">
-      {bars.map((r) => (
-        <li key={readingKey(r)}>
-          <span>
-            {r.record.system}
-            {r.operation !== 'exec' ? ' · ' + r.condition : ''}
-          </span>
-          <span className="paper-bar-track" aria-hidden="true">
-            <i
-              style={{
-                width: (maximum ? (100 * r.ms!) / maximum : 0) + '%',
-              }}
-            />
-          </span>
-          <span>{latency(r)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 export function MicrobenchView() {
   const { bootstrap, state, dispatch } = useApp();
   const { operation, filters, search } = state.micro;
-  const onHost = (r: PublishedRecord) =>
-    hostKey(r, bootstrap.phase) === state.host;
-  const visible = (r: PublishedRecord) =>
-    matchesFilters(r, filters) && matchesSearch(r, search);
-  const grid = bootstrap.verbs.filter(onHost),
-    historical = bootstrap.branchRuns.filter(onHost);
-  const records = grid.filter(visible),
-    branches = historical.filter(visible);
-  const systems = Array.from(
-    new Set([...records, ...branches].map((record) => record.system)),
+  const {
+    selection: evidenceSelection,
+    open: openEvidence,
+    close: closeEvidence,
+    dismiss: dismissEvidence,
+  } = useMicroEvidence();
+  const onHost = (record: PublishedRecord) =>
+    hostKey(record, bootstrap.phase) === state.host;
+  const hostRecords = bootstrap.verbs.filter(onHost);
+  const tenRunRecords = hostRecords.filter((record) => record.reps === 10);
+  const records = tenRunRecords.filter(
+    (record) =>
+      matchesFilters(record, filters) && matchesSearch(record, search),
   );
-  const readings = [
-    ...records.flatMap(gridReadings),
-    ...branches.map(historicalReading),
-    ...branches.flatMap((record) =>
-      record.sql.map((row) => ({
-        record,
-        operation: 'exec' as const,
-        condition:
-          row.statement + ' · ' + row.batch.toLocaleString('en-US') + ' calls',
-        ms: medianMs(row.tries),
-        tries: row.tries,
-        status: 'ok',
-      })),
-    ),
-  ];
-  const bars = readings
-    .filter((r) => r.operation === operation && r.ms !== undefined)
-    .sort((a, b) => a.ms! - b.ms!);
-  const sqlConditions = [
-    ...new Set(
-      readings.filter((r) => r.operation === 'exec').map((r) => r.condition),
-    ),
-  ];
+  const axes = bootstrap.verbsGrid.filter((axis) => axis.verb === operation);
+  const modes = ([false, true] as const).filter(
+    (nativeOnly) =>
+      measurementsFor(records, bootstrap.verbsGrid, operation, nativeOnly)
+        .length,
+  );
+  const available = modes.flatMap((nativeOnly) =>
+    measurementsFor(records, bootstrap.verbsGrid, operation, nativeOnly),
+  );
+  const selected =
+    evidenceSelection &&
+    available.some(
+      (measurement) => sourceKey(measurement) === sourceKey(evidenceSelection),
+    )
+      ? evidenceSelection
+      : null;
+  useEffect(() => {
+    if (evidenceSelection && !selected) dismissEvidence();
+  }, [dismissEvidence, evidenceSelection, selected]);
+  const choose = (next: BranchOperation) => {
+    dismissEvidence();
+    dispatch({ type: 'operation', operation: next });
+  };
+  const empty = !hostRecords.length
+    ? 'No branch-operation records are published for this host configuration.'
+    : !tenRunRecords.length
+      ? 'No record on this host uses the paper’s 10 timed runs.'
+      : !records.length
+        ? 'No branch-operation records match the search and filters.'
+        : `No ${operation} measurements are recorded in this selection.`;
   return (
     <section
-      className="suite-view paper-micro"
+      className="suite-view microbench"
       id="micro-view"
       role="tabpanel"
       aria-labelledby="tab-micro"
     >
-      <h2>Branch and data operations</h2>
-      {(grid.length > 0 || historical.length > 0) && <BoardControls />}
-      <h3>Median latency heatmap</h3>
-      <p className="section-note">
-        Darker cells indicate longer median latency under the same condition. A
-        dash means no measurement was recorded. For exec, each value is the
-        median total for the stated batch, not the latency of a single SQL call.
-      </p>
-      <Heatmap readings={readings} systems={systems} />
-      {!systems.length && (
-        <p role="status">
-          No microbenchmark results for the selected host and filters.
-        </p>
-      )}
-      <h3>Median latency bar chart</h3>
       <div
-        className="paper-operations"
+        className="micro-operations"
         role="group"
         aria-label="Branch operations"
       >
         {BRANCH_OPERATIONS.map((name) => (
           <button
-            className="btn line"
             key={name}
             type="button"
             aria-pressed={operation === name}
-            onClick={() => dispatch({ type: 'operation', operation: name })}
+            onClick={() => choose(name)}
           >
             {name}
           </button>
         ))}
       </div>
-      <p className="section-note">{DESCRIPTION[operation]}</p>
-      {bars.length ? (
-        <Bars bars={bars} />
-      ) : (
-        <p role="status">
-          No recorded measurements of median latency for {operation} in the
-          selection.
+      <div className="micro-operation-head">
+        <div>
+          <h2>{operation}</h2>
+          <p>{DESCRIPTION[operation]}</p>
+          {axes.length > 0 && (
+            <p className="micro-conditions">
+              <strong>Conditions:</strong>{' '}
+              {axes.map((axis) => axis.label).join(', ')}.
+            </p>
+          )}
+        </div>
+        <a className="link" href="#methodology">
+          Methodology
+        </a>
+      </div>
+      <div className="micro-table-tools">
+        <div>
+          <p className="table-caption">
+            Each cell shows median latency. Its second line shows median storage
+            overhead. Both use 10 timed runs.
+          </p>
+          <p className="micro-source">
+            Source: verified <code>microbench.verbs</code> records from the
+            pinned BranchBench2 engine.
+          </p>
+        </div>
+        {hostRecords.length > 0 && <BoardControls />}
+      </div>
+      {modes.map((nativeOnly) => (
+        <ModeTable
+          key={String(nativeOnly)}
+          nativeOnly={nativeOnly}
+          records={records}
+          grid={bootstrap.verbsGrid}
+          operation={operation}
+          selected={selected}
+          onOpen={openEvidence}
+        />
+      ))}
+      {!modes.length && (
+        <p className="micro-empty" role="status">
+          {empty}
         </p>
       )}
-      <h2>Data operations</h2>
-      <section aria-label="Data operation results">
-        <h3>exec</h3>
-        {sqlConditions.map((condition) => {
-          const rows = readings
-            .filter(
-              (r) =>
-                r.operation === 'exec' &&
-                r.condition === condition &&
-                r.ms !== undefined,
-            )
-            .sort((a, b) => a.ms! - b.ms!);
-          return (
-            <figure key={condition}>
-              <figcaption>{condition}</figcaption>
-              {rows.length ? <Bars bars={rows} /> : <p>Not measured</p>}
-            </figure>
-          );
-        })}
-        {!sqlConditions.length && (
-          <p>No recorded SQL workloads for this selection.</p>
-        )}
-      </section>
-      <a className="link" href="#methodology">
-        Microbenchmark methodology
-      </a>
+      {modes.length > 0 && (
+        <div className="key" aria-label="Key">
+          <p>
+            <Ramp /> Five color steps per condition. Darker cells are faster.
+          </p>
+          <p>
+            <span className="na-chip" aria-hidden="true" /> Unsupported or
+            failed
+          </p>
+          <p>— Not recorded</p>
+        </div>
+      )}
+      {selected && (
+        <EvidencePanel measurement={selected} onClose={closeEvidence} />
+      )}
     </section>
   );
 }
