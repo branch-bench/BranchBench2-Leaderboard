@@ -28,6 +28,12 @@ test('lists exactly the v2 operations without inventing measurements from connec
   await expect(view).not.toContainText(
     /first query|reads & writes|score|workload breakdown/i,
   );
+  await expect(
+    view.getByRole('heading', { name: 'Median latency heatmap' }),
+  ).toBeVisible();
+  await expect(
+    view.getByRole('heading', { name: 'Median latency bar chart' }),
+  ).toBeVisible();
   await expect(view.getByRole('table')).toHaveCount(0);
   await view.getByRole('link', { name: 'Microbenchmark methodology' }).click();
   await expect(page.locator('#micro-methodology')).toContainText(
@@ -67,6 +73,12 @@ test('shows only the selected branch operation and keeps zero, unsupported and m
   const view = page.locator('#micro-view');
   await expect(view.getByRole('table')).toContainText('Live branches: 8');
   await expect(view.getByRole('table')).toContainText('12.5 ms');
+  await expect(view.getByRole('listitem')).toHaveCount(2);
+  await expect(view.getByRole('listitem').first()).toContainText('12.5 ms');
+  await expect(view.getByRole('cell', { name: '12.5 ms' })).toHaveCSS(
+    'background-color',
+    'rgb(158, 202, 225)',
+  );
   await expect(view.getByRole('table')).toContainText('0 bytes');
   await expect(view.getByRole('table')).toContainText('Not measured');
   await expect(view.getByRole('table')).not.toContainText(

@@ -1416,3 +1416,14 @@ body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: v
     .nav a, .bar-btn, .bar-link, .tab, .head-btn, .field, .btn, .button, .close, .icon-btn, .replay, .chip > summary, .link, .text-link, .foot-nav a { transition: none; }
     .arch-svg *, .why-chevron, :is(.disclosure, .inline-more) > summary::after, .explorer-option { transition: none; }
 }
+
+.paper-chart-empty { padding: 1.5rem 1rem; border: 1px dashed var(--rule); color: var(--muted); }
+.paper-latency-bars { list-style: none; padding: 0; }
+.paper-latency-bars li { display: grid; grid-template-columns: minmax(12rem, 2fr) minmax(6rem, 3fr) minmax(6rem, 1fr); gap: .75rem; align-items: center; padding: .45rem 0; font-variant-numeric: tabular-nums; }
+.paper-bar-track { background: var(--heat-1); border-left: 1px solid var(--rule); }
+.paper-bar-track i { display: block; height: .75rem; background: var(--time-bar); }
+.paper-micro .scroll h4 { margin: 1.25rem 0 .5rem; }
+@media (max-width: 620px) {
+    .paper-latency-bars li { grid-template-columns: minmax(0, 1fr) auto; }
+    .paper-latency-bars li > :first-child { grid-column: 1 / -1; }
+}

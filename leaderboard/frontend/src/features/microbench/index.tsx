@@ -42,85 +42,161 @@ const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
 function OperationResults({
   records,
   operation,
+  empty,
 }: {
   records: readonly VerbRecord[];
   operation: BranchOperation;
+  empty: string;
 }) {
   const runs = records
     .map((record) => ({ record, rows: measurements(record, operation) }))
     .filter((run) => run.rows.length);
-  if (!runs.length)
-    return (
-      <p className="empty-description" role="status">
-        No recorded measurements for this operation in the selection.
-      </p>
-    );
+  const bars = runs.flatMap(({ record, rows }) =>
+    rows.flatMap(({ point, axis, value }) =>
+      point.status === 'ok' && typeof point.latency?.p50 === 'number'
+        ? [
+            {
+              key: record.source + ':' + point.id,
+              label:
+                record.system +
+                ' · W = ' +
+                record.scale +
+                ' · ' +
+                (record.native_only ? 'Native-only' : 'Simulation enabled') +
+                ' · ' +
+                CONDITIONS[axis] +
+                ': ' +
+                value,
+              latency: point.latency.p50,
+              batch: axis === 'parallel',
+            },
+          ]
+        : [],
+    ),
+  );
+  const maximum = bars.reduce((max, bar) => Math.max(max, bar.latency), 0);
   return (
-    <table
-      className="heatmap"
-      aria-label={`Branching operation costs: ${operation}`}
-    >
-      <thead>
-        <tr>
-          <th scope="col">System</th>
-          <th scope="col">Scale factor</th>
-          <th scope="col">Mode</th>
-          <th scope="col">Condition</th>
-          <th scope="col">Median latency</th>
-          <th scope="col">Storage overhead</th>
-        </tr>
-      </thead>
-      <tbody>
-        {runs.flatMap(({ record, rows }) =>
-          rows.map(({ point, axis, value }) => {
-            const latency = point.latency?.p50,
-              storage = point.storage?.p50;
-            const status =
-              point.status === 'unsupported' ? 'Unsupported' : 'Failed';
-            return (
-              <tr key={record.source + ':' + point.id}>
-                <th scope="row">
-                  <a
-                    className="link"
-                    href={record.source}
-                    title={`Raw result: ${record.system}, ${record.date}, ${point.id}`}
-                  >
-                    {record.system}
-                  </a>
-                </th>
-                <td>W = {record.scale}</td>
-                <td>
-                  {record.native_only ? 'Native-only' : 'Simulation enabled'}
-                </td>
-                <td>
-                  {axis === 'rows' && operation === 'merge'
-                    ? 'Rows changed on each side'
-                    : CONDITIONS[axis]}
-                  : {value}
-                </td>
-                <td>
-                  {point.status !== 'ok'
-                    ? status
-                    : typeof latency === 'number'
-                      ? number.format(latency * 1000) +
-                        (axis === 'parallel'
-                          ? ' ms (batch wall-clock elapsed time)'
-                          : ' ms')
-                      : 'Not measured'}
-                </td>
-                <td>
-                  {point.status !== 'ok'
-                    ? status
-                    : typeof storage === 'number'
-                      ? number.format(storage) + ' bytes'
-                      : 'Not measured'}
-                </td>
+    <>
+      <h4>Median latency heatmap</h4>
+      {runs.length > 0 ? (
+        <>
+          <p className="section-note">
+            Darker cells indicate longer median latency for the selected
+            operation.
+          </p>
+          <table
+            className="heatmap"
+            aria-label={`Branching operation costs: ${operation}`}
+          >
+            <thead>
+              <tr>
+                <th scope="col">System</th>
+                <th scope="col">Scale factor</th>
+                <th scope="col">Mode</th>
+                <th scope="col">Condition</th>
+                <th scope="col">Median latency</th>
+                <th scope="col">Storage overhead</th>
               </tr>
-            );
-          }),
-        )}
-      </tbody>
-    </table>
+            </thead>
+            <tbody>
+              {runs.flatMap(({ record, rows }) =>
+                rows.map(({ point, axis, value }) => {
+                  const latency = point.latency?.p50,
+                    storage = point.storage?.p50;
+                  const status =
+                    point.status === 'unsupported' ? 'Unsupported' : 'Failed';
+                  return (
+                    <tr key={record.source + ':' + point.id}>
+                      <th scope="row">
+                        <a
+                          className="link"
+                          href={record.source}
+                          title={`Raw result: ${record.system}, ${record.date}, ${point.id}`}
+                        >
+                          {record.system}
+                        </a>
+                      </th>
+                      <td>W = {record.scale}</td>
+                      <td>
+                        {record.native_only
+                          ? 'Native-only'
+                          : 'Simulation enabled'}
+                      </td>
+                      <td>
+                        {axis === 'rows' && operation === 'merge'
+                          ? 'Rows changed on each side'
+                          : CONDITIONS[axis]}
+                        : {value}
+                      </td>
+                      <td
+                        style={
+                          point.status === 'ok' && typeof latency === 'number'
+                            ? {
+                                backgroundColor:
+                                  'var(--heat-' +
+                                  (1 +
+                                    (maximum
+                                      ? Math.round((4 * latency) / maximum)
+                                      : 0)) +
+                                  ')',
+                              }
+                            : undefined
+                        }
+                      >
+                        {point.status !== 'ok'
+                          ? status
+                          : typeof latency === 'number'
+                            ? number.format(latency * 1000) +
+                              (axis === 'parallel'
+                                ? ' ms (batch wall-clock elapsed time)'
+                                : ' ms')
+                            : 'Not measured'}
+                      </td>
+                      <td>
+                        {point.status !== 'ok'
+                          ? status
+                          : typeof storage === 'number'
+                            ? number.format(storage) + ' bytes'
+                            : 'Not measured'}
+                      </td>
+                    </tr>
+                  );
+                }),
+              )}
+            </tbody>
+          </table>
+        </>
+      ) : (
+        <p className="paper-chart-empty" role="status">
+          {empty}
+        </p>
+      )}
+      <h4>Median latency bar chart</h4>
+      {bars.length ? (
+        <ul className="paper-latency-bars">
+          {bars.map((bar) => (
+            <li key={bar.key}>
+              <span>{bar.label}</span>
+              <span className="paper-bar-track" aria-hidden="true">
+                <i
+                  style={{
+                    width: (maximum ? (bar.latency / maximum) * 100 : 0) + '%',
+                  }}
+                />
+              </span>
+              <span>
+                {number.format(bar.latency * 1000)} ms
+                {bar.batch ? ' (batch wall-clock elapsed time)' : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="paper-chart-empty">
+          No median latency measurements to plot.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -166,17 +242,17 @@ export function MicrobenchView() {
         label={`Branching operation costs: ${operation}`}
         remember={{ group: 'micro', key: operation }}
       >
-        {!bootstrap.verbs.length ? (
-          <p role="status">
-            No BranchBench2 microbenchmark results have been published.
-          </p>
-        ) : !onHost.length ? (
-          <p role="status">
-            No microbenchmark results for this host configuration.
-          </p>
-        ) : (
-          <OperationResults records={records} operation={operation} />
-        )}
+        <OperationResults
+          records={records}
+          operation={operation}
+          empty={
+            !bootstrap.verbs.length
+              ? 'No BranchBench2 microbenchmark results have been published.'
+              : !onHost.length
+                ? 'No microbenchmark results for this host configuration.'
+                : 'No recorded measurements for this operation in the selection.'
+          }
+        />
       </ScrollRegion>
       <h2>Data operations</h2>
       <p>
