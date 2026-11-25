@@ -21,8 +21,20 @@ test('lists exactly the v2 operations without inventing measurements from connec
   await expect(
     view.getByRole('heading', { name: 'Data operations' }),
   ).toBeVisible();
+  const data = view.getByRole('region', { name: 'Data operation results' });
+  await expect(data.getByRole('rowheader')).toHaveText([
+    'SELECT (point) · 1,000 calls',
+    'SELECT (range) · 200 calls',
+    'INSERT · 1,000 calls',
+    'UPDATE (point) · 1,000 calls',
+    'UPDATE (range) · 200 calls',
+  ]);
+  await data.getByRole('combobox').selectOption('UPDATE (range) · 200 calls');
+  await expect(data.getByRole('listitem').first()).toContainText('ms');
   await expect(view).toContainText('exec');
-  await expect(view.getByRole('table')).toContainText('41 ms');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('41 ms');
   await expect(view.getByRole('listitem').first()).toContainText(
     'illustrative',
   );
@@ -94,28 +106,40 @@ test('shows only the selected branch operation and keeps zero, unsupported and m
   });
   await page.goto('/#microbench');
   const view = page.locator('#micro-view');
-  await expect(view.getByRole('table')).toContainText('Live branches: 8');
-  await expect(view.getByRole('table')).toContainText('12.5 ms');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('Live branches: 8');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('12.5 ms');
   await expect(
     view.getByRole('listitem').filter({ hasText: 'Paper DB' }),
   ).toHaveCount(2);
   await expect(
     view.getByRole('listitem').filter({ hasText: 'Paper DB' }).first(),
   ).toContainText('12.5 ms');
-  await expect(view.getByRole('table')).toContainText('0 bytes');
-  await expect(view.getByRole('table')).toContainText('—');
-  await expect(view.getByRole('table')).not.toContainText(
-    /control|first query/i,
-  );
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('0 bytes');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('—');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).not.toContainText(/control|first query/i);
   await expect(
     view.getByRole('columnheader', { name: 'Paper DB (illustrative)' }),
   ).toBeVisible();
   await view.getByRole('button', { name: 'delete', exact: true }).click();
   await expect(page).toHaveURL(/operation=delete/);
   await page.reload();
-  await expect(view.getByRole('table')).toContainText('-4,096 bytes');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('-4,096 bytes');
   await view.getByRole('button', { name: 'merge', exact: true }).click();
-  await expect(view.getByRole('table')).toContainText('Unsupported');
+  await expect(
+    view.getByRole('table', { name: 'Median latency heatmap' }),
+  ).toContainText('Unsupported');
   await view.getByRole('button', { name: 'reset', exact: true }).click();
   await expect(view.getByRole('status')).toContainText(
     'No recorded measurements',

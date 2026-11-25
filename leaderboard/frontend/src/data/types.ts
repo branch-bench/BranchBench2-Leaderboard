@@ -41,6 +41,11 @@ export interface Bootstrap {
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly ExcludedRecord[];
   readonly branchRuns: readonly (PublishedRecord & {
+    readonly sql: readonly {
+      statement: string;
+      batch: number;
+      tries: readonly (number | null)[];
+    }[];
     readonly times: readonly (number | null)[];
     readonly suite: string;
   })[];

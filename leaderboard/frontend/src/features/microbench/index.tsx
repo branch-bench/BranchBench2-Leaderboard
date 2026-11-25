@@ -1,3 +1,4 @@
+import { ExecResults, medianMs } from './exec-results';
 import { useApp } from '../../app/context';
 import { BoardControls } from '../../app/board-controls';
 import { ScrollRegion } from '../../components/scroll-region';
@@ -71,17 +72,11 @@ function gridReadings(record: VerbRecord): Reading[] {
 }
 
 function historicalReading(record: Bootstrap['branchRuns'][number]): Reading {
-  const times = record.times
-    .filter((v): v is number => typeof v === 'number')
-    .sort((a, b) => a - b);
-  const middle = Math.floor(times.length / 2);
   return {
     record,
     operation: 'branch',
     condition: 'Branch from head · ' + record.suite,
-    ms: times.length
-      ? 500 * (times[middle]! + times[Math.floor((times.length - 1) / 2)]!)
-      : undefined,
+    ms: medianMs(record.times),
     status: 'ok',
   };
 }
@@ -276,11 +271,7 @@ export function MicrobenchView() {
         </p>
       )}
       <h2>Data operations</h2>
-      <p>
-        <code>exec</code> executes queries, transactions, or changes to data or
-        schema on one or more state references. The branch-operation results do
-        not include a separate measurement for <code>exec</code>.
-      </p>
+      <ExecResults records={branches} />
       <a className="link" href="#methodology">
         Microbenchmark methodology
       </a>
