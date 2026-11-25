@@ -302,6 +302,9 @@ test('the workflow diagram leads the panel and the table controls stay with the 
       stepper = actions.locator('.stepper'),
       rankAction = actions.locator('.rank-action');
     await expect(diagram).toBeVisible();
+    await expect(panel.locator('.workflow-summary')).toHaveCount(1);
+    await expect(panel.locator('.workflow-copy')).toHaveCount(1);
+    await expect(panel.locator('.workflow-result')).toHaveCount(1);
     await expect(panel.locator('.p-top .stepper')).toHaveCount(0);
     await expect(stepper).toHaveCount(1);
     const [
@@ -334,27 +337,58 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     expect(ranking).not.toBeNull();
     expect(controls).not.toBeNull();
     expect(results).not.toBeNull();
+    const stepTops = await panel
+      .locator('.workflow-steps > li')
+      .evaluateAll((steps) =>
+        steps.map((step) => step.getBoundingClientRect().top),
+      );
+    expect(stepTops).toHaveLength(4);
+    expect(Math.abs(stepTops[0]! - stepTops[1]!)).toBeLessThan(2);
+    expect(Math.abs(stepTops[2]! - stepTops[3]!)).toBeLessThan(2);
     expect(drawing!.x).toBeLessThan(procedure!.x);
     expect(drawing!.x + drawing!.width).toBeLessThanOrEqual(panelTitle!.x);
     expect(panelActions!.x).toBeGreaterThan(drawing!.x);
+    expect(procedure!.y - (panelTitle!.y + panelTitle!.height)).toBeGreaterThan(
+      7,
+    );
+    expect(procedure!.y - (panelTitle!.y + panelTitle!.height)).toBeLessThan(
+      33,
+    );
     expect(drawing!.height).toBeLessThan(240);
     expect(compact.pair.height).toBeLessThan(380);
+    if (width === 1440) {
+      expect(Math.abs(drawing!.x - compact.pair.x - 64)).toBeLessThan(2);
+      expect(Math.abs(drawing!.width - 384)).toBeLessThan(2);
+    }
     if (width >= 1100) {
       expect(procedure!.x).toBeLessThan(measurement!.x);
       expect(Math.abs(panelTitle!.x - procedure!.x)).toBeLessThan(2);
       expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
+      expect(
+        panelActions!.y - (measurement!.y + measurement!.height),
+      ).toBeLessThan(24);
       expect(compact.pair.height).toBeLessThan(300);
     } else {
       expect(Math.abs(procedure!.x - measurement!.x)).toBeLessThan(2);
       expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
     }
-    expect(
-      Math.abs(
-        panelStepper!.y +
-          panelStepper!.height / 2 -
-          (ranking!.y + ranking!.height / 2),
-      ),
-    ).toBeLessThan(2);
+    if (width >= 1100) {
+      expect(panelStepper!.y + panelStepper!.height).toBeLessThanOrEqual(
+        ranking!.y,
+      );
+      expect(
+        ranking!.y - (panelStepper!.y + panelStepper!.height),
+      ).toBeLessThan(12);
+      expect(Math.abs(ranking!.width - panelActions!.width)).toBeLessThan(2);
+    } else {
+      expect(
+        Math.abs(
+          panelStepper!.y +
+            panelStepper!.height / 2 -
+            (ranking!.y + ranking!.height / 2),
+        ),
+      ).toBeLessThan(2);
+    }
     expect(controls!.y + controls!.height).toBeLessThanOrEqual(results!.y);
     expect(results!.y - (controls!.y + controls!.height)).toBeLessThan(4);
     await diagram.getByRole('button', { name: 'Replay' }).click();

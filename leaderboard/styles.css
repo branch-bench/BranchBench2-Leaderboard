@@ -414,6 +414,25 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .icon-btn:hover:not(:disabled) { background: var(--tint); }
 .icon-btn:active:not(:disabled) { scale: 0.94; }
 .icon-btn:disabled { color: var(--rule-2); background: none; }
+.workflow-summary { display: grid; grid-template-areas: "top" "diagram" "method" "result"; gap: var(--s-4); min-width: 0; }
+.workflow-copy { display: contents; }
+.workflow-summary .p-top { grid-area: top; }
+.workflow-summary .p-top h2 { font-size: var(--text-xl); }
+.workflow-summary .diagram { grid-area: diagram; margin: 0; }
+.workflow-summary .workflow-method { grid-area: method; max-width: none; margin: 0; }
+.workflow-summary .workflow-method h3 { margin-bottom: var(--s-3); }
+.workflow-summary .workflow-steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3) var(--s-5); padding-left: 0; list-style: none; counter-reset: workflow-step; }
+.workflow-summary .workflow-steps li { display: grid; grid-template-columns: var(--s-5) minmax(0, 1fr); align-content: start; gap: var(--s-1); counter-increment: workflow-step; }
+.workflow-summary .workflow-steps li + li { margin-top: 0; }
+.workflow-summary .workflow-steps li::before { content: counter(workflow-step) "."; color: var(--ink); font-weight: 600; }
+.workflow-result { grid-area: result; display: grid; align-content: start; gap: var(--s-4); min-width: 0; }
+.workflow-result .best { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label time" "system time" "evidence evidence"; align-items: start; gap: var(--s-1) var(--s-4); margin: 0; }
+.workflow-result .best-label { align-self: end; }
+.workflow-result .best-reading { align-self: center; line-height: 1.1; letter-spacing: -.02em; }
+.workflow-result .best .link { padding-top: var(--s-1); }
+.workflow-result .actions:has(.rank-action) { grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s-2); margin: 0; }
+.workflow-result .stepper { justify-self: start; gap: 0; padding: var(--s-1); border-radius: var(--r-control); background: var(--tint); }
+.workflow-result .stepper .pos { min-width: var(--s-7); color: var(--ink-2); }
 .story { margin-top: var(--s-3); font-size: var(--text-s); color: var(--ink-2); }
 .ops-line { margin-top: var(--s-4); font-size: var(--text-s); color: var(--ink-2); }
 .ops-line b { font-weight: 500; color: var(--ink); }
@@ -1121,18 +1140,23 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .workflow-method { grid-column: 1; max-width: 68ch; margin: 0; }
     .board-view .pair:not(.ev) .ops-line { display: none; }
     .board-view .pair:not(.ev) .actions { grid-column: 2; grid-row: 2 / 4; align-self: end; margin: 0; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(19rem, 28rem) minmax(20rem, 32rem); grid-template-areas: "diagram top" "diagram best" "diagram method" "diagram actions"; gap: var(--s-2) var(--s-6); align-items: start; justify-content: center; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .p-top { grid-area: top; display: block; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best { grid-area: best; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label label label" "system evidence time"; align-items: center; gap: var(--s-1) var(--s-3); }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best .link { padding-top: 0; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-method { grid-area: method; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-method h3 { margin-bottom: var(--s-1); }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1) var(--s-5); }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .actions { grid-area: actions; align-self: end; }
+    .board-view .pair:not(.ev) .pair-in:has(> .workflow-summary) { display: block; }
+    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: minmax(19rem, 28rem) minmax(20rem, 32rem); grid-template-areas: "diagram top" "diagram method" "diagram result"; gap: var(--s-2) var(--s-6); align-items: start; justify-content: center; }
+    .board-view .pair:not(.ev) .workflow-summary .p-top { grid-area: top; display: block; }
+    .board-view .pair:not(.ev) .workflow-summary .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
+    .board-view .pair:not(.ev) .workflow-summary .workflow-method { grid-area: method; grid-column: auto; max-width: none; }
+    .board-view .pair:not(.ev) .workflow-summary .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .board-view .pair:not(.ev) .workflow-result { grid-area: result; gap: var(--s-3); }
+    .board-view .pair:not(.ev) .workflow-result .best { grid-column: auto; }
+    .board-view .pair:not(.ev) .workflow-result .best-reading { font-size: var(--text-3xl); line-height: 1.1; }
+    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); grid-column: auto; grid-row: auto; align-self: auto; align-items: center; gap: var(--s-3); }
 }
 @media (min-width: 1100px) {
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(18rem, 24rem) minmax(17rem, 28rem) minmax(20rem, 22rem); grid-template-areas: "diagram top best" "diagram method actions"; }
+    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(18rem, 22rem); grid-template-areas: "diagram copy result"; }
+    .board-view .pair:not(.ev) .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
+    .board-view .pair:not(.ev) .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
+    .board-view .pair:not(.ev) .workflow-result { gap: var(--s-4); }
+    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s-2); }
 }
 @media (min-width: 761px) and (max-width: 1199px) {
     .has-ev :is(.board-view, .detail-view) { padding-right: calc(26rem + var(--s-3)); }

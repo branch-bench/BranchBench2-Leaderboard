@@ -45,91 +45,101 @@ function WorkflowPanel({
         onStep={onStep}
       />
     );
+  if (!detail) {
+    return (
+      <div className="workflow-summary">
+        <div className="workflow-copy">
+          <div className="p-top">
+            <h2 id="p-title" tabIndex={-1}>
+              {spec.name}
+            </h2>
+          </div>
+          {spec.steps.length > 0 && (
+            <section
+              className="workflow-method"
+              aria-labelledby={`workflow-steps-${workflowKey}`}
+            >
+              <h3 id={`workflow-steps-${workflowKey}`}>Branching operations</h3>
+              <ol className="workflow-steps">
+                {spec.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </div>
+        {spec.diagram && (
+          <BranchDiagram
+            spec={spec.diagram}
+            name={spec.name}
+            description={spec.alt}
+          />
+        )}
+        <div className="workflow-result">
+          <div className="best">
+            {best ? (
+              <>
+                <p className="best-label">Wall-clock elapsed time</p>
+                <p className="best-system">{best.campaign.system}</p>
+                <p className="best-reading">
+                  {fixed(best.time)} <span>s</span>
+                </p>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => onOpen(best.campaign)}
+                >
+                  Invariant checks
+                </button>
+              </>
+            ) : (
+              <p className="best-empty">
+                No system on screen has a verified attempt at this workflow.
+              </p>
+            )}
+          </div>
+          <div className="actions">
+            {scenarioStepper}
+            <button type="button" className="btn rank-action" onClick={onRank}>
+              End-to-end performance
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       <div className="p-top">
         <h2 id="p-title" tabIndex={-1}>
-          {detail ? 'About this workflow' : spec.name}
+          About this workflow
         </h2>
-        {detail && scenarioStepper}
+        {scenarioStepper}
       </div>
-      {!detail && spec.diagram && (
+      {spec.story && <p className="story">{spec.story}</p>}
+      {spec.diagram && (
         <BranchDiagram
           spec={spec.diagram}
           name={spec.name}
           description={spec.alt}
         />
       )}
-      {!detail && (
-        <div className="best">
-          {best ? (
-            <>
-              <p className="best-label">Wall-clock elapsed time</p>
-              <p className="best-system">{best.campaign.system}</p>
-              <p className="best-reading">
-                {fixed(best.time)} <span>s</span>
-              </p>
-              <button
-                type="button"
-                className="link"
-                onClick={() => onOpen(best.campaign)}
-              >
-                Invariant checks
-              </button>
-            </>
-          ) : (
-            <p className="best-empty">
-              No system on screen has a verified attempt at this workflow.
-            </p>
-          )}
-        </div>
-      )}
-      {!detail && spec.steps.length > 0 && (
-        <section
-          className="workflow-method"
-          aria-labelledby={`workflow-steps-${workflowKey}`}
-        >
-          <h3 id={`workflow-steps-${workflowKey}`}>Branching operations</h3>
-          <ol className="workflow-steps">
-            {spec.steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        </section>
-      )}
-      {detail && spec.story && <p className="story">{spec.story}</p>}
-      {detail && spec.diagram && (
-        <BranchDiagram
-          spec={spec.diagram}
-          name={spec.name}
-          description={spec.alt}
-        />
-      )}
-      {detail && spec.ops.length > 0 && (
+      {spec.ops.length > 0 && (
         <p className="ops-line">
           <b>Operations:</b> {spec.ops.join(', ')}.
         </p>
       )}
-      {detail ? (
-        <div className="actions">
-          <a
-            className="link"
-            href={`#workflows?workflow=${encodeURIComponent(workflowKey)}`}
-          >
-            Workflow explorer
-          </a>
-          <a className="link" href="#macro-guide">
-            Methodology
-          </a>
-        </div>
-      ) : (
-        <div className="actions">
-          {scenarioStepper}
-          <button type="button" className="btn rank-action" onClick={onRank}>
-            End-to-end performance
-          </button>
-        </div>
-      )}
+      <div className="actions">
+        <a
+          className="link"
+          href={`#workflows?workflow=${encodeURIComponent(workflowKey)}`}
+        >
+          Workflow explorer
+        </a>
+        <a className="link" href="#macro-guide">
+          Methodology
+        </a>
+      </div>
     </>
   );
 }
