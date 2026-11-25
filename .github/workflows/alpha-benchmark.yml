@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       systems:
-        description: Comma-separated systems to rerun at the current pin. Empty watches engine PRs and main.
+        description: Comma-separated systems to rerun at the current pin. Empty follows engine main.
         required: false
         type: string
       lane:
@@ -19,7 +19,7 @@ on:
           - macro
           - all
       engine_pr:
-        description: Optional BranchBench2 PR number to rerun. Leave systems empty.
+        description: Optional BranchBench2 PR number to run before its merge. Leave systems empty.
         required: false
         type: string
 
@@ -45,22 +45,20 @@ jobs:
           ref: main
           clean: false
 
-      - name: Queue a new engine PR revision for both benchmark lanes
+      - name: Queue the requested engine PR for both benchmark lanes
         id: pr
-        if: inputs.systems == '' || inputs.engine_pr != ''
+        if: inputs.engine_pr != ''
         env:
           ENGINE_PR: ${{ inputs.engine_pr }}
           SYSTEMS: ${{ inputs.systems }}
           ENGINE_GITHUB_TOKEN: ${{ secrets.ENGINE_GITHUB_TOKEN }}
         run: |
-          if [ -n "$ENGINE_PR" ] && [ -n "$SYSTEMS" ]; then
+          if [ -n "$SYSTEMS" ]; then
             echo 'Choose an engine PR or systems, not both.' >&2
             exit 1
           fi
           uv sync --frozen
-          args=(select --output "$GITHUB_OUTPUT")
-          if [ -n "$ENGINE_PR" ]; then args+=(--pr "$ENGINE_PR"); fi
-          uv run --frozen python -m leaderboard.engine_pr "${args[@]}"
+          uv run --frozen python -m leaderboard.engine_pr select --output "$GITHUB_OUTPUT" --pr "$ENGINE_PR"
 
       - name: Follow engine main and select changed self-hosted systems
         id: select

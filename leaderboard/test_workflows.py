@@ -48,6 +48,13 @@ class Workflows(unittest.TestCase):
         self.assertIn("if-no-files-found: error", workflow)
         self.assertNotIn("pull_request_target:", workflow)
 
+    def test_alpha_benchmark_runs_an_engine_pr_only_on_a_maintainer_request(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
+        step = workflow.split("        id: pr\n", 1)[1].split("      - name:", 1)[0]
+        self.assertTrue(step.startswith("        if: inputs.engine_pr != ''\n"),
+                        "a scheduled poll never runs unreviewed PR code")
+        self.assertIn('engine_pr select --output "$GITHUB_OUTPUT" --pr "$ENGINE_PR"', step)
+
     def test_workflows_take_credentials_from_actions_secrets_only(self) -> None:
         directory = Path(__file__).parents[1] / ".github" / "workflows"
         for path in sorted(directory.glob("*.yml")):

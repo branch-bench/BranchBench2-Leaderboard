@@ -1,4 +1,4 @@
-"""Queue both alpha lanes for new engine PR revisions without importing PR code."""
+"""Queue both alpha lanes for one requested engine PR without importing PR code."""
 
 from __future__ import annotations
 
@@ -15,10 +15,8 @@ import sys
 
 ENGINE = "branch-bench/BranchBench2"
 RUNS = Path(__file__).resolve().parent / ".runs"
-STATE = RUNS / "alpha_pr_seen.json"
 PENDING = RUNS / "alpha_pr_pending.json"
 CONTEXT = "alpha / microbench + mini macrobench"
-TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
 SYSTEM_PATH = re.compile(r"^dblib/systems/([a-z][a-z0-9_]*)/")
 
 
@@ -64,12 +62,6 @@ class GitHub:
         })
 
 
-def approved(pr: dict) -> bool:
-    return pr["author_association"] in TRUSTED_AUTHORS or any(
-        label["name"] == "alpha-benchmark" for label in pr["labels"]
-    )
-
-
 def changed_systems(files: list[dict]) -> tuple[str, ...]:
     packages = {
         match[1] for file in files if file["status"] != "removed"
@@ -102,39 +94,22 @@ def save(path: Path, data: dict) -> None:
     temporary.replace(path)
 
 
-def select(github: GitHub, output: Path, number: int | None = None) -> Campaign | None:
-    prs = github.api("pulls?state=open&sort=created&direction=asc&per_page=100", pages=True)
-    if not STATE.exists():
-        save(STATE, {str(pr["number"]): pr["head"]["sha"] for pr in prs})
-        print("Recorded existing PR heads. New PRs and new revisions will queue both lanes.")
-        if number is None:
-            return None
-    seen = json.loads(STATE.read_text())
-    for pr in prs:
-        if number is not None and pr["number"] != number:
-            continue
-        if number is None and seen.get(str(pr["number"])) == pr["head"]["sha"]:
-            continue
-        if number is None and not approved(pr):
-            continue
-        try:
-            campaign = candidate(pr, github)
-        except ValueError as error:
-            github.status(pr["head"]["sha"], "error", str(error)[:140])
-            seen[str(pr["number"])] = pr["head"]["sha"]
-            save(STATE, seen)
-            print(f"PR #{pr['number']}: {error}")
-            continue
-        github.status(campaign.sha, "pending", "Queued: microbench and all six mini macrobench workflows")
-        save(PENDING, asdict(campaign))
-        with output.open("a") as handle:
-            handle.write(f"number={campaign.number}\nsha={campaign.sha}\nsystems={','.join(campaign.systems)}\nmachine={campaign.machine}\n")
-        print(f"PR #{campaign.number} at {campaign.sha}: both lanes on {', '.join(campaign.systems)}")
-        return campaign
-    if number is not None:
-        raise ValueError(f"open, runnable engine PR #{number} was not found")
-    print("No new approved engine PR revisions.")
-    return None
+def select(github: GitHub, output: Path, number: int) -> Campaign:
+    """Queue the current head of the open engine PR that a maintainer named."""
+    pr = github.api(f"pulls/{number}")
+    if pr["state"] != "open":
+        raise ValueError(f"engine PR #{number} is not open")
+    try:
+        campaign = candidate(pr, github)
+    except ValueError as error:
+        github.status(pr["head"]["sha"], "error", str(error)[:140])
+        raise
+    github.status(campaign.sha, "pending", "Queued: microbench and all six mini macrobench workflows")
+    save(PENDING, asdict(campaign))
+    with output.open("a") as handle:
+        handle.write(f"number={campaign.number}\nsha={campaign.sha}\nsystems={','.join(campaign.systems)}\nmachine={campaign.machine}\n")
+    print(f"PR #{campaign.number} at {campaign.sha}: both lanes on {', '.join(campaign.systems)}")
+    return campaign
 
 
 def finish(github: GitHub, outcome: str) -> None:
@@ -142,9 +117,6 @@ def finish(github: GitHub, outcome: str) -> None:
     success = outcome == "success"
     github.status(pending["sha"], "success" if success else "failure",
                   "Both benchmark lanes passed" if success else "Benchmark campaign failed; inspect both lanes in Actions")
-    seen = json.loads(STATE.read_text())
-    seen[str(pending["number"])] = pending["sha"]
-    save(STATE, seen)
 
 
 def main() -> int:
@@ -154,8 +126,8 @@ def main() -> int:
     parser.add_argument("--pr", type=int)
     parser.add_argument("--outcome", choices=["success", "failure", "cancelled", "skipped"])
     args = parser.parse_args()
-    if args.action == "select" and args.output is None:
-        parser.error("select requires --output")
+    if args.action == "select" and (args.output is None or args.pr is None):
+        parser.error("select requires --output and --pr")
     if args.action == "finish" and args.outcome is None:
         parser.error("finish requires --outcome")
     try:
