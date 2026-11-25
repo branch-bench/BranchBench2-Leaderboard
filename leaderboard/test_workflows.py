@@ -7,18 +7,31 @@ import shlex
 import subprocess
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
 
 
 class Workflows(unittest.TestCase):
+    def test_engine_submodule_matches_the_installed_package_pin(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        revision = subprocess.check_output(["git", "rev-parse", ":engine"], cwd=root, text=True).strip()
+        url = subprocess.check_output(
+            ["git", "config", "--file", ".gitmodules", "--get", "submodule.engine.url"], cwd=root, text=True,
+        ).strip()
+        project = tomllib.loads((root / "pyproject.toml").read_text())
+        self.assertIn(f"db-fork @ git+{url}@{revision}", project["project"]["dependencies"])
+        lock = tomllib.loads((root / "uv.lock").read_text())
+        engine = next(package for package in lock["package"] if package["name"] == "db-fork")
+        self.assertEqual(engine["source"]["git"], f"{url}?rev={revision}#{revision}")
+
     def test_alpha_benchmark_follows_engine_main_on_the_controller(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
         self.assertIn("schedule:", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("pull_request:", workflow)
         self.assertIn("runs-on: [self-hosted, branchbench-controller]", workflow)
-        self.assertIn("git ls-remote https://github.com/branch-bench/BranchBench2.git refs/heads/main", workflow)
+        self.assertIn("git submodule update --remote engine", workflow)
         self.assertIn("aws_alpha.sh run", workflow)
         self.assertIn("BENCHMARK_LANE: ${{ steps.pr.outputs.number != '' && 'all' || inputs.lane || 'all' }}", workflow)
         self.assertIn('--preset mini --lane "$BENCHMARK_LANE"', workflow)

@@ -68,19 +68,31 @@ jobs:
         env:
           SYSTEMS: ${{ inputs.systems }}
         run: |
-          old=$(grep -oE 'BranchBench2\.git@[0-9a-f]{40}' pyproject.toml | cut -d@ -f2)
-          new=$(git ls-remote https://github.com/branch-bench/BranchBench2.git refs/heads/main | cut -f1)
-          if [ -z "$SYSTEMS" ] && [ "$old" != "$new" ]; then
-            rm -rf .engine && git clone -q https://github.com/branch-bench/BranchBench2.git .engine
-            SYSTEMS=$(git -C .engine diff --name-only "$old" "$new" -- dblib/systems/ | cut -d/ -f3 | sort -u |
+          if [ -n "$SYSTEMS" ]; then
+            echo "systems=$SYSTEMS" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          old=$(git rev-parse HEAD:engine)
+          if ! grep -Fq "BranchBench2.git@$old" pyproject.toml; then
+            echo "The db-fork dependency does not match the recorded engine submodule." >&2
+            exit 1
+          fi
+          git submodule update --init engine
+          git submodule update --remote engine
+          new=$(git -C engine rev-parse HEAD)
+          if [ "$old" != "$new" ]; then
+            SYSTEMS=$(git -C engine diff --name-only "$old" "$new" -- dblib/systems/ | cut -d/ -f3 | sort -u |
               while read -r s; do
-                [ -f ".engine/dblib/systems/$s/connector.py" ] &&
-                  grep -q '"hosted": "no"' ".engine/dblib/systems/$s/system.json" && echo "$s"
+                if [ -f "engine/dblib/systems/$s/connector.py" ] &&
+                  grep -q '"hosted": "no"' "engine/dblib/systems/$s/system.json"; then
+                  echo "$s"
+                fi
               done | paste -sd, -)
             perl -pi -e "s/$old/$new/" pyproject.toml
             uv lock
             git -c user.name=github-actions -c user.email=github-actions@github.com \
-              commit -qam "Pin benchmark engine to ${new:0:7}"
+              commit -qm "Pin benchmark engine to ${new:0:7}" -- engine pyproject.toml uv.lock
             git push
           fi
           echo "systems=$SYSTEMS" >> "$GITHUB_OUTPUT"
