@@ -6,11 +6,11 @@ import type { ViewName } from './state';
 const HEADINGS = {
   leaderboard: [
     'Is your database really agent-ready?',
-    'Fast branch operations are not enough. Compare six end-to-end agent workflows, then inspect the evidence behind every result.',
+    'Our evaluation reveals substantial differences in branching semantics and performance. It also shows that fast branch creation alone does not establish suitability for agent workloads: history manipulation, reconciliation, and ordinary data processing all determine end-to-end cost and correctness.',
   ],
   workflows: [
-    'Explore agent workflows.',
-    'Six scenarios drawn from current agent practice. Watch how each uses branches, commits, and recovery.',
+    'Six scenarios',
+    'Our six scenarios follow an online retailer’s agentic development from training (S1), through context and multi-agent state management (S2–S3), to development, incident recovery, and warehouse maintenance (S4–S6).',
   ],
   methodology: [
     'Benchmark methodology',

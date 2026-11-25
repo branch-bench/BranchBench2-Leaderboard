@@ -72,10 +72,13 @@ describe('macro outcomes and ranks', () => {
       name: 'S8 Another',
       head: ['S8 Another'],
       caption: '',
+      summary: '',
       steps: [],
+      configuration: '',
       story: '',
       ops: [],
       alt: '',
+      summaryDiagram: null,
       diagram: null,
     });
   });

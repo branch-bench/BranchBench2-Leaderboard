@@ -75,46 +75,43 @@ export interface MacroGroup {
   readonly nativeOnly?: boolean;
 }
 
-/**
- * One mark of an illustrative branch history. Lanes are rows, numbered from the top, and x runs from 0 to 1 in time order.
- * s draws a lane segment, f a curve from one lane to another, c a commit, e a deleted ref, and n a note.
- */
-export type BranchCommand =
-  | readonly [
-      kind: 's',
-      lane: number,
-      from: number,
-      to: number,
-      ghost?: 'ghost',
-    ]
-  | readonly [
-      kind: 'f',
-      fromLane: number,
-      from: number,
-      toLane: number,
-      to: number,
-      ghost?: 'ghost',
-    ]
-  | readonly [
-      kind: 'c',
-      lane: number,
-      at: number,
-      mark?: 'hollow' | 'ghost' | 'bad',
-    ]
-  | readonly [kind: 'e', lane: number, at: number]
-  | readonly [
-      kind: 'n',
-      lane: number,
-      at: number,
-      text: string,
-      place?: 'b' | 'be' | 'bm',
-    ];
+export type BranchTone = 'main' | 'branch' | 'operation';
+export type BranchNodeKind =
+  'start' | 'main' | 'branch' | 'read' | 'deleted' | 'conflict';
 
+export type BranchMark =
+  | {
+      readonly kind: 'path';
+      readonly d: string;
+      readonly from: number;
+      readonly to: number;
+      readonly tone: BranchTone;
+      readonly weight?: 'heavy';
+      readonly line?: 'dash' | 'dot';
+      readonly arrow?: true;
+    }
+  | {
+      readonly kind: 'node';
+      readonly x: number;
+      readonly y: number;
+      readonly at: number;
+      readonly node: BranchNodeKind;
+    }
+  | {
+      readonly kind: 'label';
+      readonly x: number;
+      readonly y: number;
+      readonly at: number;
+      readonly text: string;
+      readonly anchor?: 'start' | 'middle' | 'end';
+      readonly variant?: 'phase' | 'variable';
+    };
+
+/** A hand-authored small instance of one branch shape from Figure 1. */
 export interface BranchSpec {
-  /** The lane drawn in ink; every other lane is a branch. */
-  readonly main: number;
-  readonly lanes: readonly string[];
-  readonly cmd: readonly BranchCommand[];
+  readonly width: number;
+  readonly height: number;
+  readonly marks: readonly BranchMark[];
 }
 
 export interface StackSummary {

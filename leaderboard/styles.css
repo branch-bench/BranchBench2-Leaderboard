@@ -384,18 +384,23 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 /* The inspector shares a column with the table, never its height calculation. */
 .pair { grid-area: pair; min-width: 0; }
 .pair-box { padding: var(--s-5); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); }
+.pair.ev { position: fixed; top: 0; right: 0; bottom: 0; z-index: 35; width: min(26rem, 100%); max-width: none; margin: 0; overflow-y: auto; border-left: 1px solid var(--rule); background: var(--paper); box-shadow: var(--shadow-dialog); }
+.pair.ev .pair-box { min-height: 100%; padding: var(--s-5); border: 0; border-radius: 0; }
 .pair .diagram { padding-block: var(--s-2); }
 .pair .facts { padding-top: var(--s-4); border-top: 1px solid var(--rule); }
 .pair .best { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label label" "system time" "evidence evidence"; align-items: baseline; gap: var(--s-1) var(--s-3); margin-top: var(--s-4); }
+.best-rank { color: var(--accent); font-weight: 700; }
 .best-label { grid-area: label; color: var(--muted); font-size: var(--text-xs); }
 .best-system { grid-area: system; font-weight: 600; }
 .best-reading { grid-area: time; font-size: var(--text-3xl); font-weight: 600; line-height: 1.25; letter-spacing: -.03em; }
 .best-reading span { font-size: var(--text-l); font-weight: 400; color: var(--muted); }
 .best .link { grid-area: evidence; justify-self: start; margin-top: 0; padding-top: var(--s-1); }
+.best-note { color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
 .best :is(p, .link) { margin-bottom: 0; }
 .best-empty { grid-column: 1 / -1; color: var(--ink-2); }
 .workflow-method { margin-top: var(--s-4); }
 .workflow-method h3 { margin-bottom: var(--s-2); font-size: var(--text-s); }
+.workflow-operation-summary { margin: 0; color: var(--ink-2); font-size: var(--text-s); line-height: 1.45; }
 .workflow-steps { margin: 0; padding-left: var(--s-5); color: var(--ink-2); font-size: var(--text-s); line-height: 1.4; }
 .workflow-steps li + li { margin-top: var(--s-2); }
 .workflow-steps li::marker { color: var(--ink); font-weight: 600; }
@@ -414,7 +419,7 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .icon-btn:hover:not(:disabled) { background: var(--tint); }
 .icon-btn:active:not(:disabled) { scale: 0.94; }
 .icon-btn:disabled { color: var(--rule-2); background: none; }
-.workflow-summary { display: grid; grid-template-areas: "top" "diagram" "method" "result"; gap: var(--s-4); min-width: 0; }
+.workflow-summary { display: grid; grid-template-areas: "top" "diagram" "method" "config" "result"; gap: var(--s-4); min-width: 0; }
 .workflow-copy { display: contents; }
 .workflow-summary .p-top { grid-area: top; }
 .workflow-summary .p-top h2 { font-size: var(--text-xl); }
@@ -425,11 +430,17 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 .workflow-summary .workflow-steps li { display: grid; grid-template-columns: var(--s-5) minmax(0, 1fr); align-content: start; gap: var(--s-1); counter-increment: workflow-step; }
 .workflow-summary .workflow-steps li + li { margin-top: 0; }
 .workflow-summary .workflow-steps li::before { content: counter(workflow-step) "."; color: var(--ink); font-weight: 600; }
+.workflow-summary .workflow-config { grid-area: config; }
+.workflow-config { margin: var(--s-3) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
+.workflow-config b, .workflow-config span { display: block; }
+.workflow-config b { margin-bottom: var(--s-1); color: var(--ink-2); font-weight: 600; }
 .workflow-result { grid-area: result; display: grid; align-content: start; gap: var(--s-4); min-width: 0; }
-.workflow-result .best { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label time" "system time" "evidence evidence"; align-items: start; gap: var(--s-1) var(--s-4); margin: 0; }
+.workflow-result .best { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "rank rank" "label time" "system time" "evidence evidence" "note note"; align-content: start; align-items: start; gap: var(--s-1) var(--s-4); margin: 0; padding: var(--s-4); border-radius: var(--r-control); background: var(--tint); }
+.workflow-result .best-rank { grid-area: rank; }
 .workflow-result .best-label { align-self: end; }
 .workflow-result .best-reading { align-self: center; line-height: 1.1; letter-spacing: -.02em; }
 .workflow-result .best .link { padding-top: var(--s-1); }
+.workflow-result .best-note { grid-area: note; max-width: 35ch; }
 .workflow-result .actions:has(.rank-action) { grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s-2); margin: 0; }
 .workflow-result .stepper { justify-self: start; gap: 0; padding: var(--s-1); border-radius: var(--r-control); background: var(--tint); }
 .workflow-result .stepper .pos { min-width: var(--s-7); color: var(--ink-2); }
@@ -445,29 +456,37 @@ th.plate .head-btn:focus-visible { outline-color: var(--mark); outline-offset: -
 /* ---------------------------------------------------------------- The branch history draws itself in time order: lines grow left to right and each commit lands as the line reaches it. */
 .diagram { margin: var(--s-4) 0 0; }
 .diagram svg { display: block; width: 100%; height: auto; overflow: visible; }
-.diagram .guide { stroke: var(--rule); stroke-width: 1; }
-.diagram .lane { font: 500 13px var(--font-ui); fill: var(--ink-2); }
-.diagram .seg { fill: none; stroke-width: 2; stroke-linecap: round; }
+.diagram .seg { fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .diagram .seg.m { stroke: var(--ink); }
 .diagram .seg.b { stroke: var(--branch); }
-.diagram .seg.ghost { stroke-dasharray: 2 4; }
-.diagram .dot.m { fill: var(--ink); }
-.diagram .dot.b { fill: var(--branch); }
-.diagram :is(.dot.hollow, .dot.ghost) { fill: var(--paper); stroke-width: 1.6; }
-.diagram .dot.hollow.m { stroke: var(--ink); }
-.diagram :is(.dot.hollow.b, .dot.ghost) { stroke: var(--branch); }
-.diagram .dot.bad { fill: var(--paper); stroke: var(--bad); stroke-width: 2; }
-.diagram .end { stroke-width: 2; stroke-linecap: round; }
-.diagram .end.m { stroke: var(--ink); }
-.diagram .end.b { stroke: var(--branch); }
-.diagram .note { font: 400 13px var(--font-ui); fill: var(--muted); }
-.diagram.play .seg:not(.ghost) { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw var(--t) linear var(--d) forwards; }
-.diagram.play :is(.seg.ghost, .end, .note) { opacity: 0; animation: appear var(--dur-short) var(--ease-out) var(--d) forwards; }
+.diagram .seg.op { stroke: var(--muted); }
+.diagram .seg.heavy { stroke-width: 4; }
+.diagram .seg.dash { stroke-dasharray: 5 4; }
+.diagram .seg.dot { stroke-dasharray: 1 4; }
+.diagram .marker-m { fill: var(--ink); }
+.diagram .marker-b { fill: var(--branch); }
+.diagram .marker-op { fill: var(--muted); }
+.diagram .dot { stroke-width: 1.4; }
+.diagram .node-start { fill: var(--rule-2); stroke: var(--ink); }
+.diagram .node-main { fill: var(--ink); stroke: var(--ink); }
+.diagram .node-branch { fill: var(--paper); stroke: var(--branch); }
+.diagram .node-read { fill: var(--rule-2); stroke: var(--ink); }
+.diagram .end { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; }
+.diagram .symbol { font: 600 12px var(--font-ui); fill: var(--ink); }
+.diagram .note { font: 400 10px var(--font-ui); fill: var(--muted); }
+.diagram .note.phase { font-weight: 500; }
+.diagram .note.variable { font-style: italic; }
+.diagram.play .seg:not(.dash, .dot, .arrow) { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw var(--t) linear var(--d) forwards; }
+.diagram.play :is(.seg.dash, .seg.dot, .seg.arrow, .end, .note, .symbol) { opacity: 0; animation: appear var(--dur-short) var(--ease-out) var(--d) forwards; }
 .diagram.play .dot { opacity: 0; transform-box: fill-box; transform-origin: center; animation: land var(--dur-short) var(--ease-out) var(--d) forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 @keyframes appear { to { opacity: 1; } }
 @keyframes land { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
-.fig-foot { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--s-3); margin-top: var(--s-2); font-size: var(--text-xs); color: var(--muted); }
+.fig-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-2); font-size: var(--text-xs); color: var(--muted); }
+.fig-foot > span { max-width: 34ch; line-height: 1.35; }
+.fig-foot.controls-only { justify-content: flex-end; margin-top: var(--s-1); }
+.diagram-controls { display: inline-flex; flex: none; align-items: center; gap: var(--s-2); }
+.diagram-progress { min-width: 6.5em; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
 .replay { display: inline-flex; align-items: center; gap: var(--s-1); height: 32px; padding: 0 var(--s-2); margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0; border: 0; border-radius: var(--r-control); background: none; color: var(--station); font-size: var(--text-xs); font-weight: 500; transition: background-color var(--dur-micro) var(--ease-out), scale var(--dur-micro) var(--ease-out); }
 .replay:hover { background: var(--tint); }
 .replay:active { scale: 0.96; }
@@ -1095,6 +1114,9 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 }
 
 /* ---------------------------------------------------------------- Features in the timetable system: flat boards, the plate on a sorted head, field-shaped controls. */
+body[data-view="leaderboard"] .workspace-heading { padding-block: var(--s-7); }
+body[data-view="leaderboard"] #leaderboard-title { max-width: 14ch; font-size: clamp(2.75rem, 5.5vw, 4.75rem); line-height: .98; letter-spacing: -.055em; }
+body[data-view="leaderboard"] #page-description { max-width: 66ch; margin-top: var(--s-4); font-size: var(--text-m); }
 .heatmap { border-block: 1px solid var(--rule-2); background: var(--paper); }
 .methodology-tabs a[aria-current="page"] { background: none; color: var(--ink); box-shadow: inset 0 -3px var(--ink); border-radius: 0; }
 .explorer-stage { border-radius: 0; }
@@ -1122,8 +1144,6 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) { margin-top: var(--s-5); }
     .detail-view { grid-template-areas: "head" "main" "pair"; }
     .detail-view .pair:not(.ev) { margin-top: var(--s-6); max-width: 640px; }
-    .pair.ev { position: fixed; top: 0; right: 0; bottom: 0; z-index: 35; width: min(26rem, 100%); max-width: none; margin: 0; overflow-y: auto; background: var(--paper); box-shadow: var(--shadow-dialog); }
-    .pair.ev .pair-box { padding: var(--s-5); border: 0; }
     #macro-table { min-width: 820px; }
     .timetable td.rank, .timetable thead th.rank { position: sticky; left: 0; z-index: 1; background: var(--paper); }
     .timetable tbody th.sys, .timetable thead th.sys { position: sticky; left: 44px; z-index: 1; background: var(--paper); }
@@ -1141,27 +1161,27 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .ops-line { display: none; }
     .board-view .pair:not(.ev) .actions { grid-column: 2; grid-row: 2 / 4; align-self: end; margin: 0; }
     .board-view .pair:not(.ev) .pair-in:has(> .workflow-summary) { display: block; }
-    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: minmax(19rem, 28rem) minmax(20rem, 32rem); grid-template-areas: "diagram top" "diagram method" "diagram result"; gap: var(--s-2) var(--s-6); align-items: start; justify-content: center; }
-    .board-view .pair:not(.ev) .workflow-summary .p-top { grid-area: top; display: block; }
+    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: minmax(13rem, 1fr) minmax(14rem, 1.08fr) minmax(13rem, 1fr); grid-template-areas: "diagram copy result"; gap: var(--s-2) var(--s-4); align-items: start; justify-content: center; }
+    .board-view .pair:not(.ev) .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+    .board-view .pair:not(.ev) .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
+    .board-view .pair:not(.ev) .workflow-copy .workflow-config { margin-top: 0; }
+    .board-view .pair:not(.ev) .workflow-summary .p-top { display: block; }
     .board-view .pair:not(.ev) .workflow-summary .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
-    .board-view .pair:not(.ev) .workflow-summary .workflow-method { grid-area: method; grid-column: auto; max-width: none; }
+    .board-view .pair:not(.ev) .workflow-summary .workflow-method { grid-area: auto; grid-column: auto; max-width: none; }
     .board-view .pair:not(.ev) .workflow-summary .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-    .board-view .pair:not(.ev) .workflow-result { grid-area: result; gap: var(--s-3); }
+    .board-view .pair:not(.ev) .workflow-result { grid-area: result; align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s-3); }
     .board-view .pair:not(.ev) .workflow-result .best { grid-column: auto; }
     .board-view .pair:not(.ev) .workflow-result .best-reading { font-size: var(--text-3xl); line-height: 1.1; }
-    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); grid-column: auto; grid-row: auto; align-self: auto; align-items: center; gap: var(--s-3); }
+    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: minmax(0, 1fr); grid-column: auto; grid-row: auto; align-self: auto; align-items: center; gap: var(--s-2); }
 }
 @media (min-width: 1100px) {
-    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(20rem, 22rem); grid-template-areas: "diagram copy result"; }
-    .board-view .pair:not(.ev) .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
-    .board-view .pair:not(.ev) .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
-    .board-view .pair:not(.ev) .workflow-result { gap: var(--s-4); }
+    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(20rem, 22rem); gap: var(--s-2) var(--s-6); }
+    .board-view .pair:not(.ev) .workflow-result { align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s-4); }
     .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-2); }
     .board-view .pair:not(.ev) .workflow-result .rank-action { padding-inline: var(--s-4); }
 }
 @media (min-width: 761px) and (max-width: 1199px) {
     .has-ev :is(.board-view, .detail-view) { padding-right: calc(26rem + var(--s-3)); }
-    .pair.ev { border-left: 1px solid var(--rule); }
 }
 @media (max-width: 900px) {
     .nav, .bar-actions { display: none; }
@@ -1234,7 +1254,14 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .stage-head { gap: var(--s-3); align-items: baseline; }
 .stage-head .stage-id { color: var(--muted); font-size: var(--text-s); }
 .stage-caption { margin-bottom: var(--s-5); max-width: 68ch; color: var(--ink-2); }
-.scene .diagram { margin-inline: 0; max-width: 36rem; }
+.scene .diagram { margin-inline: auto; max-width: 48rem; }
+.stage-figure .fig-foot > span { max-width: 72ch; }
+.stage-explanation { display: grid; gap: var(--s-5); margin-top: var(--s-5); }
+.stage-explanation h3 { margin: 0 0 var(--s-2); font-size: var(--text-l); }
+.stage-explanation section > p { margin: 0; max-width: 72ch; color: var(--ink-2); font-size: var(--text-s); line-height: 1.55; }
+.workflow-detail-steps { display: grid; gap: var(--s-3); margin: 0; padding-left: var(--s-5); color: var(--ink-2); font-size: var(--text-s); line-height: 1.5; }
+.workflow-detail-steps li::marker { color: var(--ink); font-weight: 600; }
+.stage-explanation .workflow-config { margin-top: 0; }
 .stage-facts h3 { font-size: var(--text-l); color: var(--ink); }
 #workflow-ops { display: grid; gap: var(--s-1); }
 #workflow-ops li { padding: 0; }
@@ -1242,12 +1269,13 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .duration-track { height: 6px; background: var(--tint); }
 .duration-fill { background: var(--time-bar); }
 @media (min-width: 1180px) {
-    .explorer-stage { display: grid; column-gap: var(--s-6); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; }
+    .explorer-stage { display: grid; column-gap: var(--s-6); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; }
     .explorer-stage > :is(.stage-head, .stage-caption) { grid-column: 1 / -1; }
-    .stage-figure { grid-column: 1; grid-row: 3; margin: 0; }
+    .stage-figure { grid-column: 1 / -1; grid-row: 3; margin: 0; }
+    .stage-explanation { grid-column: 1; grid-row: 4; }
     .stage-facts { display: contents; }
-    #workflow-ops-block { grid-column: 1; grid-row: 4; margin-top: var(--s-5); }
-    .stage-facts > div:last-child { grid-column: 2; grid-row: 3 / 5; padding-left: var(--s-5); border-left: 1px solid var(--rule); }
+    #workflow-ops-block { grid-column: 1; grid-row: 5; margin-top: var(--s-5); }
+    .stage-facts > div:last-child { grid-column: 2; grid-row: 4 / 6; margin-top: var(--s-5); padding-left: var(--s-5); border-left: 1px solid var(--rule); }
 }
 @media (max-width: 900px) {
     .explorer { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
@@ -1257,6 +1285,8 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 @media (max-width: 600px) {
     .explorer-stage { padding: var(--s-4); }
     .matrix { --rank-w: 36px; --sys-w: 116px; }
+    body[data-view="leaderboard"] .workspace-heading { padding-block: var(--s-6); }
+    body[data-view="leaderboard"] #leaderboard-title { font-size: 2.5rem; }
 }
 
 /* The methodology suite index and the reading pane share the explorer's rails.
@@ -1357,7 +1387,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .dialog[open] { animation: none; }
     .chip[open] > .chip-menu, .suite-view:not([hidden]) { animation: none; }
     .ts-wrapper.single .ts-control::after { transition: none; }
-    .diagram.play :is(.seg, .dot, .end, .note) { animation: none; opacity: 1; stroke-dashoffset: 0; }
+    .diagram.play :is(.seg, .dot, .end, .note, .symbol) { animation: none; opacity: 1; stroke-dashoffset: 0; }
     .rk :is(.band, .plate-mark, .sys, .seg, .guides, .lbl, .val), .modes .ind { transition: none; }
     .nav a, .bar-btn, .bar-link, .tab, .head-btn, .field, .btn, .button, .close, .icon-btn, .replay, .chip > summary, .link, .text-link, .foot-nav a { transition: none; }
     .arch-svg *, .why-chevron, :is(.disclosure, .inline-more) > summary::after, .explorer-option { transition: none; }

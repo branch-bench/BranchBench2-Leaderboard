@@ -1,176 +1,241 @@
 import { clsx } from 'clsx';
 import {
   useCallback,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type ReactNode,
 } from 'react';
 import { Icon } from '../../components/icon';
-import type { BranchSpec } from './types';
+import type { BranchSpec, BranchTone } from './types';
 
-/** Seconds the whole history takes to draw; x = 1 lands at this time. */
-const SWEEP = 2.6;
-const LEFT = 104,
-  RIGHT = 352,
-  TOP = 28,
-  GAP = 36,
-  WIDTH = 360;
+/** Seconds each animation mode takes to draw. Stepwise mode uses a slower commit-wise sweep. */
+const COMPACT_SWEEP = 2.6;
+const STEPWISE_SWEEP = 5.4;
 
-const X = (x: number) => +(LEFT + (RIGHT - LEFT) * x).toFixed(1);
-const Y = (lane: number) => TOP + GAP * lane;
-const at = (x: number, extra = 0) =>
-  ({ '--d': `${(x * SWEEP + extra).toFixed(2)}s` }) as CSSProperties;
-const span = (from: number, to: number) =>
+const at = (time: number, sweep: number, extra = 0) =>
+  ({ '--d': `${(time * sweep + extra).toFixed(2)}s` }) as CSSProperties;
+const span = (from: number, to: number, sweep: number) =>
   ({
-    ...at(from),
-    '--t': `${Math.max(0.15, (to - from) * SWEEP).toFixed(2)}s`,
+    ...at(from, sweep),
+    '--t': `${Math.max(0.15, (to - from) * sweep).toFixed(2)}s`,
   }) as CSSProperties;
 
-function marks(spec: BranchSpec) {
-  const tone = (lane: number) => (lane === spec.main ? 'm' : 'b');
-  const lines: ReactNode[] = [],
-    dots: ReactNode[] = [],
-    notes: ReactNode[] = [];
-  spec.lanes.forEach((label, lane) =>
-    lines.push(
-      <line
-        key={`g${lane}`}
-        className="guide"
-        x1={LEFT}
-        y1={Y(lane)}
-        x2={RIGHT}
-        y2={Y(lane)}
-      />,
-      <text key={`l${lane}`} className="lane" x={0} y={Y(lane) + 4}>
-        {label}
-      </text>,
-    ),
-  );
-  spec.cmd.forEach((command, index) => {
-    switch (command[0]) {
-      case 's': {
-        const [, lane, from, to, ghost] = command;
-        lines.push(
-          <path
-            key={index}
-            className={clsx('seg', tone(lane), ghost)}
-            style={span(from, to)}
-            d={`M${X(from)} ${Y(lane)}H${X(to)}`}
-          />,
-        );
-        break;
-      }
-      case 'f': {
-        const [, fromLane, from, toLane, to, ghost] = command,
-          dx = (X(to) - X(from)) / 2;
-        lines.push(
+const toneClass: Readonly<Record<BranchTone, string>> = {
+  main: 'm',
+  branch: 'b',
+  operation: 'op',
+};
+
+const markerId = (base: string, tone: BranchTone) =>
+  `${base}-${toneClass[tone]}`;
+
+function marks(spec: BranchSpec, markerBase: string, sweep: number) {
+  const paths: ReactNode[] = [],
+    nodes: ReactNode[] = [],
+    labels: ReactNode[] = [];
+  spec.marks.forEach((mark, index) => {
+    switch (mark.kind) {
+      case 'path':
+        paths.push(
           <path
             key={index}
             className={clsx(
               'seg',
-              tone(toLane === spec.main ? fromLane : toLane),
-              ghost,
+              toneClass[mark.tone],
+              mark.weight,
+              mark.line,
+              mark.arrow && 'arrow',
             )}
-            style={span(from, to)}
-            d={`M${X(from)} ${Y(fromLane)}C${X(from) + dx} ${Y(fromLane)} ${X(to) - dx} ${Y(toLane)} ${X(to)} ${Y(toLane)}`}
+            style={
+              mark.arrow ? at(mark.to, sweep) : span(mark.from, mark.to, sweep)
+            }
+            d={mark.d}
+            markerEnd={
+              mark.arrow
+                ? `url(#${markerId(markerBase, mark.tone)})`
+                : undefined
+            }
           />,
         );
         break;
-      }
-      case 'c': {
-        const [, lane, x, mark] = command;
-        dots.push(
+      case 'node':
+        if (mark.node === 'deleted') {
+          nodes.push(
+            <path
+              key={index}
+              className="end deleted"
+              style={at(mark.at, sweep)}
+              d={`M${mark.x - 4} ${mark.y - 4}L${mark.x + 4} ${mark.y + 4}M${mark.x + 4} ${mark.y - 4}L${mark.x - 4} ${mark.y + 4}`}
+            />,
+          );
+          break;
+        }
+        if (mark.node === 'conflict') {
+          nodes.push(
+            <text
+              key={index}
+              className="symbol conflict"
+              style={at(mark.at, sweep)}
+              x={mark.x}
+              y={mark.y + 4}
+              textAnchor="middle"
+            >
+              !
+            </text>,
+          );
+          break;
+        }
+        nodes.push(
           <circle
             key={index}
-            className={clsx('dot', tone(lane), mark)}
-            style={at(x)}
-            cx={X(x)}
-            cy={Y(lane)}
-            r={4.5}
+            className={clsx('dot', `node-${mark.node}`)}
+            style={at(mark.at, sweep)}
+            cx={mark.x}
+            cy={mark.y}
+            r={mark.node === 'start' || mark.node === 'read' ? 5 : 4}
           />,
         );
         break;
-      }
-      case 'e': {
-        const [, lane, x] = command;
-        dots.push(
-          <path
-            key={index}
-            className={`end ${tone(lane)}`}
-            style={at(x)}
-            d={`M${X(x)} ${Y(lane) - 6}V${Y(lane) + 6}`}
-          />,
-        );
-        break;
-      }
-      case 'n': {
-        const [, lane, x, text, place = ''] = command;
-        notes.push(
+      case 'label':
+        labels.push(
           <text
             key={index}
-            className="note"
-            style={at(Math.min(x, 1), 0.1)}
-            x={X(x)}
-            y={place.includes('b') ? Y(lane) + 20 : Y(lane) - 10}
-            textAnchor={
-              place === 'be' ? 'end' : place === 'bm' ? 'middle' : undefined
-            }
+            className={clsx('note', mark.variant)}
+            style={at(mark.at, sweep, 0.08)}
+            x={mark.x}
+            y={mark.y}
+            textAnchor={mark.anchor}
           >
-            {text}
+            {mark.text}
           </text>,
         );
         break;
-      }
       default: {
-        const unknown: never = command;
+        const unknown: never = mark;
         throw new Error(`Unknown branch mark ${String(unknown)}`);
       }
     }
   });
-  return [...lines, ...dots, ...notes];
+  return [...paths, ...nodes, ...labels];
 }
 
 /**
- * The workflow's branch history as lanes: main in ink, branches in violet, commits as dots and deleted refs as ticks.
- * It draws itself once in time order whenever the workflow changes, and Replay draws it again.
+ * A small Figure 1 instance of the workflow's branch history.
+ * It draws once in scenario order whenever the workflow changes, and Replay draws it again.
  */
 export function BranchDiagram({
   spec,
   name,
   description,
+  showCaption = true,
+  stepwise = false,
 }: {
   spec: BranchSpec;
   name: string;
   /** The history in words, for readers who cannot see the drawing. */
   description: string;
+  /** The verbatim Figure 1 caption belongs on the detailed workflow view. */
+  showCaption?: boolean;
+  /** A workflow view autoplays slowly and reports each commit-wise step. */
+  stepwise?: boolean;
 }) {
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLElement>(null),
+    progressTimers = useRef<number[]>([]),
+    markerBase = `branch-${useId().replaceAll(':', '')}`,
+    sweep = stepwise ? STEPWISE_SWEEP : COMPACT_SWEEP,
+    progressTimes = useMemo(
+      () =>
+        [
+          ...new Set(
+            spec.marks
+              .filter((mark) => mark.kind === 'node')
+              .map((mark) => mark.at),
+          ),
+        ].sort((left, right) => left - right),
+      [spec],
+    ),
+    [progress, setProgress] = useState(progressTimes.length);
+  const clearProgress = useCallback(() => {
+    progressTimers.current.forEach((timer) => window.clearTimeout(timer));
+    progressTimers.current = [];
+  }, []);
   const play = useCallback(() => {
     const figure = ref.current;
-    if (!figure || matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if (!figure) return;
+    clearProgress();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setProgress(progressTimes.length);
       return;
-    for (const path of figure.querySelectorAll<SVGPathElement>(
-      '.seg:not(.ghost)',
-    ))
+    }
+    if (stepwise) {
+      setProgress(0);
+      progressTimers.current = progressTimes.map((time, index) =>
+        window.setTimeout(
+          () => setProgress(index + 1),
+          Math.max(0, time * sweep * 1000),
+        ),
+      );
+    }
+    for (const path of figure.querySelectorAll<SVGPathElement>('.seg'))
       path.style.setProperty('--len', `${path.getTotalLength().toFixed(1)}px`);
     figure.classList.remove('play');
     void figure.getBoundingClientRect();
     figure.classList.add('play');
-  }, []);
-  useLayoutEffect(play, [spec, play]);
-  const height = TOP + GAP * (spec.lanes.length - 1) + 30;
+  }, [clearProgress, progressTimes, stepwise, sweep]);
+  useLayoutEffect(() => {
+    play();
+    return clearProgress;
+  }, [clearProgress, play]);
   return (
     <figure ref={ref} className="diagram">
-      <svg viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label={name}>
+      <svg
+        viewBox={`0 0 ${spec.width} ${spec.height}`}
+        role="img"
+        aria-label={name}
+      >
         <desc>{description}</desc>
-        {marks(spec)}
+        <defs>
+          {(Object.keys(toneClass) as BranchTone[]).map((tone) => (
+            <marker
+              key={tone}
+              id={markerId(markerBase, tone)}
+              viewBox="0 0 8 8"
+              refX="7"
+              refY="4"
+              markerWidth="5"
+              markerHeight="5"
+              orient="auto-start-reverse"
+            >
+              <path className={`marker-${toneClass[tone]}`} d="M0 0L8 4L0 8Z" />
+            </marker>
+          ))}
+        </defs>
+        {marks(spec, markerBase, sweep)}
       </svg>
-      <figcaption className="fig-foot">
-        <button type="button" className="replay" onClick={play}>
-          <Icon kind="replay" />
-          Replay
-        </button>
+      <figcaption className={clsx('fig-foot', !showCaption && 'controls-only')}>
+        {showCaption && (
+          <span>
+            Figure 1: Example branch shapes for the six scenarios. Each panel
+            shows a small instance of the scenario’s branch history; the driver
+            settings in Table 3 control its scale. Thick edges mark heavy read
+            or write traffic.
+          </span>
+        )}
+        <div className="diagram-controls">
+          {stepwise && progressTimes.length > 0 && (
+            <span className="diagram-progress" aria-live="polite">
+              Step {Math.max(1, progress)} of {progressTimes.length}
+            </span>
+          )}
+          <button type="button" className="replay" onClick={play}>
+            <Icon kind="replay" />
+            Replay
+          </button>
+        </div>
       </figcaption>
     </figure>
   );

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { Icon } from './icon';
 
 /** Previous and next through a sequence; focus stays on an arrow, moving to the other one at either end. */
@@ -25,8 +25,19 @@ export function Stepper({
     last.current = direction;
     onStep(direction);
   };
+  const keyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    event.stopPropagation();
+    step(event.key === 'ArrowRight' ? 1 : -1);
+  };
   return (
-    <div className="stepper" role="group" aria-label={label}>
+    <div
+      className="stepper"
+      role="group"
+      aria-label={label}
+      onKeyDown={keyDown}
+    >
       <button
         ref={prev}
         type="button"

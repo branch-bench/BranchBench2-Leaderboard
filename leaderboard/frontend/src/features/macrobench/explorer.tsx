@@ -82,6 +82,7 @@ export function WorkflowExplorer() {
                 spec={current.diagram}
                 name={current.name}
                 description={current.alt}
+                stepwise
               />
             ) : (
               <p className="diagram-missing">
@@ -89,6 +90,34 @@ export function WorkflowExplorer() {
               </p>
             )}
           </div>
+          {(current.steps.length > 0 ||
+            current.story ||
+            current.configuration) && (
+            <div className="stage-explanation">
+              {current.steps.length > 0 && (
+                <section aria-labelledby={`workflow-procedure-${key}`}>
+                  <h3 id={`workflow-procedure-${key}`}>Branching operations</h3>
+                  <ol className="workflow-detail-steps">
+                    {current.steps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+              {current.story && (
+                <section aria-labelledby={`workflow-example-${key}`}>
+                  <h3 id={`workflow-example-${key}`}>Example</h3>
+                  <p>{current.story}</p>
+                </section>
+              )}
+              {current.configuration && (
+                <p className="workflow-config">
+                  <b>Benchmark scenario configuration</b>
+                  <span>{current.configuration}</span>
+                </p>
+              )}
+            </div>
+          )}
           <div className="stage-facts">
             <div id="workflow-ops-block" hidden={!current.ops.length}>
               <h3>Operations</h3>

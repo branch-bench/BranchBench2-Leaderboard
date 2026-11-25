@@ -44,7 +44,13 @@ function WorkflowPanel({
         label="Workflow"
         onStep={onStep}
       />
-    );
+    ),
+    configuration = spec.configuration ? (
+      <p className="workflow-config">
+        <b>Benchmark scenario configuration</b>
+        <span>{spec.configuration}</span>
+      </p>
+    ) : null;
   if (!detail) {
     return (
       <div className="workflow-summary">
@@ -54,31 +60,33 @@ function WorkflowPanel({
               {spec.name}
             </h2>
           </div>
-          {spec.steps.length > 0 && (
+          {spec.summary && (
             <section
               className="workflow-method"
-              aria-labelledby={`workflow-steps-${workflowKey}`}
+              aria-labelledby={`workflow-summary-${workflowKey}`}
             >
-              <h3 id={`workflow-steps-${workflowKey}`}>Branching operations</h3>
-              <ol className="workflow-steps">
-                {spec.steps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
+              <h3 id={`workflow-summary-${workflowKey}`}>
+                Branching operations
+              </h3>
+              <p className="workflow-operation-summary">{spec.summary}</p>
             </section>
           )}
+          {configuration}
         </div>
-        {spec.diagram && (
+        {spec.summaryDiagram && (
           <BranchDiagram
-            spec={spec.diagram}
+            spec={spec.summaryDiagram}
             name={spec.name}
             description={spec.alt}
+            showCaption={false}
+            stepwise
           />
         )}
         <div className="workflow-result">
           <div className="best">
             {best ? (
               <>
+                <p className="best-rank">1st place</p>
                 <p className="best-label">Wall-clock elapsed time</p>
                 <p className="best-system">{best.campaign.system}</p>
                 <p className="best-reading">
@@ -89,8 +97,12 @@ function WorkflowPanel({
                   className="link"
                   onClick={() => onOpen(best.campaign)}
                 >
-                  Invariant checks
+                  View invariant-check results
                 </button>
+                <p className="best-note">
+                  Invariant checks ensure the operation’s resulting database
+                  state is correct.
+                </p>
               </>
             ) : (
               <p className="best-empty">
@@ -117,6 +129,7 @@ function WorkflowPanel({
         {scenarioStepper}
       </div>
       {spec.story && <p className="story">{spec.story}</p>}
+      {configuration}
       {spec.diagram && (
         <BranchDiagram
           spec={spec.diagram}

@@ -223,7 +223,26 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
     'Agentic RL environment',
   );
   await expect(diagram.locator('.fig-foot > span')).toHaveCount(0);
-  await expect(panel.locator('.workflow-steps > li')).toHaveCount(4);
+  await expect(diagram.locator('.fig-foot')).toHaveClass(/\bcontrols-only\b/);
+  await expect(panel.locator('.workflow-config')).toContainText(
+    '16 agent workers · 16 tasks × 16 rollouts (one branch each) · 30 exec() steps per rollout',
+  );
+  await expect(panel.locator('.workflow-operation-summary')).toHaveText(
+    'It generates S tasks, each in a separate branch, and initializes the branch with injected errors. The task’s branches are then deleted.',
+  );
+  await expect(panel.locator('.workflow-steps > li')).toHaveCount(0);
+  await expect(panel.locator('.best-rank')).toHaveText('1st place');
+  await expect(
+    panel.getByRole('button', { name: 'View invariant-check results' }),
+  ).toBeVisible();
+  await expect(panel.locator('.best-note')).toHaveText(
+    'Invariant checks ensure the operation’s resulting database state is correct.',
+  );
+  await expect(diagram.locator('.node-read')).toHaveCount(3);
+  await expect(diagram.locator('.deleted')).toHaveCount(1);
+  await expect(diagram.locator('.diagram-progress')).toHaveText(
+    /Step \d+ of \d+/,
+  );
   await expect(diagram).toHaveClass(/\bplay\b/);
   await settle(diagram);
   expect(await playing(diagram)).toBe(0);
@@ -237,16 +256,77 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(page.locator('#macro-table th.plate')).toContainText(
     'Agent context management',
   );
+  await expect(diagram.getByText('rebase onto A')).toBeVisible();
   await expect(page).toHaveURL(/workflow=context_mgmt/);
   // The stepper keeps focus on its arrow, so the keyboard can go on stepping.
   await expect(next).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('3 of 6');
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
+  await expect(diagram.locator('.conflict')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('4 of 6');
+  await expect(diagram.getByText('dev phase')).toBeVisible();
+  await expect(diagram.locator('.seg.heavy')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('5 of 6');
+  await expect(diagram.getByText('incident head')).toBeVisible();
+  await expect(diagram.locator('.seg.dot')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('6 of 6');
+  await expect(
+    diagram.getByText('high-volume writes, X after merge'),
+  ).toBeVisible();
+  for (let expected = 5; expected >= 1; expected -= 1) {
+    await page.keyboard.press('ArrowLeft');
+    await expect(position).toHaveText(`${expected} of 6`);
+  }
   await expect(position).toHaveText('1 of 6');
   await expect(page.locator('#p-title')).toHaveText('Agentic RL environment');
   await expect(next).toBeFocused();
+});
+
+test('the workflows page uses the detailed Figure 1 shape and paper procedure', async ({
+  page,
+}) => {
+  await page.goto('/#workflows?workflow=rl_env');
+  await expect(page.locator('#leaderboard-title')).toHaveText('Six scenarios');
+  await expect(page.locator('#workflow-caption')).toHaveText(
+    'This scenario stresses bursty branch creation and deletion, and isolation across large numbers of related branches.',
+  );
+  const stage = page.locator('.explorer-stage'),
+    diagram = stage.locator('figure.diagram');
+  await expect(diagram.locator('.fig-foot > span')).toHaveText(
+    'Figure 1: Example branch shapes for the six scenarios. Each panel shows a small instance of the scenario’s branch history; the driver settings in Table 3 control its scale. Thick edges mark heavy read or write traffic.',
+  );
+  await expect(diagram.locator('.node-read')).toHaveCount(6);
+  await expect(diagram.locator('.deleted')).toHaveCount(2);
+  const progress = diagram.locator('.diagram-progress');
+  await expect(progress).toHaveText(/Step \d+ of \d+/);
+  await diagram.getByRole('button', { name: 'Replay' }).click();
+  await expect(progress).toHaveText(/Step 1 of \d+/);
+  await expect
+    .poll(async () => (await progress.textContent()) ?? '', { timeout: 2000 })
+    .not.toMatch(/^Step 1 of/);
+  await expect(stage.locator('.workflow-detail-steps > li')).toHaveText([
+    'It generates S tasks, each in a separate branch, and initializes the branch with injected errors.',
+    'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
+    'Each task then computes diffs between its T leaves and the initial state U_L, and performs a cross-branch query across all T leaves within its group to compute GRPO rewards.',
+    'The task’s branches are then deleted.',
+  ]);
+  await expect(stage.getByRole('heading', { name: 'Example' })).toBeVisible();
+  await expect(stage.locator('.stage-explanation')).toContainText(
+    'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
+  );
+
+  await page.locator('#workflow-context_mgmt').click();
+  await expect(stage.locator('.workflow-detail-steps > li')).toHaveCount(3);
+  await expect(
+    diagram.getByText('later interactions', { exact: true }),
+  ).toBeVisible();
+  await page.locator('#workflow-multi_agent').click();
+  await expect(
+    diagram.getByText('resolution strategy', { exact: true }),
+  ).toBeVisible();
 });
 
 test('the workflow diagram leads the panel and the table controls stay with the table', async ({
@@ -256,6 +336,14 @@ test('the workflow diagram leads the panel and the table controls stay with the 
   await expect(page.locator('#leaderboard-title')).toHaveText(
     'Is your database really agent-ready?',
   );
+  await expect(page.locator('#page-description')).toHaveText(
+    'Our evaluation reveals substantial differences in branching semantics and performance. It also shows that fast branch creation alone does not establish suitability for agent workloads: history manipulation, reconciliation, and ordinary data processing all determine end-to-end cost and correctness.',
+  );
+  expect(
+    await page
+      .locator('#leaderboard-title')
+      .evaluate((title) => Number.parseFloat(getComputedStyle(title).fontSize)),
+  ).toBeGreaterThan(60);
   const heading = page.locator('#macro-view > .t-head'),
     panel = page.locator('section.pair'),
     table = page.locator('#macro-view > .tbl'),
@@ -337,14 +425,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
     expect(ranking).not.toBeNull();
     expect(controls).not.toBeNull();
     expect(results).not.toBeNull();
-    const stepTops = await panel
-      .locator('.workflow-steps > li')
-      .evaluateAll((steps) =>
-        steps.map((step) => step.getBoundingClientRect().top),
-      );
-    expect(stepTops).toHaveLength(4);
-    expect(Math.abs(stepTops[0]! - stepTops[1]!)).toBeLessThan(2);
-    expect(Math.abs(stepTops[2]! - stepTops[3]!)).toBeLessThan(2);
+    await expect(panel.locator('.workflow-operation-summary')).toBeVisible();
     expect(drawing!.x).toBeLessThan(procedure!.x);
     expect(drawing!.x + drawing!.width).toBeLessThanOrEqual(panelTitle!.x);
     expect(panelActions!.x).toBeGreaterThan(drawing!.x);
@@ -360,31 +441,36 @@ test('the workflow diagram leads the panel and the table controls stay with the 
       expect(Math.abs(drawing!.x - compact.pair.x - 64)).toBeLessThan(2);
       expect(Math.abs(drawing!.width - 384)).toBeLessThan(2);
     }
+    expect(procedure!.x).toBeLessThan(measurement!.x);
+    expect(Math.abs(panelTitle!.x - procedure!.x)).toBeLessThan(2);
+    expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
     if (width >= 1100) {
-      expect(procedure!.x).toBeLessThan(measurement!.x);
-      expect(Math.abs(panelTitle!.x - procedure!.x)).toBeLessThan(2);
-      expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
       expect(
         panelActions!.y - (measurement!.y + measurement!.height),
       ).toBeLessThan(24);
       expect(compact.pair.height).toBeLessThan(300);
+      expect(ranking!.x).toBeGreaterThanOrEqual(
+        panelStepper!.x + panelStepper!.width,
+      );
+      expect(ranking!.x - (panelStepper!.x + panelStepper!.width)).toBeLessThan(
+        16,
+      );
+      expect(
+        Math.abs(
+          panelStepper!.y +
+            panelStepper!.height / 2 -
+            (ranking!.y + ranking!.height / 2),
+        ),
+      ).toBeLessThan(2);
     } else {
-      expect(Math.abs(procedure!.x - measurement!.x)).toBeLessThan(2);
-      expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
+      expect(Math.abs(ranking!.x - panelActions!.x)).toBeLessThan(2);
+      expect(ranking!.y).toBeGreaterThanOrEqual(
+        panelStepper!.y + panelStepper!.height,
+      );
+      expect(
+        ranking!.y - (panelStepper!.y + panelStepper!.height),
+      ).toBeLessThan(16);
     }
-    expect(ranking!.x).toBeGreaterThanOrEqual(
-      panelStepper!.x + panelStepper!.width,
-    );
-    expect(ranking!.x - (panelStepper!.x + panelStepper!.width)).toBeLessThan(
-      16,
-    );
-    expect(
-      Math.abs(
-        panelStepper!.y +
-          panelStepper!.height / 2 -
-          (ranking!.y + ranking!.height / 2),
-      ),
-    ).toBeLessThan(2);
     expect(ranking!.x + ranking!.width).toBeLessThanOrEqual(
       panelActions!.x + panelActions!.width + 1,
     );
@@ -430,7 +516,7 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await expect(cell(3)).toBeFocused();
 });
 
-test('desktop evidence stays above the table instead of becoming a side inspector', async ({
+test('desktop cell evidence opens as a right sidebar and closes back to the workflow summary', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -456,7 +542,13 @@ test('desktop evidence stays above the table instead of becoming a side inspecto
     .first()
     .click();
   await expect(panel).toHaveClass(/\bev\b/);
-  await expectAbove();
+  await expect(panel).toHaveCSS('position', 'fixed');
+  const sidebar = await panel.boundingBox();
+  expect(sidebar).not.toBeNull();
+  expect(Math.abs(sidebar!.x + sidebar!.width - 1280)).toBeLessThan(2);
+  expect(sidebar!.y).toBe(0);
+  expect(Math.abs(sidebar!.height - 800)).toBeLessThan(2);
+  expect(sidebar!.width).toBeLessThanOrEqual(416);
   await page.keyboard.press('Escape');
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expectAbove();
@@ -508,7 +600,7 @@ test('reduced motion shows the final branch history and moves rows and lines at 
       animations: figure.getAnimations({ subtree: true }).length,
       marks: [
         ...new Set(
-          [...figure.querySelectorAll('.seg, .dot, .end, .note')].map(
+          [...figure.querySelectorAll('.seg, .dot, .end, .note, .symbol')].map(
             (mark) => {
               const style = getComputedStyle(mark);
               return `${style.opacity} ${style.strokeDashoffset}`;
