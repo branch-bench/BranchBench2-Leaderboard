@@ -247,10 +247,9 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(next).toBeFocused();
 });
 
-test('the workflow summary stays at the top without dominating intermediate widths', async ({
+test('the workflow summary stays above the table without dominating wide or intermediate widths', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#agent-workflows');
   await expect(page.locator('#leaderboard-title')).toHaveText(
     'Is your database really agent-ready?',
@@ -270,13 +269,18 @@ test('the workflow summary stays at the top without dominating intermediate widt
     return { head: head!, pair: pair!, tbl: tbl! };
   };
 
-  const wide = await bounds();
-  expect(Math.abs(wide.pair.y - wide.head.y)).toBeLessThan(2);
-
-  for (const width of [1050, 840]) {
+  for (const width of [1440, 1280, 1050, 840]) {
     await page.setViewportSize({ width, height: 800 });
     const compact = await bounds();
+    expect(compact.pair.y).toBeGreaterThanOrEqual(
+      compact.head.y + compact.head.height,
+    );
     expect(compact.pair.y).toBeLessThan(compact.tbl.y);
+    expect(compact.pair.y + compact.pair.height).toBeLessThanOrEqual(
+      compact.tbl.y,
+    );
+    expect(Math.abs(compact.pair.x - compact.head.x)).toBeLessThan(2);
+    expect(Math.abs(compact.pair.width - compact.head.width)).toBeLessThan(2);
     expect(compact.pair.height).toBeLessThan(320);
     const diagram = panel.locator('figure.diagram');
     await expect(diagram).toBeVisible();
@@ -320,18 +324,25 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await expect(cell(3)).toBeFocused();
 });
 
-test('the desktop inspector opens beside the table without moving the results', async ({
+test('desktop evidence stays above the table instead of becoming a side inspector', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#agent-workflows');
   const panel = page.locator('section.pair'),
-    table = page.locator('#macro-table'),
-    top = async () => (await table.boundingBox())!.y;
-  const results = (await table.boundingBox())!;
-  expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(
-    results.x + results.width,
-  );
-  const before = await top();
+    table = page.locator('#macro-view > .tbl');
+  const expectAbove = async () => {
+    const [pair, results] = await Promise.all([
+      panel.boundingBox(),
+      table.boundingBox(),
+    ]);
+    expect(pair).not.toBeNull();
+    expect(results).not.toBeNull();
+    expect(Math.abs(pair!.x - results!.x)).toBeLessThan(2);
+    expect(Math.abs(pair!.width - results!.width)).toBeLessThan(2);
+    expect(pair!.y + pair!.height).toBeLessThanOrEqual(results!.y);
+  };
+  await expectAbove();
   await page
     .locator('#macro-table tbody tr')
     .nth(6)
@@ -339,10 +350,10 @@ test('the desktop inspector opens beside the table without moving the results', 
     .first()
     .click();
   await expect(panel).toHaveClass(/\bev\b/);
-  expect(await top()).toBe(before);
+  await expectAbove();
   await page.keyboard.press('Escape');
   await expect(panel).not.toHaveClass(/\bev\b/);
-  expect(await top()).toBe(before);
+  await expectAbove();
 });
 
 test('a measurement tooltip cannot follow its removed trigger to another suite', async ({

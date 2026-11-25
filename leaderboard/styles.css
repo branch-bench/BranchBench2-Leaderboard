@@ -229,7 +229,7 @@ button.rank-action { white-space: nowrap; background: var(--accent); color: var(
 
 /* A selected cell changes the inspector without resizing the result table. */
 .body { display: grid; grid-template-columns: minmax(0, 1fr) var(--pair); column-gap: var(--s-5); padding-top: var(--s-5); }
-.board-view { grid-template-areas: "head pair" "tbl pair" "below pair" "chart chart"; grid-template-rows: auto auto 1fr auto; align-items: start; }
+.board-view { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "pair" "tbl" "below" "chart"; grid-template-rows: auto auto auto 1fr auto; align-items: start; }
 .detail-view { grid-template-areas: "head head" "main pair"; align-items: start; }
 .t-head { grid-area: head; display: flex; align-items: baseline; gap: var(--s-4); flex-wrap: wrap; margin-bottom: var(--s-3); }
 .t-head h2 { margin: 0; font-size: var(--text-xl); }
@@ -1068,7 +1068,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 
 /* ---------------------------------------------------------------- Responsive */
 @media (min-width: 1200px) {
-    .pair { position: sticky; top: var(--s-4); max-height: calc(100dvh - var(--s-6)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+    .detail-view .pair { position: sticky; top: var(--s-4); max-height: calc(100dvh - var(--s-6)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
 }
 @media (max-width: 1366px) {
     :root { --pair: 20rem; }
@@ -1093,7 +1093,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .timetable tbody th.sys, .timetable thead th.sys { position: sticky; left: 44px; z-index: 1; background: var(--paper); }
     :is(.ops-t, .workloads) :is(tbody, thead) th.sys { left: 0; }
 }
-@media (min-width: 761px) and (max-width: 1199px) {
+@media (min-width: 761px) {
     .board-view { grid-template-areas: "head" "pair" "tbl" "below" "chart"; }
     .board-view .pair:not(.ev) { margin: 0 0 var(--s-4); }
     .board-view .pair:not(.ev) .pair-box { padding: var(--s-4); }
@@ -1111,6 +1111,8 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .lede { grid-area: lede; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: center; margin: 0; padding-block: 0; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .actions { grid-area: actions; align-self: end; }
+}
+@media (min-width: 761px) and (max-width: 1199px) {
     .has-ev :is(.board-view, .detail-view) { padding-right: calc(26rem + var(--s-3)); }
     .pair.ev { border-left: 1px solid var(--rule); }
 }
