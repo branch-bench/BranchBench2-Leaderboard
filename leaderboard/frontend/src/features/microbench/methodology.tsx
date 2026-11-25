@@ -1,175 +1,58 @@
 import { useApp } from '../../app/context';
 import { ExcludedRuns } from '../../components/excluded';
-import { fmt, plural } from '../../domain/format';
+import { BRANCH_OPERATIONS } from './operations';
 
 export function MicroMethodology() {
-  const { bootstrap } = useApp(),
-    suite = bootstrap.suite,
-    counts = Object.entries(suite.dataset.row_counts);
+  const { bootstrap } = useApp();
   return (
-    <div id="micro-methodology">
-      <details className="disclosure" id="methodology" open>
-        <summary id="methodology-summary">How scores work</summary>
-        <div className="disclosure-body">
-          <dl className="rule-list">
-            <div>
-              <dt>First query</dt>
-              <dd>Time to first query on a new branch.</dd>
-            </div>
-            <div>
-              <dt>Reads &amp; writes</dt>
-              <dd>
-                Geometric mean of the selected workloads&apos; ratios. At least
-                one workload is always counted, and the column header names the
-                count.
-              </dd>
-            </div>
-            <div>
-              <dt>Load</dt>
-              <dd>Load time only; provisioning is excluded.</dd>
-            </div>
-            <div>
-              <dt>Best repeat</dt>
-              <dd>The faster of tries 2 and 3; both must succeed.</dd>
-            </div>
-            <div>
-              <dt>Rank</dt>
-              <dd>
-                By the chosen score only. Tied scores share a rank. There is no
-                overall score.
-              </dd>
-            </div>
-          </dl>
-          <code className="method-equation">
-            ratio = (time + 10 ms) / (fastest + 10 ms)
-          </code>
-          <p className="fine">
-            This suite times connector-level operations. It is not the
-            paper&apos;s branch-operation microbenchmark (§4.2). The site shows
-            that microbenchmark as Verb scaling.
-          </p>
-          <p className="fine">
-            Load uses no shift. Ranks use unrounded scores. Suite{' '}
-            <span id="suite-badge">{suite.suite}</span>,{' '}
-            <span id="method">
-              seed {suite.seed}, {suite.chain_length}-branch chain, isolated
-              writes
-            </span>
-            .
-            {bootstrap.phase === 'local' && (
-              <>
-                {' '}
-                <a
-                  className="text-link"
-                  id="doc-scoring"
-                  href="architecture.html#what-we-test"
-                >
-                  Suites and cohorts
-                </a>
-              </>
-            )}
-          </p>
-        </div>
-      </details>
-      <dl className="fact-line">
+    <section className="paper-micro" id="micro-methodology">
+      <h2>Microbenchmark</h2>
+      <dl className="rule-list">
         <div>
-          <dt>Dataset</dt>
-          <dd id="dataset-size">
-            CH-benCHmark seed,{' '}
-            {fmt(counts.reduce((total, [, count]) => total + count, 0))} initial
-            rows, {counts.length} tables
+          <dt>Branch operations</dt>
+          <dd>{BRANCH_OPERATIONS.join(', ')}.</dd>
+        </div>
+        <div>
+          <dt>Data operations</dt>
+          <dd>
+            <code>exec</code> executes an ordered list of statements within or
+            across branches (§2.2).
           </dd>
         </div>
         <div>
-          <dt>Timed table</dt>
-          <dd id="dataset-target">
-            {suite.table},{' '}
-            {plural(suite.dataset.row_counts[suite.table], 'initial row')}; each
-            data workload gets its own child branch
+          <dt>Branching operation costs</dt>
+          <dd>
+            Setup builds the branch history and seeds the data before timing
+            begins. After warmup, each experiment measures a single operation
+            type (§4.2).
           </dd>
         </div>
         <div>
-          <dt>Protocol</dt>
-          <dd id="workload-protocol">
-            {suite.tries} tries per workload, {suite.chain_length}-branch chain
-            , batch totals, not per-operation averages
+          <dt>Median latency</dt>
+          <dd>
+            The median duration of the successful timed repetitions at one
+            condition. For concurrent deletion, latency measures the batch’s
+            wall-clock elapsed time (§5.3).
+          </dd>
+        </div>
+        <div>
+          <dt>Storage overhead</dt>
+          <dd>
+            The median change in storage, in bytes, for the measured
+            repetitions. A negative value means storage was freed.
           </dd>
         </div>
       </dl>
-      <details className="disclosure" id="dataset-details" open>
-        <summary>Tables, checksum and seed</summary>
-        <div className="disclosure-body dataset-grid">
-          <table className="dataset-table" aria-label="Initial rows per table">
-            <thead>
-              <tr>
-                <th scope="col">Table</th>
-                <th scope="col">Initial rows</th>
-              </tr>
-            </thead>
-            <tbody id="dataset-tables">
-              {counts.map(([name, count]) => (
-                <tr
-                  className={name === suite.table ? 'dataset-target' : ''}
-                  key={name}
-                >
-                  <th scope="row">
-                    {name}
-                    {name === suite.table && (
-                      <span className="dataset-target-label">Timed table</span>
-                    )}
-                  </th>
-                  <td>{fmt(count)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div>
-            <dl className="rule-list">
-              <div>
-                <dt>SQL seed file</dt>
-                <dd>
-                  <code id="dataset-path">{suite.dataset.path}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>Dataset SHA-256</dt>
-                <dd>
-                  <code id="dataset-hash">{suite.dataset.sha256}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>Suite / workload seed</dt>
-                <dd id="dataset-version">
-                  {suite.suite} / {suite.seed}
-                </dd>
-              </div>
-            </dl>
-            <p className="fine">
-              The checksum identifies the exact loaded dataset. The workload
-              seed fixes which keys each try targets; it does not generate the
-              SQL dump. Load runs once; provisioning is recorded separately and
-              never ranked. Hosted timings include network round trips.
-            </p>
-          </div>
-        </div>
-      </details>
-      <div id="excluded">
-        <ExcludedRuns
-          id="excluded-panel"
-          summary={
-            bootstrap.phase === 'prod'
-              ? 'Runs without a result'
-              : 'Excluded results'
-          }
-          entries={bootstrap.excluded.map((record) => ({
-            label: `${record.system} / ${record.machine}`,
-            source: record.source,
-            reason: record.reason,
-          }))}
-          linked={bootstrap.phase !== 'prod'}
-          open={!bootstrap.data.length}
-        />
-      </div>
-    </div>
+      <ExcludedRuns
+        id="micro-excluded-panel"
+        summary="Runs without a result"
+        linked={bootstrap.phase !== 'prod'}
+        entries={bootstrap.verbsExcluded.map((entry) => ({
+          label: entry.system ?? entry.source ?? 'Microbenchmark',
+          source: entry.source,
+          reason: entry.reason,
+        }))}
+      />
+    </section>
   );
 }

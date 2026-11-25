@@ -1,135 +1,96 @@
 import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
-test.beforeEach(async ({ page }) => {
-  await page.goto('/#microbench');
-  await expect(page.locator('#groups tbody tr')).toHaveCount(10);
-});
-
-test('matrix presentation never changes microbenchmark score baselines', async ({
+test('lists exactly the v2 operations without inventing measurements from connector results', async ({
   page,
 }) => {
-  const scores = await page
-    .locator('#groups tbody tr')
-    .evaluateAll((rows) =>
-      Object.fromEntries(
-        rows.map((row) => [
-          row.querySelector('.nm')?.textContent,
-          [...row.querySelectorAll('.score-value')].map(
-            (value) => value.textContent,
-          ),
-        ]),
-      ),
-    );
-  await page
-    .getByRole('searchbox', { name: 'Search systems and configurations' })
-    .fill('Dolt');
-  const visible = page.locator('#groups tbody tr');
-  expect(await visible.count()).toBeGreaterThan(0);
-  for (const row of await visible.all()) {
-    const name = await row.locator('.nm').textContent();
-    expect(await row.locator('.score-value').allTextContents()).toEqual(
-      scores[name!],
-    );
-  }
-  await page.locator('#matrix-columns summary').click();
-  await page.locator('#column-read').uncheck();
-  await page.locator('#column-read').press('Escape');
+  await page.goto('/#microbench?sort=branch&try=best');
+  const view = page.locator('#micro-view');
   await expect(
-    page.getByRole('columnheader', {
-      name: 'Sort by Point read, fastest first',
-    }),
-  ).toHaveCount(0);
-  for (const row of await visible.all()) {
-    const name = await row.locator('.nm').textContent();
-    expect(await row.locator('.score-value').allTextContents()).toEqual(
-      scores[name!],
-    );
-  }
-  await page.reload();
+    view.getByRole('group', { name: 'Branch operations' }).getByRole('button'),
+  ).toHaveText([
+    'branch',
+    'commit',
+    'reset',
+    'diff',
+    'merge',
+    'rebase',
+    'revert',
+    'delete',
+  ]);
   await expect(
-    page.getByRole('searchbox', { name: 'Search systems and configurations' }),
-  ).toHaveValue('Dolt');
-  await expect(
-    page.getByRole('columnheader', {
-      name: 'Sort by Point read, fastest first',
-    }),
-  ).toHaveCount(0);
-});
-
-test('matrix heading distinguishes presentation sorting from benchmark ranking', async ({
-  page,
-}) => {
-  const heading = page.locator('#groups .group-count');
-  await expect(heading).toHaveText(
-    '10 systems, ranked by First query, lower is better',
-  );
-  await page
-    .getByRole('button', {
-      name: 'Sort by Point read, fastest first',
-      exact: true,
-    })
-    .click();
-  await expect(heading).toHaveText(
-    '10 systems, sorted by Point read, rank: First query',
-  );
-  await page
-    .getByRole('button', {
-      name: 'Sort by First query, fastest first',
-      exact: true,
-    })
-    .click();
-  await expect(heading).toHaveText(
-    '10 systems, ranked by First query, lower is better',
-  );
-});
-
-test('micro evidence starts with its result and restores focus after closing', async ({
-  page,
-}) => {
-  await page.getByRole('button', { name: 'Best repeat', exact: true }).click();
-  const cell = page.locator('#groups .cell').first();
-  await cell.click();
-  await expect(page.locator('#run-dialog')).toBeVisible();
-  await expect(
-    page.locator('#run-body > .selected-result').first(),
+    view.getByRole('heading', { name: 'Data operations' }),
   ).toBeVisible();
-  await expect(page.locator('#run-body')).toContainText('Every try');
-  await expect(page.locator('#run-body')).toContainText('Best repeat, used');
-  await expect(page.locator('#close-run')).toBeFocused();
-  await page.locator('#run-body').evaluate((body) => {
-    body.scrollTop = 500;
-  });
-  await page.locator('#close-run').click();
-  await expect(cell).toBeFocused();
-  await cell.click();
-  expect(
-    await page.locator('#run-body').evaluate((body) => body.scrollTop),
-  ).toBe(0);
-  await page.keyboard.press('Escape');
-  await expect(cell).toBeFocused();
+  await expect(view).toContainText('exec');
+  await expect(view.getByRole('status')).toContainText(
+    'No BranchBench2 microbenchmark results',
+  );
+  await expect(view).not.toContainText(
+    /first query|reads & writes|score|workload breakdown/i,
+  );
+  await expect(view.getByRole('table')).toHaveCount(0);
+  await view.getByRole('link', { name: 'Microbenchmark methodology' }).click();
+  await expect(page.locator('#micro-methodology')).toContainText(
+    'Median latency',
+  );
+  await expect(page.locator('#micro-methodology')).not.toContainText(
+    /first query|score/i,
+  );
 });
 
-test('one read or write workload stays selected and survives reload', async ({
+test('shows only the selected branch operation and keeps zero, unsupported and missing measurements distinct', async ({
   page,
 }) => {
-  await page.locator('#matrix-filter-toggle').click();
-  await page.locator('#score-inputs summary').click();
-  const inputs = page.locator('#score-input-options input');
-  await expect(inputs).toHaveCount(5);
-  for (let index = 0; index < 4; index++) await inputs.nth(index).uncheck();
-  await expect(inputs.last()).toBeChecked();
-  await expect(inputs.last()).toBeDisabled();
-  await expect(page).toHaveURL(/workloads=range_update/);
-  await page.reload();
-  await page.locator('#matrix-filter-toggle').click();
-  await page.locator('#score-inputs summary').click();
-  await expect(page.locator('#score-input-options input:checked')).toHaveCount(
-    1,
+  await page.route('**/data.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body:
+        (await response.text()) +
+        `
+      const hostExample = data.find(row => row.demo && row.environment.cpus === 8);
+      const example = { ...hostExample, system: 'Paper DB', scale: 1,
+        native_only: false, source: 'paper/verbs/fixture.json',
+        points: [
+          {id:'control', status:'ok', latency:{p50:999}},
+          {id:'branch:live=8', verb:'branch', status:'ok', latency:{p50:0.0125}, storage:{p50:0}},
+          {id:'branch:age=2', verb:'branch', status:'ok', latency:{p50:0.020}},
+          {id:'delete:parallel=4', verb:'delete', status:'ok', latency:{p50:0.2}, storage:{p50:-4096}},
+          {id:'merge:rows=100', verb:'merge', status:'unsupported'},
+        ]};
+      delete example.tags;
+      verbs.push(example);
+    `,
+    });
+  });
+  await page.goto('/#microbench');
+  const view = page.locator('#micro-view');
+  await expect(view.getByRole('table')).toContainText('Live branches: 8');
+  await expect(view.getByRole('table')).toContainText('12.5 ms');
+  await expect(view.getByRole('table')).toContainText('0 bytes');
+  await expect(view.getByRole('table')).toContainText('Not measured');
+  await expect(view.getByRole('table')).not.toContainText(
+    /control|first query/i,
   );
   await expect(
-    page.locator('#score-input-options input:checked'),
-  ).toBeDisabled();
-  await expect(page.locator('#groups thead')).toContainText(
-    'Reads & writes (1 of 5)',
+    view.getByRole('link', { name: 'Paper DB' }).first(),
+  ).toHaveAttribute('href', 'paper/verbs/fixture.json');
+  await view.getByRole('button', { name: 'delete', exact: true }).click();
+  await expect(page).toHaveURL(/operation=delete/);
+  await page.reload();
+  await expect(view.getByRole('table')).toContainText('-4,096 bytes');
+  await view.getByRole('button', { name: 'merge', exact: true }).click();
+  await expect(view.getByRole('table')).toContainText('Unsupported');
+  await view.getByRole('button', { name: 'reset', exact: true }).click();
+  await expect(view.getByRole('status')).toContainText(
+    'No recorded measurements',
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    view.getByRole('button', { name: 'revert', exact: true }),
+  ).toBeVisible();
+  expect(
+    (await new AxeBuilder({ page }).include('#micro-view').analyze())
+      .violations,
+  ).toEqual([]);
 });

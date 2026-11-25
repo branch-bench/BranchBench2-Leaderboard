@@ -9,12 +9,7 @@ import {
 import { hostsFor } from '../domain/host';
 import { workflowKeys } from '../features/macrobench/definitions';
 import { macroSelection } from '../features/macrobench/selection';
-import { columnIds, isScoreColumnId } from '../features/microbench/columns';
-import {
-  branchRows,
-  dataRows,
-  isScoreKey,
-} from '../features/microbench/domain';
+import { isBranchOperation } from '../features/microbench/operations';
 import type { AppState, MacroState, MicroState, ViewName } from './state';
 
 type Params = Readonly<Record<string, string>>;
@@ -90,40 +85,14 @@ function readMacro(
   };
 }
 
-function readMicro(
-  micro: MicroState,
-  params: Params,
-  bootstrap: Bootstrap,
-): MicroState {
-  const operations: readonly string[] = bootstrap.suite.rows.map(
-      (row) => row.op,
-    ),
-    data = dataRows(operations),
-    selected = (params.workloads ?? '')
-      .split(',')
-      .filter((op) => data.includes(op));
-  const ids = columnIds(bootstrap.suite),
-    columns = (params.columns ?? '').split(',').filter((id) => ids.all.has(id)),
-    visible = columns.length ? new Set(columns) : ids.defaults;
+function readMicro(micro: MicroState, params: Params): MicroState {
   return {
     ...micro,
-    mode: params.try === 'best' ? 'best' : 'first',
-    sort: isScoreKey(params.sort) ? params.sort : 'branch',
-    sortDesc: params.order === 'desc',
-    ticked: new Set([
-      ...branchRows(operations),
-      ...(selected.length ? selected : data),
-    ]),
+    operation: isBranchOperation(params.operation)
+      ? params.operation
+      : 'branch',
     filters: readFilters(micro.filters, params),
     search: params.q ?? '',
-    pages: {},
-    columns: columns.length ? new Set(columns) : null,
-    pin: visible.has(params.pin) ? params.pin : '',
-    metric:
-      visible.has(params.metric) && !isScoreColumnId(params.metric)
-        ? params.metric
-        : '',
-    descending: params.direction === 'desc',
   };
 }
 
@@ -165,7 +134,7 @@ export function applyHash(
       return {
         ...state,
         suite: 'micro',
-        micro: readMicro(state.micro, params, bootstrap),
+        micro: readMicro(state.micro, params),
       };
     case 'methodology':
       return { ...state, suite: 'micro' };
@@ -205,23 +174,9 @@ export function boardHash(
           .join(','),
     );
   } else {
-    add('try', micro.mode === 'best' && 'best');
-    add('sort', micro.sort !== 'branch' && micro.sort);
-    add('order', micro.sortDesc && 'desc');
-    const data = dataRows(bootstrap.suite.rows.map((row) => row.op));
-    add(
-      'workloads',
-      data.some((op) => !micro.ticked.has(op)) &&
-        data.filter((op) => micro.ticked.has(op)).join(','),
-    );
+    add('operation', micro.operation !== 'branch' && micro.operation);
   }
   add('q', shown.search);
-  if (state.suite === 'micro') {
-    add('columns', micro.columns !== null && [...micro.columns].join(','));
-    add('pin', micro.pin);
-    add('metric', micro.metric);
-    add('direction', Boolean(micro.metric) && micro.descending && 'desc');
-  }
   for (const key of FILTER_KEYS) {
     const toggles = shown.filters[key];
     if (narrows(toggles))

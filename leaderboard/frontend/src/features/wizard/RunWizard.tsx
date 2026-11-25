@@ -34,7 +34,6 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
       ? 'dolt_mysql'
       : (choices[0]?.[0] ?? ''),
     machine: '',
-    location: '',
     preset: 'mini',
     customName: 'MyForkDB',
     customSlug: 'myforkdb',
@@ -53,18 +52,10 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
     () => ({
       systems: settings.database ? [settings.database] : [],
       machine: settings.machine,
-      location: !submit && hosted ? settings.location.trim() : '',
+      location: '',
       ...(macro ? { suite: 'macro' as const, preset: settings.preset } : {}),
     }),
-    [
-      settings.database,
-      settings.machine,
-      settings.location,
-      settings.preset,
-      submit,
-      hosted,
-      macro,
-    ],
+    [settings.database, settings.machine, settings.preset, macro],
   );
   const key = JSON.stringify(config);
   const scriptResult = submit
@@ -77,15 +68,14 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
         data.systems,
         config.systems,
         config.machine,
-        config.location,
         macro ? { preset: settings.preset } : null,
       );
   const preview = usePreview(
     config,
     key,
-    !submit && localLauncher && scriptResult.ok,
+    macro && !submit && localLauncher && scriptResult.ok,
   );
-  const remote = submit ? null : preview.remote,
+  const remote = submit || !macro ? null : preview.remote,
     prepared = remote?.kind === 'ready' ? remote : null,
     script = scriptResult.ok
       ? (prepared?.prepared.script ?? scriptResult.script)
@@ -113,7 +103,7 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
     opened = launcher.launch.kind === 'opened';
   return (
     <main className="shell" id="wizard">
-      <Intro settings={settings} suite={data.suite} />
+      <Intro settings={settings} />
       <form
         ref={formRef}
         id="run-form"
@@ -150,15 +140,24 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
           copied={copier.copied}
           copyStatus={copier.status}
           onCopy={() => void copier.copy()}
-          status={launchStatus({
-            launch: launcher.launch,
-            script: scriptResult,
-            submit,
-            remote,
-            localLauncher,
-            machine: settings.machine,
-          })}
+          status={
+            !macro && !submit && scriptResult.ok
+              ? {
+                  state: 'info',
+                  message:
+                    'Copy the microbenchmark script and run it in your terminal.',
+                }
+              : launchStatus({
+                  launch: launcher.launch,
+                  script: scriptResult,
+                  submit,
+                  remote,
+                  localLauncher,
+                  machine: settings.machine,
+                })
+          }
           setupVisible={
+            macro &&
             !submit &&
             (!localLauncher || (remote?.kind === 'error' && remote.unavailable))
           }
@@ -176,7 +175,7 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
           onRun={run}
         />
       </form>
-      <RunSteps macro={macro} suite={data.suite} />
+      <RunSteps macro={macro} />
     </main>
   );
 }

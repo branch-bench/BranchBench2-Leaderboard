@@ -3,7 +3,7 @@ import { filtersFor, type RecordFilters } from '../domain/filter';
 import { hostsFor } from '../domain/host';
 import { workflowKeys } from '../features/macrobench/definitions';
 import type { WorkflowKey } from '../features/macrobench/types';
-import type { ScoreKey, TryMode } from '../features/microbench/types';
+import type { BranchOperation } from '../features/microbench/operations';
 import { applyHash } from './routes';
 
 export type SuiteName = 'micro' | 'macro';
@@ -28,19 +28,7 @@ export interface MacroState extends Narrowing {
   readonly campaign: ReadonlySet<string>;
 }
 export interface MicroState extends Narrowing {
-  readonly mode: TryMode;
-  /** The score that ranks the systems. */
-  readonly sort: ScoreKey;
-  readonly sortDesc: boolean;
-  /** The operations counted in the reads and writes score. */
-  readonly ticked: ReadonlySet<string>;
-  /** The visible matrix columns, or null for the default columns. */
-  readonly columns: ReadonlySet<string> | null;
-  readonly pin: string;
-  /** A column that orders the matrix rows for reading without changing their ranks. */
-  readonly metric: string;
-  readonly descending: boolean;
-  readonly pages: Readonly<Record<string, number>>;
+  readonly operation: BranchOperation;
 }
 export interface AppState {
   readonly host: string;
@@ -66,17 +54,9 @@ export function initialState(bootstrap: Bootstrap): AppState {
     },
     micro: {
       search: '',
-      filters: filtersFor(bootstrap.data),
+      filters: filtersFor(bootstrap.verbs),
       filtersOpen: false,
-      mode: 'first',
-      sort: 'branch',
-      sortDesc: false,
-      ticked: new Set(bootstrap.suite.rows.map((row) => row.op)),
-      columns: null,
-      pin: '',
-      metric: '',
-      descending: false,
-      pages: {},
+      operation: 'branch',
     },
   };
 }
@@ -111,24 +91,7 @@ export type AppAction =
       readonly slot: readonly string[];
       readonly campaign: string;
     }
-  | { readonly type: 'mode'; readonly mode: TryMode }
-  /** Ranks by a score and drops any presentation sort. */
-  | {
-      readonly type: 'scoreSort';
-      readonly sort: ScoreKey;
-      readonly descending: boolean;
-    }
-  | { readonly type: 'ticked'; readonly ticked: ReadonlySet<string> }
-  /** Shows these columns; a pin or presentation sort on a hidden column ends. */
-  | { readonly type: 'columns'; readonly columns: ReadonlySet<string> }
-  | { readonly type: 'resetColumns' }
-  | { readonly type: 'pin'; readonly pin: string }
-  | {
-      readonly type: 'metricSort';
-      readonly metric: string;
-      readonly descending: boolean;
-    }
-  | { readonly type: 'page'; readonly matrix: string; readonly page: number };
+  | { readonly type: 'operation'; readonly operation: BranchOperation };
 
 /** The state transitions of the leaderboard. Only a route needs the published records. */
 export const appReducer =
@@ -154,12 +117,9 @@ export const appReducer =
           ...state,
           host: action.host,
           macro: { ...state.macro, comparison: '', campaign: new Set() },
-          micro: { ...state.micro, pages: {} },
         };
       case 'search':
-        return action.suite === 'macro'
-          ? macro({ search: action.search })
-          : micro({ search: action.search, pages: {} });
+        return narrowing(action.suite, { search: action.search });
       case 'filters':
         return narrowing(action.suite, { filters: action.filters });
       case 'toggleFilters':
@@ -180,38 +140,8 @@ export const appReducer =
         if (action.campaign !== action.slot[0]) campaign.add(action.campaign);
         return macro({ campaign });
       }
-      case 'mode':
-        return micro({ mode: action.mode });
-      case 'scoreSort':
-        return micro({
-          sort: action.sort,
-          sortDesc: action.descending,
-          metric: '',
-        });
-      case 'ticked':
-        return micro({ ticked: action.ticked });
-      case 'columns': {
-        const { pin, metric } = state.micro;
-        return micro({
-          columns: action.columns,
-          pin: action.columns.has(pin) ? pin : '',
-          metric: action.columns.has(metric) ? metric : '',
-        });
-      }
-      case 'resetColumns':
-        return micro({ columns: null, pin: '', metric: '' });
-      case 'pin':
-        return micro({ pin: action.pin });
-      case 'metricSort':
-        return micro({
-          metric: action.metric,
-          descending: action.descending,
-          pages: {},
-        });
-      case 'page':
-        return micro({
-          pages: { ...state.micro.pages, [action.matrix]: action.page },
-        });
+      case 'operation':
+        return micro({ operation: action.operation });
       default: {
         const unknown: never = action;
         return unknown;

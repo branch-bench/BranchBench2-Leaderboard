@@ -14,7 +14,7 @@ const HEADINGS = {
   ],
   methodology: [
     'Benchmark methodology',
-    'Scoring, dataset provenance, and the reasons a run does not appear in the rankings.',
+    'How the benchmark measures operations and scenarios.',
   ],
 } as const;
 
@@ -40,7 +40,13 @@ export function PageHead({ view }: { view: ViewName }) {
       </div>
     );
   }
-  const [title, description] = HEADINGS[view];
+  const [title, description] =
+    view === 'leaderboard' && state.suite === 'micro'
+      ? [
+          'Microbenchmark',
+          'BranchBench2 measures individual branch and data operations under controlled conditions.',
+        ]
+      : HEADINGS[view];
   return (
     <div className="head">
       <h1 id="leaderboard-title" tabIndex={-1}>

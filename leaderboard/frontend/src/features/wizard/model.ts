@@ -8,20 +8,10 @@ const systemInfo = z.object({
   requirements: z.string(),
   credentials: strings,
 });
-const wizardSuite = z
-  .object({
-    tries: z.number(),
-    table: z.string(),
-    rows: z.array(z.object({ op: z.string() })),
-    dataset: z.object({ row_counts: z.record(z.string(), z.number()) }),
-  })
-  .refine((suite) => Object.hasOwn(suite.dataset.row_counts, suite.table));
 const wizardData = z.object({
   systems: z.record(z.string(), systemInfo),
-  suite: wizardSuite,
 });
 export type SystemInfo = Readonly<z.infer<typeof systemInfo>>;
-export type WizardSuite = Readonly<z.infer<typeof wizardSuite>>;
 export type WizardData = Readonly<z.infer<typeof wizardData>>;
 
 export type ScriptResult =
@@ -46,7 +36,6 @@ export interface Settings {
   readonly suite: 'micro' | 'macro';
   readonly database: string;
   readonly machine: string;
-  readonly location: string;
   readonly preset: Preset;
   readonly customName: string;
   readonly customSlug: string;
@@ -143,7 +132,6 @@ export function commandsFor(
   catalog: WizardData['systems'],
   systems: readonly string[],
   machine: string,
-  location: string,
   macro: { readonly preset: string } | null = null,
 ): ScriptResult {
   if (
@@ -158,7 +146,7 @@ export function commandsFor(
   const hosted = systems.some((system) => catalog[system]?.hosted === 'yes');
   if (macro) {
     if (hosted)
-      return { ok: false, error: 'Macrobench runs only on local databases.' };
+      return { ok: false, error: 'The macrobenchmark runs only on local databases.' };
     if (!['mini', 'full'].includes(macro.preset))
       return { ok: false, error: 'Choose the Quick or Full workload.' };
     const runs = systems.map(
@@ -176,22 +164,9 @@ export function commandsFor(
       ].join('\n'),
     };
   }
-  if (
-    hosted &&
-    (!location.trim() ||
-      location.length > 120 ||
-      [...location].some(
-        (character) =>
-          character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-      ))
-  )
-    return {
-      ok: false,
-      error: 'Enter a valid client location for managed databases.',
-    };
   const commands = systems.map(
     (system) =>
-      `python -m leaderboard.run ${system} --machine ${shellQuote(machine)}${catalog[system]?.hosted === 'yes' ? ` --client-location ${shellQuote(location.trim())}` : ''}`,
+      `python -m leaderboard.verbs ${system} --machine ${shellQuote(machine)}${catalog[system]?.hosted === 'yes' ? ' --allow-hosted' : ''}`,
   );
   return {
     ok: true,
@@ -268,9 +243,9 @@ export function submissionScaffold(
   };
 }
 
-/** The published systems and suite the wizard needs, or null when data.js is missing or malformed. */
-export const readWizardData = (systems: unknown, suite: unknown) =>
-  wizardData.safeParse({ systems, suite }).data ?? null;
+/** The published systems the wizard needs, or null when data.js is missing or malformed. */
+export const readWizardData = (systems: unknown) =>
+  wizardData.safeParse({ systems }).data ?? null;
 
 /** The launcher's reviewed script and whether it can open Terminal, or null for any other answer. */
 export const readPreviewResponse = (value: unknown) =>

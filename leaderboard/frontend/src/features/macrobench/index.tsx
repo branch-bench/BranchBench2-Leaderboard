@@ -7,7 +7,6 @@ import { ScrollRegion } from '../../components/scroll-region';
 import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed, plural } from '../../domain/format';
-import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
 import { completion, statusKind } from './domain';
 import { cellId, orderBy, statsFor } from './board';
@@ -16,7 +15,6 @@ import { PairedPanel } from './panel';
 import { RankChart } from './rankchart';
 import { useResult } from './result';
 import { Timetable } from './timetable';
-import { VerbsScaling } from './verbs';
 import type { WorkflowKey } from './types';
 
 export { MacroMethodology } from './methodology';
@@ -80,7 +78,7 @@ export function MacrobenchView() {
     ),
     sample = stats[rank].fastest;
   const empty = !selection.onHost.length ? (
-    'No Macrobench results for this host configuration. Select another host configuration.'
+    'No macrobenchmark results for this host configuration. Select another host configuration.'
   ) : !group.rows.length ? (
     <>
       No system matches these filters.{' '}
@@ -96,13 +94,6 @@ export function MacrobenchView() {
       </button>
     </>
   );
-  const verbs = bootstrap.verbs
-    .filter((record) => hostKey(record, bootstrap.phase) === state.host)
-    .filter(
-      (record) =>
-        !selection.selected.length ||
-        Boolean(record.native_only) === group.nativeOnly,
-    );
   return (
     <>
       <div
@@ -216,7 +207,6 @@ export function MacrobenchView() {
           />
         )}
       </div>
-      {verbs.length > 0 && <VerbsScaling records={verbs} />}
     </>
   );
 }

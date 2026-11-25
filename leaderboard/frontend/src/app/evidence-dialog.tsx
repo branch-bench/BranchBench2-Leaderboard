@@ -3,7 +3,6 @@ import { Icon } from '../components/icon';
 import { Parts } from '../components/meta';
 import type { Evidence } from '../data/types';
 import { macroEvidence } from '../features/macrobench/campaign';
-import { microEvidence } from '../features/microbench/details';
 
 /** What the dialog shows for one result: a title and subtitle, the record's body, and its raw JSON. */
 export interface EvidenceView {
@@ -43,13 +42,8 @@ export function EvidenceDialog({
     onClose();
     opener?.focus();
   };
-  const view =
-    evidence &&
-    (evidence.suite === 'macro'
-      ? macroEvidence(evidence)
-      : microEvidence(evidence));
-  const record =
-    evidence?.suite === 'macro' ? evidence.campaign : evidence?.record;
+  const view = evidence && macroEvidence(evidence);
+  const record = evidence?.campaign;
   return (
     <dialog
       ref={ref}

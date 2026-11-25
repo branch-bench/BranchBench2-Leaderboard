@@ -83,7 +83,7 @@ test('an obsolete preview cannot replace the script for the current settings', a
       });
     };
   });
-  await page.goto('/run.html');
+  await page.goto('/run.html#agent-workflows');
   const machine = page.locator('#machine');
   await machine.fill('old-machine');
   await page.waitForTimeout(250);
@@ -117,11 +117,28 @@ test('submission mode creates an engine scaffold without enabling local launch',
   await expect(page.locator('#copy-command')).toBeEnabled();
   await expect(
     page.getByRole('button', { name: 'Run in Terminal' }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await page.locator('#custom-slug').fill('bad-slug!');
   await expect(page.locator('#copy-command')).toBeDisabled();
   await expect(page.locator('#launch-status')).toHaveAttribute(
     'data-state',
     'error',
   );
+});
+
+test('the microbenchmark script uses the branch-operation runner without sending a connector launch request', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/api/')) requests.push(req.url());
+  });
+  await page.goto('/run.html#microbench');
+  await page.locator('#machine').fill('paper-run');
+  await expect(page.locator('#run-command')).toContainText(
+    "leaderboard.verbs dolt_mysql --machine 'paper-run'",
+  );
+  await expect(page.locator('#run-benchmark')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Copy script' })).toBeEnabled();
+  expect(requests).toEqual([]);
 });

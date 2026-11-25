@@ -1,4 +1,3 @@
-import type { MicroRecord, Suite } from '../features/microbench/types';
 import type {
   MacroRecord,
   VerbRecord,
@@ -39,9 +38,6 @@ export interface ExcludedRecord {
 export type Phase = 'local' | 'alpha' | 'prod';
 export interface Bootstrap {
   readonly phase: Phase;
-  readonly suite: Suite;
-  readonly data: readonly MicroRecord[];
-  readonly excluded: readonly ExcludedRecord[];
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly ExcludedRecord[];
   readonly verbs: readonly VerbRecord[];
@@ -51,19 +47,10 @@ export interface Bootstrap {
   };
 }
 /** The result whose evidence the dialog shows, and the id of the control that opened it. */
-export type Evidence =
-  | {
-      readonly suite: 'micro';
-      readonly record: MicroRecord;
-      /** The matrix column that was opened, or null for the whole result. */
-      readonly column: string | null;
-      readonly opener: string;
-    }
-  | {
-      readonly suite: 'macro';
-      readonly campaign: MacroRecord;
-      readonly workflow: WorkflowKey;
-      readonly opener: string;
-    };
-export type MicroEvidence = Extract<Evidence, { suite: 'micro' }>;
-export type MacroEvidence = Extract<Evidence, { suite: 'macro' }>;
+export interface Evidence {
+  readonly suite: 'macro';
+  readonly campaign: MacroRecord;
+  readonly workflow: WorkflowKey;
+  readonly opener: string;
+}
+export type MacroEvidence = Evidence;

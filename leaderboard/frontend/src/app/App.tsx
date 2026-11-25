@@ -26,14 +26,14 @@ function MethodologyView() {
           href="#methodology"
           aria-current={state.suite === 'micro' ? 'page' : undefined}
         >
-          Microbench
+          Microbenchmark
         </a>
         <a
           id="method-macro"
           href="#macro-guide"
           aria-current={state.suite === 'macro' ? 'page' : undefined}
         >
-          Macrobench
+          Macrobenchmark
         </a>
       </nav>
       {state.suite === 'macro' ? <MacroMethodology /> : <MicroMethodology />}

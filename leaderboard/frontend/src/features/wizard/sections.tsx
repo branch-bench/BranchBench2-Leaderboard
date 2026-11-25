@@ -5,7 +5,6 @@ import {
   systemDisplaySlug,
   type Settings,
   type SystemInfo,
-  type WizardSuite,
 } from './model';
 
 /** Every settings section reads the settings and reports a change as a patch. */
@@ -69,18 +68,11 @@ function ExternalIcon() {
   );
 }
 
-export function Intro({
-  settings,
-  suite,
-}: {
-  settings: Settings;
-  suite: WizardSuite;
-}) {
-  const macro = settings.suite === 'macro',
-    counts = Object.values(suite.dataset.row_counts);
+export function Intro({ settings }: { settings: Settings }) {
+  const macro = settings.suite === 'macro';
   const dataset = macro
     ? `${presetName(settings.preset)} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${settings.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
-    : `The CH-benCHmark seed, identical for every database: ${counts.reduce((total, count) => total + count, 0).toLocaleString('en-US')} rows across ${counts.length} tables. Reads and writes target ${suite.table}, initially ${(suite.dataset.row_counts[suite.table] ?? 0).toLocaleString('en-US')} rows.`;
+    : 'Measure branching operation costs on CH-benCHmark data at scale factor W = 1.';
   return (
     <header className="wizard-intro">
       <h1 className="page-title">
@@ -101,7 +93,7 @@ export function Intro({
           id="run-dataset-link"
           href={macro ? 'index.html#workflows' : 'index.html#methodology'}
         >
-          {macro ? 'Workflow definitions' : 'Dataset and measurement protocol'}
+          {macro ? 'Workflow definitions' : 'Microbenchmark methodology'}
         </a>
         ,{' '}
         <a className="text-link" href="architecture.html">
@@ -153,14 +145,14 @@ export function SuiteSection({ settings, onChange }: SectionProps) {
           {
             value: 'macro',
             id: 'suite-macro',
-            title: 'Macrobench',
+            title: 'Macrobenchmark',
             text: '6 agent workflows on generated data, one attempt each.',
           },
           {
             value: 'micro',
             id: 'suite-micro',
-            title: 'Microbench',
-            text: '8 connector-level operations (branch create and connect, reads, writes) on one shared dataset, 3 tries each.',
+            title: 'Microbenchmark',
+            text: 'Branching operation costs: median latency and storage overhead as one condition varies.',
           },
         ]}
       />
@@ -392,27 +384,6 @@ export function EnvironmentSection({
             Lowercase letters, numbers, dots, underscores, and hyphens.
           </span>
         </label>
-        <label
-          id="client-field"
-          htmlFor="client-location"
-          hidden={submit || !hosted}
-        >
-          Client location
-          <input
-            id="client-location"
-            name="client-location"
-            maxLength={120}
-            required={!submit && hosted}
-            disabled={submit || !hosted}
-            placeholder="e.g. US East"
-            autoComplete="off"
-            value={settings.location}
-            onChange={(event) => onChange({ location: event.target.value })}
-          />
-          <span>
-            Where the benchmark machine runs, not the database region.
-          </span>
-        </label>
       </div>
       <details className="inline-more">
         <summary>Tools &amp; credentials</summary>
@@ -435,7 +406,7 @@ export function EnvironmentSection({
         </ul>
         <div id="credential-requirements" hidden={submit || !hosted}>
           <p>
-            Set these variables in Terminal, or enter them when prompted. The
+            Set these variables in the environment of the benchmark process. The
             README in the engine system package names them.
           </p>
         </div>
@@ -494,7 +465,9 @@ export function ReviewSection({
         <h2 id="script-title">Review &amp; run</h2>
         <p className="wizard-description">
           The script updates as you change the settings. Nothing runs until you
-          choose Run in Terminal.
+          {macro
+            ? 'choose Run in Terminal.'
+            : 'copy the script to your terminal.'}
         </p>
         <div className="command-card">
           <div>
@@ -553,7 +526,7 @@ export function ReviewSection({
         <p className="wizard-run-note" id="run-note">
           {macro
             ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. One engine PR adds the complete database package. After merge, the Alpha benchmark workflow updates the engine pin and lockfile. Production execution remains a separate maintainer step until fleet automation exists.'
-            : 'Commit source changes first. Terminal prompts for missing service credentials with input hidden. Database support comes from the pinned engine revision. Production execution remains a separate maintainer step until fleet automation exists.'}
+            : 'Run the copied script from the repository root with the pinned engine installed. This measures branch operations on the selected database.'}
         </p>
       </div>
       <footer className="wizard-actions">
@@ -564,6 +537,7 @@ export function ReviewSection({
           id="run-benchmark"
           className="button button-primary"
           type="button"
+          hidden={!macro}
           disabled={!launch.enabled}
           onClick={onRun}
         >
@@ -583,20 +557,14 @@ export function ReviewSection({
   );
 }
 
-export function RunSteps({
-  macro,
-  suite,
-}: {
-  macro: boolean;
-  suite: WizardSuite;
-}) {
+export function RunSteps({ macro }: { macro: boolean }) {
   return (
     <section className="wizard-workflow" aria-labelledby="workflow-title">
       <h2 id="workflow-title">How a run works</h2>
       <p className="wizard-description" id="run-shape">
         {macro
           ? `The selected database runs all ${KNOWN_WORKFLOW_KEYS.length} workflows, one attempt each, in an isolated run.`
-          : `The selected database runs ${suite.rows.length} operations, ${suite.tries} tries each, in an isolated run.`}
+          : 'The microbenchmark measures each branch operation under controlled conditions.'}
       </p>
       <ol className="run-steps" id="steps-macro" hidden={!macro}>
         <li>
@@ -620,15 +588,15 @@ export function RunSteps({
       <ol className="run-steps" id="steps-micro" hidden={macro}>
         <li>
           <strong>Prepare and load.</strong> Create a temporary database and
-          load the shared dataset.
+          seed CH-benCHmark data.
         </li>
         <li>
-          <strong>Measure.</strong> Time branch, read and write operations with
-          identical settings.
+          <strong>Measure.</strong> Measure latency and storage overhead for one
+          branch operation at a time.
         </li>
         <li>
           <strong>Clean up and save.</strong> Remove the run’s resources and
-          save timings and run details as JSON.
+          save each condition and its measured repetitions as JSON.
         </li>
         <li>
           <strong>Rebuild.</strong> Rebuild the leaderboard from valid results.
@@ -638,8 +606,7 @@ export function RunSteps({
       <details className="inline-more">
         <summary>How results reach the leaderboard</summary>
         <p>
-          The runner saves a JSON result for each database: timing attempts,
-          load and setup times, and environment details.{' '}
+          The runner saves the measurements and the run configuration in JSON.{' '}
           <code>python -m leaderboard.site --phase local</code> validates every
           result on this machine, lists incompatible or failed runs with their
           reasons, and builds this machine’s site under{' '}

@@ -58,9 +58,10 @@ export function hostLabel(record: PublishedRecord, phase: string) {
 export function hostsFor(bootstrap: Bootstrap) {
   return [
     ...new Map(
-      [...bootstrap.macroCampaigns, ...bootstrap.data, ...bootstrap.verbs].map(
-        (record) => [hostKey(record, bootstrap.phase), record],
-      ),
+      [...bootstrap.macroCampaigns, ...bootstrap.verbs].map((record) => [
+        hostKey(record, bootstrap.phase),
+        record,
+      ]),
     ).entries(),
   ].sort(
     ([a], [b]) => Number(isUnrecordedHost(a)) - Number(isUnrecordedHost(b)),

@@ -29,11 +29,11 @@ test('library dropdown keeps one CPU configuration across both suites and shared
     await expect(rows.first()).not.toHaveAttribute('data-id', eight);
     const sixteen = await rows.first().getAttribute('data-id');
     await page.getByRole('tab', {name: 'Microbench'}).click();
-    await expect(page.locator('#groups tbody tr')).toHaveCount(10);
+    await expect(page.locator('.paper-operations button')).toHaveCount(8);
     await expect(host).toContainText('16 logical CPUs');
     await page.reload();
     await expect(host).toContainText('16 logical CPUs');
-    await expect(page.locator('#groups tbody tr')).toHaveCount(10);
+    await expect(page.locator('.paper-operations button')).toHaveCount(8);
     await page.getByRole('tab', {name: 'Macrobench'}).click();
     await expect(host).toContainText('16 logical CPUs');
     await expect(rows.first()).toHaveAttribute('data-id', sixteen);
@@ -46,7 +46,7 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await macro.press('ArrowRight');
     await expect(micro).toBeFocused();
     await expect(micro).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#groups tbody tr')).toHaveCount(10);
+    await expect(page.locator('.paper-operations button')).toHaveCount(8);
     await micro.press('Home');
     await expect(macro).toBeFocused();
     await expect(macro).toHaveAttribute('aria-selected', 'true');
@@ -69,7 +69,7 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await expect(host).toContainText('16 logical CPUs');
     await expect(page).toHaveURL(/host=/);
 
-    await page.getByRole('button', {name: 'View system ranking'}).click();
+    await page.locator('section.pair').getByRole('button', {name: 'End-to-end performance'}).click();
     const workflows = page.getByRole('tablist', {name: 'Workflow'});
     const first = workflows.getByRole('tab', {name: 'Agentic RL environment', exact: true});
     const second = workflows.getByRole('tab', {name: 'Agent context management', exact: true});
@@ -150,15 +150,15 @@ test('comparison controls, the timetable and its evidence pass automated accessi
     await expect(page.locator('#macro-filters')).toBeVisible();
     expect((await scan().include('#macro-filters').analyze()).violations).toEqual([]);
     await page.locator('#macro-table td.h5 button.cell').first().click();
-    await expect(page.locator('#open-record')).toBeVisible();
+    await expect(page.getByText('Attempt details', {exact: true})).toBeVisible();
     await settle(board);
     expect((await scan().include('#macro-view').analyze()).violations).toEqual([]);
     await page.locator('#macro-table td.na button.cell').first().click();
     await expect(page.locator('section.pair .reading .status-chip')).toBeVisible();
     await settle(board);
     expect((await scan().include('#macro-view').analyze()).violations).toEqual([]);
-    await page.locator('#open-record').click();
-    await expect(page.locator('#run-dialog')).toBeVisible();
-    await settle(page.locator('#run-dialog'));
-    expect((await scan().include('#run-dialog').analyze()).violations).toEqual([]);
+    await page.getByText('Attempt details', {exact: true}).click();
+    const details = page.locator('section.pair details[open]').first();
+    await expect(details).toBeVisible();
+    expect((await scan().include('section.pair .record-details').analyze()).violations).toEqual([]);
 });

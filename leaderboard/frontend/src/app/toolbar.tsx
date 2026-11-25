@@ -3,8 +3,7 @@ import { Icon } from '../components/icon';
 import { Select } from '../components/select';
 import { hostLabel, hostsFor, isUnrecordedHost } from '../domain/host';
 import { useCatalog } from '../features/macrobench/hooks';
-import { ScoreInputs } from '../features/microbench';
-import { BoardControls } from './board-controls';
+import { BRANCH_OPERATIONS } from '../features/microbench/operations';
 import { useApp } from './context';
 import type { SuiteName, ViewName } from './state';
 
@@ -43,11 +42,11 @@ function SuiteTabs() {
           }}
         >
           <Icon kind={suite === 'macro' ? 'macro' : 'micro'} />
-          {suite === 'macro' ? 'Macrobench' : 'Microbench'}
+          {suite === 'macro' ? 'Macrobenchmark' : 'Microbenchmark'}
           <span className="n">
             {suite === 'macro'
-              ? `${Object.keys(bootstrap.macroSuite.scenarios).length} workflows`
-              : `${bootstrap.suite.rows.length} operations`}
+              ? `${Object.keys(bootstrap.macroSuite.scenarios).length} scenarios`
+              : `${BRANCH_OPERATIONS.length} branch operations`}
           </span>
         </button>
       ))}
@@ -100,7 +99,7 @@ export function HardwareControls() {
     ? 'No published hardware configurations.'
     : unrecorded
       ? 'CPU capacity is not recorded. This run is shown alone, without a cross-system comparison.'
-      : 'Host configuration stays fixed across Macrobench, Microbench, and their charts.';
+      : 'Host configuration stays fixed across Macrobenchmark, Microbenchmark, and their charts.';
   return (
     <div id="hardware-controls">
       <Select
@@ -132,7 +131,6 @@ export function HardwareControls() {
 }
 
 export function Toolbar({ view }: { view: ViewName }) {
-  const { state } = useApp();
   if (view === 'ranking')
     return (
       <div className="tools">
@@ -153,11 +151,6 @@ export function Toolbar({ view }: { view: ViewName }) {
         <SuiteTabs />
         <HardwareControls />
       </div>
-      {state.suite === 'micro' && (
-        <BoardControls>
-          <ScoreInputs />
-        </BoardControls>
-      )}
     </>
   );
 }

@@ -4,14 +4,10 @@ import { RunWizard } from './features/wizard/RunWizard';
 import { readWizardData } from './features/wizard/model';
 
 declare const systems: unknown;
-declare const suite: unknown;
 
 const root = document.getElementById('wizard-root');
 if (!root) throw new Error('The wizard mount is missing.');
-const data = readWizardData(
-  typeof systems === 'undefined' ? null : systems,
-  typeof suite === 'undefined' ? null : suite,
-);
+const data = readWizardData(typeof systems === 'undefined' ? null : systems);
 createRoot(root).render(
   <StrictMode>
     {data ? (

@@ -65,7 +65,9 @@ export interface VerbRecord extends PublishedRecord {
   readonly points?: readonly {
     readonly id: string;
     readonly status: string;
+    readonly verb?: string;
     readonly latency?: { readonly p50?: number };
+    readonly storage?: { readonly p50?: number };
   }[];
 }
 

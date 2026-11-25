@@ -9,9 +9,6 @@ type RawRecord<T extends PublishedRecord> = Omit<T, 'execution_profile'> & {
 };
 
 declare const site: { phase: Bootstrap['phase'] };
-declare const suite: Bootstrap['suite'];
-declare const data: readonly RawRecord<Bootstrap['data'][number]>[];
-declare const excluded: Bootstrap['excluded'];
 declare const verbs: readonly RawRecord<Bootstrap['verbs'][number]>[];
 declare const verbsExcluded: Bootstrap['verbsExcluded'];
 declare const macroSuite: Bootstrap['macroSuite'];
@@ -22,12 +19,7 @@ declare const macroExcluded: Bootstrap['macroExcluded'];
 
 const root = createRoot(document.getElementById('app')!);
 // Python validates these generated records. Check the loading boundary before mounting.
-if (
-  typeof suite === 'undefined' ||
-  typeof data === 'undefined' ||
-  !Array.isArray(data) ||
-  !Array.isArray(suite.rows)
-)
+if (typeof site === 'undefined')
   root.render(
     <p role="alert">
       data.js is missing or invalid. Run python -m leaderboard.site --phase
@@ -37,10 +29,9 @@ if (
 else {
   const bootstrap: Bootstrap = {
     phase: typeof site === 'undefined' ? 'prod' : site.phase,
-    suite,
-    data: normalizeRecords(data),
-    excluded,
-    verbs: normalizeRecords(typeof verbs === 'undefined' ? [] : verbs),
+    verbs: normalizeRecords(typeof verbs === 'undefined' ? [] : verbs).map(
+      (record) => ({ ...record, tags: record.tags ?? [] }),
+    ),
     verbsExcluded: typeof verbsExcluded === 'undefined' ? [] : verbsExcluded,
     macroSuite:
       typeof macroSuite === 'undefined' ? { scenarios: SCENARIOS } : macroSuite,

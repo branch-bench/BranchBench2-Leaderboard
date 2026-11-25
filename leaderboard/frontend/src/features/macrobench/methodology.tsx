@@ -6,18 +6,11 @@ import { OUTCOME_STATUSES } from './types';
 
 export function MacroMethodology() {
   const { bootstrap } = useApp(),
-    excluded = [
-      ...bootstrap.macroExcluded.map((entry) => ({
-        label: `${entry.system} / ${entry.source?.split('/').at(-1)}`,
-        source: entry.source,
-        reason: entry.reason,
-      })),
-      ...bootstrap.verbsExcluded.map((entry) => ({
-        label: `verbs / ${entry.source}`,
-        source: entry.source,
-        reason: entry.reason,
-      })),
-    ];
+    excluded = bootstrap.macroExcluded.map((entry) => ({
+      label: `${entry.system} / ${entry.source?.split('/').at(-1)}`,
+      source: entry.source,
+      reason: entry.reason,
+    }));
   return (
     <div id="macro-methodology">
       <details className="disclosure" id="macro-guide" open>

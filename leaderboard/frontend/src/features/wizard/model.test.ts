@@ -5,7 +5,6 @@ import {
   launchStatus,
   readPreviewResponse,
   readWizardData,
-  shellQuote,
   submissionScaffold,
   systemChoices,
   systemDisplaySlug,
@@ -40,10 +39,10 @@ function scriptOf(result: ScriptResult): string {
 describe('wizard scripts', () => {
   it('runs micro systems in order and stops after the first failure', () => {
     const script = scriptOf(
-      commandsFor(catalog, ['dolt', 'dolt_mysql'], 'bench-01', ''),
+      commandsFor(catalog, ['dolt', 'dolt_mysql'], 'bench-01'),
     );
     expect(script).toBe(
-      "python -m leaderboard.run dolt --machine 'bench-01' &&\npython -m leaderboard.run dolt_mysql --machine 'bench-01' &&\npython -m leaderboard.site --phase local",
+      "python -m leaderboard.verbs dolt --machine 'bench-01' &&\npython -m leaderboard.verbs dolt_mysql --machine 'bench-01' &&\npython -m leaderboard.site --phase local",
     );
     const result = spawnSync(
       '/bin/bash',
@@ -68,7 +67,7 @@ describe('wizard scripts', () => {
     'keeps the first macro failure and always rebuilds (%i, %i, %i)',
     (first, second, build, expected) => {
       const script = scriptOf(
-        commandsFor(catalog, ['dolt', 'dolt_mysql'], 'bench-01', '', {
+        commandsFor(catalog, ['dolt', 'dolt_mysql'], 'bench-01', {
           preset: 'mini',
         }),
       );
@@ -86,35 +85,25 @@ describe('wizard scripts', () => {
     },
   );
 
-  it('quotes a managed client location without evaluating its shell syntax', () => {
-    const location = "O'Brien $(printf injected)";
-    const script = scriptOf(
-      commandsFor(catalog, ['neon'], 'bench-01', location),
+  it('uses the engine branch-operation runner for managed databases', () => {
+    const script = scriptOf(commandsFor(catalog, ['neon'], 'bench-01'));
+    expect(script).toContain(
+      "leaderboard.verbs neon --machine 'bench-01' --allow-hosted",
     );
-    const result = spawnSync(
-      '/bin/bash',
-      ['-c', 'python() { printf "[%s]\\n" "$@"; };\n' + script],
-      { encoding: 'utf8' },
-    );
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`[${location}]`);
-    expect(shellQuote("a'b")).toBe("'a'\\''b'");
   });
 
   it.each([
-    [[], 'bench-01', '', null, /database/],
-    [['unknown'], 'bench-01', '', null, /database/],
-    [['dolt'], '', '', null, /machine name/],
-    [['dolt'], 'bad; command', '', null, /machine/],
-    [['dolt'], 'a'.repeat(65), '', null, /machine/],
-    [['neon'], 'bench-01', '   ', null, /location/],
-    [['neon'], 'bench-01', 'US\tEast', null, /location/],
-    [['neon'], 'bench-01', 'US East', { preset: 'mini' }, /local databases/],
-    [['dolt'], 'bench-01', '', { preset: 'huge' }, /Quick or Full/],
+    [[], 'bench-01', null, /database/],
+    [['unknown'], 'bench-01', null, /database/],
+    [['dolt'], '', null, /machine name/],
+    [['dolt'], 'bad; command', null, /machine/],
+    [['dolt'], 'a'.repeat(65), null, /machine/],
+    [['neon'], 'bench-01', { preset: 'mini' }, /local databases/],
+    [['dolt'], 'bench-01', { preset: 'huge' }, /Quick or Full/],
   ] as const)(
     'rejects invalid command inputs %#',
-    (systems, machine, location, macro, error) => {
-      const result = commandsFor(catalog, systems, machine, location, macro);
+    (systems, machine, macro, error) => {
+      const result = commandsFor(catalog, systems, machine, macro);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.error).toMatch(error);
     },
@@ -168,25 +157,12 @@ describe('wizard scripts', () => {
 });
 
 describe('wizard data boundaries', () => {
-  const suite = {
-    tries: 3,
-    table: 'item',
-    rows: [{ op: 'read' }],
-    dataset: { row_counts: { item: 1000 } },
-  };
-
-  it('reads only the required published fields', () => {
-    expect(readWizardData(catalog, suite)).toEqual({ systems: catalog, suite });
+  it('reads the system catalog independently of connector suite metadata', () => {
+    expect(readWizardData(catalog)).toEqual({ systems: catalog });
     expect(
-      readWizardData({ dolt: { ...local, credentials: 'not a list' } }, suite),
+      readWizardData({ dolt: { ...local, credentials: 'not a list' } }),
     ).toBeNull();
-    expect(
-      readWizardData(catalog, {
-        ...suite,
-        dataset: { row_counts: { other: 1 } },
-      }),
-    ).toBeNull();
-    expect(readWizardData(catalog, { ...suite, rows: [null] })).toBeNull();
+    expect(readWizardData(null)).toBeNull();
   });
 
   it('requires an exact script and explicit launch capability from the preview endpoint', () => {
