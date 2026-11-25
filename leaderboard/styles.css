@@ -165,7 +165,7 @@ code { font: max(12px, .92em)/1.5 var(--mono); }
 .field.search input { flex: 1; min-width: 0; padding: 0 var(--s-3) 0 var(--s-2); }
 .btn { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-4); border: 1px solid transparent; border-radius: var(--r-control); font-weight: 500; transition: background-color var(--dur-micro) var(--ease-out), scale var(--dur-micro) var(--ease-out); }
 .btn.line { border-color: var(--field); background: var(--paper); color: var(--ink); }
-button.rank-action { white-space: nowrap; background: var(--accent); color: var(--paper); }
+button.rank-action { justify-content: center; width: 100%; height: 44px; padding: 0 var(--s-5); white-space: nowrap; background: var(--accent); color: var(--paper); font-size: var(--text-s); font-weight: 600; }
 .rank-action:hover { background: var(--accent-hover); }
 .btn.line:hover { background: var(--tint); }
 .btn:active { scale: 0.97; }
@@ -1120,11 +1120,11 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .workflow-method { grid-column: 1; max-width: 68ch; margin: 0; }
     .board-view .pair:not(.ev) .ops-line { display: none; }
     .board-view .pair:not(.ev) .actions { grid-column: 2; grid-row: 2 / 4; align-self: end; margin: 0; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(0, 2fr) minmax(15rem, .8fr); grid-template-areas: "top top" "diagram best" "diagram method" "diagram actions"; column-gap: var(--s-6); align-items: start; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) { grid-template-columns: minmax(0, 36rem) minmax(16rem, 22rem); grid-template-areas: "top top" "diagram best" "diagram method" "diagram actions"; column-gap: var(--s-6); align-items: start; justify-content: center; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .p-top { grid-area: top; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .best { grid-area: best; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .workflow-method { grid-area: method; }
-    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: start; width: 100%; max-width: 48rem; margin: 0; padding-block: 0; }
+    .board-view .pair:not(.ev) .pair-in:has(> .diagram) .diagram { grid-area: diagram; align-self: start; width: 100%; margin: 0; padding-block: 0; }
     .board-view .pair:not(.ev) .pair-in:has(> .diagram) .actions { grid-area: actions; align-self: end; }
 }
 @media (min-width: 761px) and (max-width: 1199px) {
