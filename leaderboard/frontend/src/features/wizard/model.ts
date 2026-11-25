@@ -146,7 +146,10 @@ export function commandsFor(
   const hosted = systems.some((system) => catalog[system]?.hosted === 'yes');
   if (macro) {
     if (hosted)
-      return { ok: false, error: 'The macrobenchmark runs only on local databases.' };
+      return {
+        ok: false,
+        error: 'The macrobenchmark runs only on local databases.',
+      };
     if (!['mini', 'full'].includes(macro.preset))
       return { ok: false, error: 'Choose the Quick or Full workload.' };
     const runs = systems.map(
