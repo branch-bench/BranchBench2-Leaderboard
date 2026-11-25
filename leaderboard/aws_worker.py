@@ -25,11 +25,12 @@ from leaderboard.run import (
     catch_sigterm,
 )
 from leaderboard.run_macro import port_answers
-from leaderboard.validate import BOARD, validate as validate_micro
+from leaderboard.validate import BOARD
 from leaderboard.validate_macro import (
     validate as validate_macro_attempt,
     validate_campaign as validate_macro_campaign,
 )
+from microbench.verbs.grid import SCALES
 
 
 DEFAULT_BATCH_DEADLINE_MIN = 720.0
@@ -511,25 +512,27 @@ def _bounded_sync(
 
 
 def validate_batch_artifacts(
-    micro_files: list[Path],
+    verb_files: list[Path],
     macro_files: list[Path],
     board: Path = BOARD,
     deadline: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
+    # leaderboard.verbs uses this module's process-group helpers.
+    # Import its validator here to avoid a module import cycle.
+    from leaderboard.verbs import validate_verbs
+
     failed = 0
-    for path in micro_files:
+    for path in verb_files:
         rem = (deadline - clock()) if deadline is not None else None
         if rem is not None and rem <= 0:
             print(f"{path}: batch deadline exceeded during artifact validation", file=sys.stderr)
             return 124
         try:
             with _maybe_bounded(rem, "artifact validation", clock):
-                problems = list(validate_micro(path, board))
+                problems = list(validate_verbs(path, board))
                 if not problems:
-                    data = json.loads(path.read_text(encoding="utf-8"))
-                    if isinstance(data, dict) and "error" in data:
-                        problems.append(f"error record produced: {data['error']}")
+                    json.loads(path.read_text(encoding="utf-8"))
         except DeadlineExceededError:
             print(f"{path}: batch deadline exceeded during artifact validation", file=sys.stderr)
             return 124
@@ -570,7 +573,7 @@ def validate_batch_artifacts(
     if deadline is not None and deadline - clock() <= 0:
         print("batch deadline exceeded during artifact validation", file=sys.stderr)
         return 124
-    total = len(micro_files) + len(macro_files)
+    total = len(verb_files) + len(macro_files)
     print(f"Batch artifact validation: {total - failed} of {total} files valid", flush=True)
     return 1 if failed else 0
 
@@ -691,8 +694,9 @@ def run_batch(
                 raise
             should_poweroff = poweroff
 
-            micro_artifacts: list[Path] = []
+            verb_artifacts: list[Path] = []
             macro_artifacts: list[Path] = []
+            abort_batch = False
 
             try:
                 with catch_sigterm():
@@ -703,68 +707,88 @@ def run_batch(
                                                 DBFORK_EXECUTION_PROFILE="economic_single_vm")
 
                         if lane in ("all", "micro"):
-                            remaining = deadline - clock()
-                            if remaining <= 0:
+                            for scale in SCALES:
+                                remaining = deadline - clock()
+                                step = f"micro:W={scale}"
+                                if remaining <= 0:
+                                    print(
+                                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [{step}] {sys_name}",
+                                        file=sys.stderr,
+                                    )
+                                    status = status or 124
+                                    abort_batch = True
+                                    break
                                 print(
-                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [micro] {sys_name}",
-                                    file=sys.stderr,
+                                    f"=== [{step}] {sys_name} (machine={machine}) ===",
+                                    flush=True,
                                 )
-                                status = status or 124
-                                break
-                            print(f"=== [micro] {sys_name} (machine={machine}) ===", flush=True)
-                            res_dir = board / sys_name / "results"
-                            before = _snapshot_files(res_dir)
-                            cmd = [
-                                sys.executable,
-                                "-m",
-                                "leaderboard.run",
-                                sys_name,
-                                "--machine",
-                                machine,
-                                "--out",
-                                str(board),
-                            ]
-                            if hosted:
-                                cmd.extend(["--client-location", client_location])
-                            rc, interrupted, timed_out = step_runner(cmd, remaining, env)
-                            changed = _changed_files(before, res_dir)
-                            for p in changed:
-                                if p.name == f"{machine}.json" and p not in micro_artifacts:
-                                    micro_artifacts.append(p)
-                            if rc == 0 and not any(p.name == f"{machine}.json" for p in changed):
-                                print(
-                                    f"error: [micro] {sys_name} exited 0 but wrote no {machine}.json under {res_dir}",
-                                    file=sys.stderr,
-                                )
-                                status = status or 1
-                            elif rc != 0:
-                                status = status or (130 if rc < 0 else rc)
-                            try:
-                                if not timed_out and not interrupted:
-                                    _bounded_sync(deadline, clock, batch_deadline_min)
-                            except DeadlineExceededError:
-                                timed_out = True
-                            try:
-                                verify_host_clean(
-                                    board=board,
-                                    runs_dir=runs_dir,
-                                    check_port=port_checker,
-                                    connector_loader=connector_loader,
-                                )
-                            except RuntimeError as exc:
-                                print(f"error: host dirty after [micro] {sys_name}: {exc}", file=sys.stderr)
-                                status = status or 1
-                                break
-                            if timed_out or deadline - clock() <= 0:
-                                print(
-                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [micro] {sys_name}",
-                                    file=sys.stderr,
-                                )
-                                status = status or 124
-                                break
-                            if interrupted:
-                                print(f"error: [micro] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
-                                status = status or 130
+                                verbs_dir = board / sys_name / "verbs"
+                                before = _snapshot_files(verbs_dir)
+                                cmd = [
+                                    sys.executable,
+                                    "-m",
+                                    "leaderboard.verbs",
+                                    sys_name,
+                                    "--scale",
+                                    str(scale),
+                                    "--machine",
+                                    machine,
+                                    "--out",
+                                    str(board),
+                                ]
+                                if hosted:
+                                    cmd.append("--allow-hosted")
+                                rc, interrupted, timed_out = step_runner(cmd, remaining, env)
+                                changed = _changed_files(before, verbs_dir)
+                                produced = [p for p in changed if p.name.startswith("bb_")]
+                                for path in produced:
+                                    if path not in verb_artifacts:
+                                        verb_artifacts.append(path)
+                                if rc == 0 and not produced:
+                                    print(
+                                        f"error: [{step}] {sys_name} exited 0 but wrote no record under {verbs_dir}",
+                                        file=sys.stderr,
+                                    )
+                                    status = status or 1
+                                elif rc != 0:
+                                    status = status or (130 if rc < 0 else rc)
+                                try:
+                                    if not timed_out and not interrupted:
+                                        _bounded_sync(deadline, clock, batch_deadline_min)
+                                except DeadlineExceededError:
+                                    timed_out = True
+                                try:
+                                    verify_host_clean(
+                                        board=board,
+                                        runs_dir=runs_dir,
+                                        check_port=port_checker,
+                                        connector_loader=connector_loader,
+                                    )
+                                except RuntimeError as exc:
+                                    print(
+                                        f"error: host dirty after [{step}] {sys_name}: {exc}",
+                                        file=sys.stderr,
+                                    )
+                                    status = status or 1
+                                    abort_batch = True
+                                    break
+                                if timed_out or deadline - clock() <= 0:
+                                    print(
+                                        f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [{step}] {sys_name}",
+                                        file=sys.stderr,
+                                    )
+                                    status = status or 124
+                                    abort_batch = True
+                                    break
+                                if interrupted:
+                                    print(
+                                        f"error: [{step}] {sys_name} interrupted (rc={rc}); aborting batch",
+                                        file=sys.stderr,
+                                    )
+                                    status = status or 130
+                                    abort_batch = True
+                                    break
+                            if abort_batch:
                                 break
 
                         if lane in ("all", "macro") and (not hosted or sys_name != "xata" or systems_arg.strip()):
@@ -838,10 +862,10 @@ def run_batch(
                 print("error: batch interrupted by signal", file=sys.stderr)
                 status = status or 130
             finally:
-                if micro_artifacts or macro_artifacts:
+                if verb_artifacts or macro_artifacts:
                     try:
                         val_rc = validate_batch_artifacts(
-                            micro_artifacts,
+                            verb_artifacts,
                             macro_artifacts,
                             board=board,
                             deadline=deadline,

@@ -15,6 +15,12 @@ const grid: readonly VerbAxis[] = [
     label: 'source commit age (commits behind head)',
     values: [0, 1, 2],
   },
+  {
+    verb: 'commit',
+    name: 'rows',
+    label: 'rows changed',
+    values: [1, 10, 100],
+  },
 ];
 
 const record = (changes: Partial<VerbRecord> = {}): VerbRecord => ({
@@ -68,15 +74,13 @@ describe('engine-backed microbenchmark measurements', () => {
         }),
       ],
       grid,
-      'branch',
-      false,
     );
     expect(measurements).toHaveLength(1);
     expect(measurements[0].axis.label).toBe('data size (warehouses)');
     expect(measurements[0].value).toBe(1);
   });
 
-  it('combines scale records for one engine and keeps native-only separate', () => {
+  it('combines scale records and gives each operation mode its own column', () => {
     const scaleTwo = record({
       source: 'scale-two.json',
       run_id: 'bb_00000002',
@@ -90,22 +94,14 @@ describe('engine-backed microbenchmark measurements', () => {
         },
       ],
     });
-    const simulated = measurementsFor(
+    const measurements = measurementsFor(
       [record(), scaleTwo, record({ native_only: true })],
       grid,
-      'branch',
-      false,
     );
-    expect(simulated.map((measurement) => measurement.value)).toEqual([1, 2]);
-    expect(columnsFor(simulated)).toHaveLength(1);
-    expect(
-      measurementsFor(
-        [record(), scaleTwo, record({ native_only: true })],
-        grid,
-        'branch',
-        true,
-      ),
-    ).toHaveLength(1);
+    expect(measurements.map((measurement) => measurement.value)).toEqual([
+      1, 2, 1,
+    ]);
+    expect(columnsFor(measurements)).toHaveLength(2);
   });
 
   it('uses the newest record for a repeated point in one configuration', () => {
@@ -122,13 +118,34 @@ describe('engine-backed microbenchmark measurements', () => {
         },
       ],
     });
-    const measurements = measurementsFor(
-      [record(), latest],
-      grid,
-      'branch',
-      false,
-    );
+    const measurements = measurementsFor([record(), latest], grid);
     expect(measurements).toHaveLength(1);
     expect(measurements[0].record.source).toBe('latest.json');
+  });
+
+  it('does not collide when two operations use the same axis name and value', () => {
+    const measurements = measurementsFor(
+      [
+        record({
+          points: [
+            {
+              id: 'branch:scale=1',
+              verb: 'branch',
+              status: 'ok',
+            },
+            {
+              id: 'commit:rows=1',
+              verb: 'commit',
+              status: 'ok',
+            },
+          ],
+        }),
+      ],
+      grid,
+    );
+    expect(measurements.map((measurement) => measurement.operation)).toEqual([
+      'branch',
+      'commit',
+    ]);
   });
 });

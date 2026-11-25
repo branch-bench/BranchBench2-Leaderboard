@@ -13,9 +13,10 @@ test('classic bundles render directly from generated files', async ({
   );
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
   await page.getByRole('tab', { name: 'Microbench' }).click();
-  await expect(
-    page.getByRole('group', { name: 'Branch operations' }).getByRole('button'),
-  ).toHaveCount(8);
+  await expect(page.locator('.micro-operations')).toHaveCount(0);
+  await expect(page.locator('#micro-view').getByRole('status')).toContainText(
+    'No verified engine results.',
+  );
   await page.goto(
     pathToFileURL(resolve('leaderboard/.site/local/run.html')).href,
   );
@@ -94,15 +95,13 @@ test('loading existing entry links does not rewrite their hashes', async ({
     ['#leaderboard', '#macro-table tbody tr', 10],
     // Nine ranked systems, the "Not ranked" heading and one unranked system.
     ['#ranking?workflow=ops_agent', '#ranking-view .rank-t tbody tr', 11],
-    ['#microbench?sort=branch', '.paper-operations button', 8],
+    ['#microbench?sort=branch', '#micro-view', 1],
   ];
   for (const [hash, rows, count] of entries) {
     await page.goto('/' + hash);
     await expect(page.locator(rows)).toHaveCount(count);
     expect(new URL(page.url()).hash).toBe(hash);
   }
-  await page.getByRole('button', { name: 'reset', exact: true }).click();
-  await expect(page).toHaveURL(/#microbench\?operation=reset/);
 });
 
 test('missing optional macro data does not blank the microbenchmark', async ({
@@ -114,8 +113,6 @@ test('missing optional macro data does not blank the microbenchmark', async ({
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/#microbench');
-  await expect(
-    page.getByRole('group', { name: 'Branch operations' }).getByRole('button'),
-  ).toHaveCount(8);
+  await expect(page.locator('#micro-view')).toBeVisible();
   expect(errors).toEqual([]);
 });

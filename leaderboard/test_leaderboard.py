@@ -29,7 +29,9 @@ from leaderboard.connector import (
 )
 from leaderboard.run import RunError, clean_up, scrub
 from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256, validate
+from leaderboard.verbs import VERBS_SUITE
 from microbench.datagen import DynamicDataGenerator
+from microbench.verbs.grid import BASE, VERBS, points_for_run
 
 ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/branch-bench/BranchBench2.git", "commit": "2" * 40}
 ITEM_DDL = """CREATE TABLE item (
@@ -254,34 +256,81 @@ class AwsWorker(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.board = self.tmp / "leaderboard"
         self.runs = self.board / ".runs"
-        shutil.copytree(BOARD, self.board, ignore=shutil.ignore_patterns(".runs", ".site", "results", "macro"))
+        shutil.copytree(
+            BOARD,
+            self.board,
+            ignore=shutil.ignore_patterns(".runs", ".site", "results", "macro", "verbs"),
+        )
         self.suite = json.loads((self.board / "suite.json").read_text())
         patch = mock.patch("leaderboard.aws_worker.resolve_shutdown_bin", return_value="/sbin/shutdown")
         patch.start()
         self.addCleanup(patch.stop)
 
-    def _valid_micro_payload(self, system: str = "dolt", machine: str = "aws-box") -> dict:
-        meta = system_identity(load_system(system))
+    def _valid_micro_payload(
+        self,
+        system: str = "dolt",
+        machine: str = "aws-box",
+        scale: int = 1,
+    ) -> dict:
+        meta = load_system(system)
+        expected = [point.id for point in points_for_run(scale)]
         return {
-            "schema_version": SCHEMA_VERSION,
-            "run_id": "0123abcd",
-            **meta,
+            "suite": VERBS_SUITE,
+            "run_id": f"bb_{scale:08x}",
+            "system": meta["system"],
+            "scale": scale,
+            "base": dict(BASE),
+            "verbs": list(VERBS),
+            "axes": None,
+            "reps": 10,
+            "warmup": 3,
+            "expected_points": expected,
             "date": "2026-10-20",
+            "started": "2026-10-20T12:00:00+00:00",
             "machine": machine,
             "version": "1.0.0",
-            "suite": self.suite["suite"],
-            "suite_sha256": sha256(self.board / "suite.json"),
-            "seed": self.suite["seed"],
-            "commit": "0" * 40,
-            "dirty": False,
-            "dataset_sha256": self.suite["dataset"]["sha256"],
+            "execution_profile": "economic_single_vm",
+            "native_only": False,
+            "exit_code": 0,
+            "timed_out": False,
+            "outcome": {"status": "verified", "reasons": []},
+            "cleanup": {"status": "verified", "detail": "clean"},
+            "server": {"started_here": True, "stop": "stopped"},
+            "stats": {
+                "status": "completed",
+                "scale": scale,
+                "reps": 10,
+                "warmup": 3,
+                "native_only": False,
+                "points": [
+                    {
+                        "id": point_id,
+                        "verb": point_id.split(":", 1)[0],
+                        "status": "unsupported",
+                        "failed": 0,
+                        "unsupported": "not implemented by test connector",
+                    }
+                    for point_id in expected
+                ],
+            },
+            "source": {
+                "commit": "0" * 40,
+                "dirty": False,
+                "changed_during_run": False,
+                "source_sha256": "0" * 64,
+            },
             "python": "3.13.14",
             "lock_sha256": "0" * 64,
             "engine": ENGINE,
-            "provision_time": 0.05,
-            "load_time": 1.2,
-            "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]],
         }
+
+    def _write_valid_micro_payload(self, command: list[str]) -> Path:
+        system = command[3]
+        scale = int(command[command.index("--scale") + 1])
+        path = self.board / system / "verbs" / "20261020" / f"bb_{scale:08x}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self._valid_micro_payload(system, scale=scale)))
+        return path
 
     def test_default_systems_come_from_the_runnable_catalog(self) -> None:
         """A newly merged runnable connector joins the default batch without a worker edit."""
@@ -291,6 +340,32 @@ class AwsWorker(unittest.TestCase):
         self.assertEqual(aws_worker.resolve_systems("neon, dolt", "micro", "US East", known), ["neon", "dolt"])
         with self.assertRaisesRegex(RuntimeError, "require --client-location"):
             aws_worker.resolve_systems("neon", "all", "", known)
+
+    def test_micro_lane_runs_the_paper_branch_operation_runner(self) -> None:
+        commands: list[list[str]] = []
+
+        def record_command(cmd, remaining, env):
+            commands.append(cmd)
+            self._write_valid_micro_payload(cmd)
+            return 0, False, False
+
+        rc = aws_worker.run_batch(
+            machine="aws-box",
+            lane="micro",
+            systems_arg="dolt",
+            board=self.board,
+            runs_dir=self.runs,
+            step_runner=record_command,
+            port_checker=lambda _: False,
+            sys_platform="Darwin",
+        )
+
+        self.assertEqual(rc, 0)
+        self.assertEqual({command[2] for command in commands}, {"leaderboard.verbs"})
+        self.assertEqual(
+            [int(command[command.index("--scale") + 1]) for command in commands],
+            [1, 2, 4, 8],
+        )
 
     def test_interruption_or_dirty_host_aborts_before_next_system(self) -> None:
         steps: list[str] = []
@@ -316,9 +391,7 @@ class AwsWorker(unittest.TestCase):
 
         def leave_journal_step(cmd, remaining, env):
             steps.append(cmd[3])
-            out = self.board / cmd[3] / "results" / "20261020" / "aws-box.json"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps(self._valid_micro_payload(cmd[3])))
+            self._write_valid_micro_payload(cmd)
             (self.runs / f"{cmd[3]}.journal.json").write_text('{"name":"bb_1234abcd"}')
             return 0, False, False
 
@@ -356,9 +429,7 @@ class AwsWorker(unittest.TestCase):
 
         # 2. sudo -n -l succeeds with NOPASSWD in preflight, step succeeds, but shutdown -h now fails -> returns 1
         def step_ok(cmd, rem, env):
-            out = self.board / cmd[3] / "results" / "20261020" / "aws-box.json"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps(self._valid_micro_payload(cmd[3])))
+            self._write_valid_micro_payload(cmd)
             return 0, False, False
 
         def cmd_shutdown_fails(cmd, **kw):
@@ -457,7 +528,8 @@ class AwsWorker(unittest.TestCase):
         shutdown_calls: list[list[str]] = []
 
         def write_bad_utf8(cmd, rem, env):
-            out = self.board / cmd[3] / "results" / "20261020" / "aws-box.json"
+            scale = int(cmd[cmd.index("--scale") + 1])
+            out = self.board / cmd[3] / "verbs" / "20261020" / f"bb_{scale:08x}.json"
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"\xff\xfeinvalid utf8")
             return 0, False, False
@@ -486,10 +558,10 @@ class AwsWorker(unittest.TestCase):
 
         # 4. Advancing clock past deadline inside artifact validator returns 124
         val_now = [100.0]
-        art = self.board / "dolt" / "results" / "20261020" / "aws-box.json"
+        art = self.board / "dolt" / "verbs" / "20261020" / "bb_00000001.json"
         art.parent.mkdir(parents=True, exist_ok=True)
         art.write_text(json.dumps(self._valid_micro_payload("dolt")))
-        with mock.patch("leaderboard.aws_worker.validate_micro", side_effect=lambda p, b: (val_now.__setitem__(0, 300.0) or [])):
+        with mock.patch("leaderboard.verbs.validate_verbs", side_effect=lambda p, b: (val_now.__setitem__(0, 300.0) or [])):
             self.assertEqual(
                 aws_worker.validate_batch_artifacts([art], [], board=self.board, deadline=200.0, clock=lambda: val_now[0]),
                 124,
@@ -539,9 +611,7 @@ class AwsWorker(unittest.TestCase):
         broken_historical.write_text("{broken json")
 
         def step_ok(cmd, rem, env):
-            out = self.board / cmd[3] / "results" / "20261020" / "aws-box.json"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps(self._valid_micro_payload(cmd[3])))
+            self._write_valid_micro_payload(cmd)
             return 0, False, False
 
         rc = aws_worker.run_batch(

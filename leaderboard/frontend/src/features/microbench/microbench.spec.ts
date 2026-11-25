@@ -72,6 +72,32 @@ test.beforeEach(async ({ page }) => {
   await useEngineFixture(page);
 });
 
+test('uses one heatmap for every paper operation', async ({ page }) => {
+  await page.goto('/#microbench');
+  const view = page.locator('#micro-view');
+  await expect(
+    view.getByRole('group', { name: 'Branch operations' }),
+  ).toHaveCount(0);
+  const heatmap = view.getByRole('table', {
+    name: 'Branching operation costs',
+  });
+  await expect(heatmap).toHaveCount(1);
+  for (const operation of [
+    'branch',
+    'commit',
+    'reset',
+    'diff',
+    'merge',
+    'rebase',
+    'revert',
+    'delete',
+  ]) {
+    await expect(
+      heatmap.getByRole('rowgroup', { name: operation }),
+    ).toBeVisible();
+  }
+});
+
 test('shows only the paper branch operations and engine condition grid', async ({
   page,
 }) => {
@@ -83,41 +109,27 @@ test('shows only the paper branch operations and engine condition grid', async (
   await expect(page.locator('#page-description')).toHaveText(
     'We measure each operation’s median latency and storage overhead over 10 runs, varying one condition at a time.',
   );
-  await expect(
-    view.getByRole('group', { name: 'Branch operations' }).getByRole('button'),
-  ).toHaveText([
-    'branch',
-    'commit',
-    'reset',
-    'diff',
-    'merge',
-    'rebase',
-    'revert',
-    'delete',
-  ]);
-  await expect(view.getByRole('heading', { name: 'branch' })).toBeVisible();
-  await expect(view).toContainText(
-    'data size (warehouses), source commit age (commits behind head), live branches',
-  );
-  const simulated = view.getByRole('table', {
-    name: 'branch, Simulation enabled',
+  const heatmap = view.getByRole('table', {
+    name: 'Branching operation costs',
   });
-  const headers = simulated.getByRole('columnheader');
+  const headers = heatmap.getByRole('columnheader');
   await expect(headers.nth(0)).toHaveAccessibleName('Condition');
-  await expect(headers.nth(1)).toHaveAccessibleName('Dolt v1.0');
-  await expect(headers.nth(2)).toHaveAccessibleName('Doltgres v1.0');
-  await expect(
-    simulated.getByRole('rowgroup', { name: 'data size (warehouses)' }),
-  ).toContainText('R = 8');
-  await expect(
-    simulated.getByRole('rowgroup', { name: 'live branches' }),
-  ).toContainText('128');
-  await expect(simulated).toContainText('12.5 ms');
-  await expect(simulated).toContainText('4,096 B');
-  await expect(simulated).toContainText('—');
-  await expect(
-    view.getByRole('table', { name: 'branch, Native only' }),
-  ).toBeVisible();
+  await expect(headers.nth(1)).toHaveAccessibleName(
+    /Dolt v1.0, Simulation enabled/,
+  );
+  await expect(headers.nth(2)).toHaveAccessibleName(/Dolt v1.0, Native only/);
+  await expect(headers.nth(3)).toHaveAccessibleName(
+    /Doltgres v1.0, Simulation enabled/,
+  );
+  const branch = heatmap.getByRole('rowgroup', { name: 'branch' });
+  await expect(branch).toContainText('data size (warehouses)');
+  await expect(branch).toContainText('source commit age (commits behind head)');
+  await expect(branch).toContainText('live branches');
+  await expect(branch).toContainText('R = 8');
+  await expect(branch).toContainText('128');
+  await expect(heatmap).toContainText('12.5 ms');
+  await expect(heatmap).toContainText('4,096 B');
+  await expect(heatmap).toContainText('—');
   await expect(view).not.toContainText(
     /data operations|exec|first query|best repeat|workload breakdown|score/i,
   );
@@ -130,7 +142,7 @@ test('opens engine evidence in the same sidebar pattern as Macrobench', async ({
   await page.goto('/#microbench');
   const view = page.locator('#micro-view');
   const table = view.getByRole('table', {
-    name: 'branch, Simulation enabled',
+    name: 'Branching operation costs',
   });
   const cell = table.getByRole('button', {
     name: /Dolt, branch, data size \(warehouses\): R = 1/i,
@@ -160,11 +172,10 @@ test('keeps unsupported and missing operations explicit on phones', async ({
 }) => {
   await page.goto('/#microbench');
   const view = page.locator('#micro-view');
-  await view.getByRole('button', { name: 'merge', exact: true }).click();
-  await expect(page).toHaveURL(/operation=merge/);
-  const merge = view.getByRole('table', {
-    name: 'merge, Simulation enabled',
+  const heatmap = view.getByRole('table', {
+    name: 'Branching operation costs',
   });
+  const merge = heatmap.getByRole('rowgroup', { name: 'merge' });
   const unsupported = merge.getByRole('button', {
     name: /Unsupported.*Dolt, merge, rows changed per side: 100/i,
   });
@@ -174,15 +185,11 @@ test('keeps unsupported and missing operations explicit on phones', async ({
     'merge is unsupported by this implementation',
   );
   await page.keyboard.press('Escape');
-  await view.getByRole('button', { name: 'reset', exact: true }).click();
-  await expect(view.getByRole('status')).toContainText(
-    'No reset measurements are recorded',
+  await expect(heatmap.getByRole('rowgroup', { name: 'reset' })).toContainText(
+    '—',
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await view.getByRole('button', { name: 'branch', exact: true }).click();
-  await expect(
-    view.getByRole('button', { name: 'delete', exact: true }),
-  ).toBeVisible();
+  await expect(heatmap.getByRole('rowgroup', { name: 'delete' })).toBeVisible();
   expect(
     (await new AxeBuilder({ page }).include('#micro-view').analyze())
       .violations,

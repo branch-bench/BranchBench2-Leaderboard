@@ -111,7 +111,7 @@ describe('external hash parsing', () => {
     },
   );
 
-  it('keeps prototype-shaped fields as data and rejects them as workflow or operation names', () => {
+  it('keeps prototype-shaped fields as data and rejects them as workflow names', () => {
     const parsed = parseHash(
       '#agent-workflows?__proto__=polluted&constructor=own&workflow=constructor',
     );
@@ -128,7 +128,7 @@ describe('external hash parsing', () => {
     expect(Object.hasOwn({}, 'polluted')).toBe(false);
   });
 
-  it('ignores retired connector parameters and unknown operations', () => {
+  it('ignores retired connector and operation parameters', () => {
     const initial = initialState(bootstrap);
     const state = applyHash(
       initial,
@@ -136,22 +136,21 @@ describe('external hash parsing', () => {
       bootstrap,
     );
     expect(state.host).toBe(initial.host);
-    expect(state.micro.operation).toBe('branch');
     expect(boardHash(state, bootstrap)).toBe('#microbench');
   });
 });
 
 describe('saved comparison links', () => {
-  it('roundtrips the chosen branch operation, host and system search', () => {
+  it('roundtrips the Microbenchmark host and system search', () => {
     const host = hostsFor(bootstrap)[1]![0];
     const state = applyHash(
       initialState(bootstrap),
       '#microbench?operation=diff&q=Alpha&host=' + encodeURIComponent(host),
       bootstrap,
     );
-    expect(state.micro.operation).toBe('diff');
     expect(state.micro.search).toBe('Alpha');
     expect(state.host).toBe(host);
+    expect(boardHash(state, bootstrap)).not.toContain('operation=');
     expect(
       applyHash(
         initialState(bootstrap),
@@ -254,13 +253,17 @@ describe('state transitions', () => {
   const reduce = appReducer(bootstrap),
     initial = initialState(bootstrap);
 
-  it('resets the macro comparison but keeps the branch operation when changing hosts', () => {
-    const selected = reduce(initial, { type: 'operation', operation: 'reset' });
+  it('resets the macro comparison but keeps the Microbenchmark search when changing hosts', () => {
+    const selected = reduce(initial, {
+      type: 'search',
+      suite: 'micro',
+      search: 'Dolt',
+    });
     const state = reduce(selected, {
       type: 'host',
       host: hostsFor(bootstrap)[1]![0],
     });
-    expect(state.micro.operation).toBe('reset');
+    expect(state.micro.search).toBe('Dolt');
     expect(state.macro.comparison).toBe('');
   });
 

@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -29,11 +30,7 @@ import {
   type SystemColumn,
   type VerbAxis,
 } from './model';
-import {
-  BRANCH_OPERATIONS,
-  DESCRIPTION,
-  type BranchOperation,
-} from './operations';
+import { BRANCH_OPERATIONS } from './operations';
 
 export { MicroMethodology } from './methodology';
 
@@ -238,7 +235,7 @@ function EvidencePanel({
 }
 
 const lookupKey = (column: SystemColumn, axis: VerbAxis, value: number) =>
-  `${column.key}\u0000${axis.name}\u0000${value}`;
+  `${column.key}\u0000${axis.verb}\u0000${axis.name}\u0000${value}`;
 
 function MeasurementCell({
   measurement,
@@ -284,118 +281,129 @@ function MeasurementCell({
   );
 }
 
-function ModeTable({
-  nativeOnly,
+function OperationHeatmap({
   records,
   grid,
-  operation,
   selected,
   onOpen,
 }: {
-  nativeOnly: boolean;
   records: readonly VerbRecord[];
   grid: readonly VerbAxis[];
-  operation: BranchOperation;
   selected: Measurement | null;
   onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
 }) {
-  const axes = grid.filter((axis) => axis.verb === operation);
-  const measurements = measurementsFor(records, grid, operation, nativeOnly);
+  const measurements = measurementsFor(records, grid);
   const columns = columnsFor(measurements);
   if (!columns.length) return null;
   const byCell = new Map(
     measurements.map((measurement) => [cellKey(measurement), measurement]),
   );
-  const duplicateNames = new Set(
+  const duplicateConfigurations = new Set(
     columns
       .filter(
         (column) =>
           columns.filter(
-            (other) => other.record.system === column.record.system,
+            (other) =>
+              other.record.system === column.record.system &&
+              other.record.native_only === column.record.native_only,
           ).length > 1,
       )
-      .map((column) => column.record.system),
+      .map(
+        (column) => `${column.record.system}\u0000${column.record.native_only}`,
+      ),
   );
   return (
-    <section
-      className="micro-mode"
-      aria-labelledby={`micro-mode-${nativeOnly}`}
-    >
-      <h3 id={`micro-mode-${nativeOnly}`}>{modeLabel(nativeOnly)}</h3>
+    <section className="micro-heatmap">
       <ScrollRegion
-        label={`${operation}, ${modeLabel(nativeOnly)}: median latency and storage overhead`}
-        remember={{ group: `micro-${operation}`, key: String(nativeOnly) }}
+        label="Branching operation costs: median latency and storage overhead"
+        remember={{ group: 'micro-all', key: 'operations' }}
       >
         <table
           className="micro-matrix"
-          aria-label={`${operation}, ${modeLabel(nativeOnly)}`}
+          aria-label="Branching operation costs"
+          style={{ width: `${13 + columns.length * 9.5}rem` }}
         >
           <thead>
             <tr>
               <th scope="col">Condition</th>
-              {columns.map(({ key, record }) => (
-                <th
-                  scope="col"
-                  key={key}
-                  aria-label={`${record.system} v${record.version}${
-                    duplicateNames.has(record.system)
-                      ? `, ${record.machine}`
-                      : ''
-                  }`}
-                >
-                  <span>{record.system}</span>
-                  <small>
-                    v{record.version}
-                    {duplicateNames.has(record.system)
-                      ? `, ${record.machine}`
-                      : ''}
-                  </small>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {axes.map((axis) => (
-            <tbody key={axis.name} aria-label={axis.label}>
-              <tr className="micro-axis-row">
-                <th scope="rowgroup" colSpan={columns.length + 1}>
-                  {axis.label}
-                </th>
-              </tr>
-              {axis.values.map((value) => {
-                const row = columns.map((column) =>
-                  byCell.get(lookupKey(column, axis, value)),
-                );
-                const heat = heatColumn(
-                  row.map(
-                    (measurement) => measurement?.point.latency?.p50 ?? null,
-                  ),
+              {columns.map(({ key, record }) => {
+                const showMachine = duplicateConfigurations.has(
+                  `${record.system}\u0000${record.native_only}`,
                 );
                 return (
-                  <tr key={value}>
-                    <th scope="row">{conditionValue(axis, value)}</th>
-                    {row.map((measurement, index) =>
-                      measurement ? (
-                        <MeasurementCell
-                          key={columns[index].key}
-                          measurement={measurement}
-                          heat={heat}
-                          selected={
-                            selected !== null &&
-                            sourceKey(selected) === sourceKey(measurement)
-                          }
-                          onOpen={onOpen}
-                        />
-                      ) : (
-                        <td key={columns[index].key} className="tile missing">
-                          <span aria-label="Not recorded">—</span>
-                        </td>
-                      ),
-                    )}
-                  </tr>
+                  <th
+                    scope="col"
+                    key={key}
+                    aria-label={`${record.system} v${record.version}, ${modeLabel(record.native_only)}${showMachine ? `, ${record.machine}` : ''}`}
+                  >
+                    <span>{record.system}</span>
+                    <small>
+                      v{record.version} · {modeLabel(record.native_only)}
+                      {showMachine ? `, ${record.machine}` : ''}
+                    </small>
+                  </th>
                 );
               })}
-            </tbody>
-          ))}
+            </tr>
+          </thead>
+          {BRANCH_OPERATIONS.map((operation) => {
+            const axes = grid.filter((axis) => axis.verb === operation);
+            return (
+              <tbody key={operation} aria-label={operation}>
+                <tr className="micro-operation-row">
+                  <th scope="rowgroup" colSpan={columns.length + 1}>
+                    {operation}
+                  </th>
+                </tr>
+                {axes.map((axis) => (
+                  <Fragment key={axis.name}>
+                    <tr className="micro-axis-row">
+                      <th scope="rowgroup" colSpan={columns.length + 1}>
+                        {axis.label}
+                      </th>
+                    </tr>
+                    {axis.values.map((value) => {
+                      const row = columns.map((column) =>
+                        byCell.get(lookupKey(column, axis, value)),
+                      );
+                      const heat = heatColumn(
+                        row.map(
+                          (measurement) =>
+                            measurement?.point.latency?.p50 ?? null,
+                        ),
+                      );
+                      return (
+                        <tr key={value}>
+                          <th scope="row">{conditionValue(axis, value)}</th>
+                          {row.map((measurement, index) =>
+                            measurement ? (
+                              <MeasurementCell
+                                key={columns[index].key}
+                                measurement={measurement}
+                                heat={heat}
+                                selected={
+                                  selected !== null &&
+                                  sourceKey(selected) === sourceKey(measurement)
+                                }
+                                onOpen={onOpen}
+                              />
+                            ) : (
+                              <td
+                                key={columns[index].key}
+                                className="tile missing"
+                              >
+                                <span aria-label="Not recorded">—</span>
+                              </td>
+                            ),
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tbody>
+            );
+          })}
         </table>
       </ScrollRegion>
     </section>
@@ -403,8 +411,8 @@ function ModeTable({
 }
 
 export function MicrobenchView() {
-  const { bootstrap, state, dispatch } = useApp();
-  const { operation, filters, search } = state.micro;
+  const { bootstrap, state } = useApp();
+  const { filters, search } = state.micro;
   const {
     selection: evidenceSelection,
     open: openEvidence,
@@ -419,15 +427,7 @@ export function MicrobenchView() {
     (record) =>
       matchesFilters(record, filters) && matchesSearch(record, search),
   );
-  const axes = bootstrap.verbsGrid.filter((axis) => axis.verb === operation);
-  const modes = ([false, true] as const).filter(
-    (nativeOnly) =>
-      measurementsFor(records, bootstrap.verbsGrid, operation, nativeOnly)
-        .length,
-  );
-  const available = modes.flatMap((nativeOnly) =>
-    measurementsFor(records, bootstrap.verbsGrid, operation, nativeOnly),
-  );
+  const available = measurementsFor(records, bootstrap.verbsGrid);
   const selected =
     evidenceSelection &&
     available.some(
@@ -438,17 +438,13 @@ export function MicrobenchView() {
   useEffect(() => {
     if (evidenceSelection && !selected) dismissEvidence();
   }, [dismissEvidence, evidenceSelection, selected]);
-  const choose = (next: BranchOperation) => {
-    dismissEvidence();
-    dispatch({ type: 'operation', operation: next });
-  };
   const empty = !hostRecords.length
     ? 'No branch-operation records are published for this host configuration.'
     : !tenRunRecords.length
       ? 'No record on this host uses the paper’s 10 timed runs.'
       : !records.length
         ? 'No branch-operation records match the search and filters.'
-        : `No ${operation} measurements are recorded in this selection.`;
+        : 'No branch-operation measurements are recorded in this selection.';
   return (
     <section
       className="suite-view microbench"
@@ -456,37 +452,6 @@ export function MicrobenchView() {
       role="tabpanel"
       aria-labelledby="tab-micro"
     >
-      <div
-        className="micro-operations"
-        role="group"
-        aria-label="Branch operations"
-      >
-        {BRANCH_OPERATIONS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={operation === name}
-            onClick={() => choose(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      <div className="micro-operation-head">
-        <div>
-          <h2>{operation}</h2>
-          <p>{DESCRIPTION[operation]}</p>
-          {axes.length > 0 && (
-            <p className="micro-conditions">
-              <strong>Conditions:</strong>{' '}
-              {axes.map((axis) => axis.label).join(', ')}.
-            </p>
-          )}
-        </div>
-        <a className="link" href="#methodology">
-          Methodology
-        </a>
-      </div>
       <div className="micro-table-tools">
         <div>
           <p className="table-caption">
@@ -498,25 +463,38 @@ export function MicrobenchView() {
             pinned BranchBench2 engine.
           </p>
         </div>
-        {hostRecords.length > 0 && <BoardControls />}
+        <div className="micro-table-actions">
+          <a className="link" href="#methodology">
+            Methodology
+          </a>
+          {hostRecords.length > 0 && <BoardControls />}
+        </div>
       </div>
-      {modes.map((nativeOnly) => (
-        <ModeTable
-          key={String(nativeOnly)}
-          nativeOnly={nativeOnly}
+      {available.length > 0 && (
+        <OperationHeatmap
           records={records}
           grid={bootstrap.verbsGrid}
-          operation={operation}
           selected={selected}
           onOpen={openEvidence}
         />
-      ))}
-      {!modes.length && (
-        <p className="micro-empty" role="status">
-          {empty}
-        </p>
       )}
-      {modes.length > 0 && (
+      {!available.length && (
+        <ScrollRegion
+          label="Branching operation costs"
+          remember={{ group: 'micro-all', key: 'operations' }}
+        >
+          <div className="micro-empty" role="status">
+            <strong>No verified engine results.</strong>
+            <span>{empty}</span>
+            {bootstrap.phase === 'local' && (
+              <a className="link" href="run.html#microbench">
+                Run the microbenchmark
+              </a>
+            )}
+          </div>
+        </ScrollRegion>
+      )}
+      {available.length > 0 && (
         <div className="key" aria-label="Key">
           <p>
             <Ramp /> Five color steps per condition. Darker cells are faster.

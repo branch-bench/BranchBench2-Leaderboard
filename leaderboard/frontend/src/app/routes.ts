@@ -9,7 +9,6 @@ import {
 import { hostsFor } from '../domain/host';
 import { workflowKeys } from '../features/macrobench/definitions';
 import { macroSelection } from '../features/macrobench/selection';
-import { isBranchOperation } from '../features/microbench/operations';
 import type { AppState, MacroState, MicroState, ViewName } from './state';
 
 type Params = Readonly<Record<string, string>>;
@@ -88,9 +87,6 @@ function readMacro(
 function readMicro(micro: MicroState, params: Params): MicroState {
   return {
     ...micro,
-    operation: isBranchOperation(params.operation)
-      ? params.operation
-      : 'branch',
     filters: readFilters(micro.filters, params),
     search: params.q ?? '',
   };
@@ -155,7 +151,7 @@ export function boardHash(
   const add = (key: string, value: string | false) => {
     if (value) parts.push([key, value]);
   };
-  const { macro, micro } = state,
+  const { macro } = state,
     shown = state[state.suite];
   if (state.suite === 'macro') {
     add(
@@ -173,8 +169,6 @@ export function boardHash(
           )
           .join(','),
     );
-  } else {
-    add('operation', micro.operation !== 'branch' && micro.operation);
   }
   add('q', shown.search);
   for (const key of FILTER_KEYS) {

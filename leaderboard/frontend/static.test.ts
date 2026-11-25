@@ -105,7 +105,7 @@ describe('design tokens and static presentation', () => {
       /\.(wf|done|score|ratio|system)-cell\s*(,[^{]*)?\{[^}]*display:\s*(flex|grid|block)/,
     );
     expect(css).toMatch(
-      /\.micro-matrix tr:not\(\.micro-axis-row\) > th:first-child \{ position: sticky;/,
+      /\.micro-matrix tr:not\(\.micro-axis-row, \.micro-operation-row\) > th:first-child \{ position: sticky;/,
     );
     expect(css).not.toMatch(/data-label|attr\(data-label\)/);
     expect(css).toMatch(/\.status-chip \{[^}]*overflow-wrap: anywhere/);

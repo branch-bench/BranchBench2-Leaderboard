@@ -17,6 +17,7 @@ const POINT_ID = /^([a-z_]+):([a-z_]+)=(-?(?:\d+(?:\.\d+)?|\.\d+))$/;
 export const configurationKey = (record: VerbRecord) =>
   [
     record.system,
+    String(record.native_only),
     record.machine,
     record.version,
     record.execution_profile,
@@ -25,7 +26,7 @@ export const configurationKey = (record: VerbRecord) =>
   ].join('\u0000');
 
 export const cellKey = (measurement: Measurement) =>
-  `${configurationKey(measurement.record)}\u0000${measurement.axis.name}\u0000${measurement.value}`;
+  `${configurationKey(measurement.record)}\u0000${measurement.operation}\u0000${measurement.axis.name}\u0000${measurement.value}`;
 
 export const sourceKey = (measurement: Measurement) =>
   `${measurement.record.source}\u0000${measurement.point.id}`;
@@ -35,26 +36,25 @@ const newer = (left: Measurement, right: Measurement) =>
     right.record.started ?? right.record.date ?? right.record.run_id,
   );
 
-/** Engine points for one paper operation. Only the paper's 10-run records are eligible. */
+/** Engine points for the paper's eight operations. Only 10-run records are eligible. */
 export function measurementsFor(
   records: readonly VerbRecord[],
   grid: readonly VerbAxis[],
-  operation: BranchOperation,
-  nativeOnly: boolean,
 ): readonly Measurement[] {
   const axes = new Map(
     grid
-      .filter((axis) => axis.verb === operation && isBranchOperation(axis.verb))
-      .map((axis) => [axis.name, axis]),
+      .filter((axis) => isBranchOperation(axis.verb))
+      .map((axis) => [`${axis.verb}\u0000${axis.name}`, axis]),
   );
   const latest = new Map<string, Measurement>();
   for (const record of records) {
-    if (record.reps !== 10 || record.native_only !== nativeOnly) continue;
+    if (record.reps !== 10) continue;
     for (const point of record.points) {
       const match = POINT_ID.exec(point.id);
-      if (!match || match[1] !== operation) continue;
+      if (!match || !isBranchOperation(match[1])) continue;
+      const operation: BranchOperation = match[1];
       if (point.verb && point.verb !== operation) continue;
-      const axis = axes.get(match[2]);
+      const axis = axes.get(`${operation}\u0000${match[2]}`);
       const value = Number(match[3]);
       if (!axis || !Number.isFinite(value) || !axis.values.includes(value))
         continue;
@@ -84,6 +84,7 @@ export function columnsFor(
     .sort(
       (left, right) =>
         left.record.system.localeCompare(right.record.system) ||
+        Number(left.record.native_only) - Number(right.record.native_only) ||
         left.record.machine.localeCompare(right.record.machine),
     );
 }

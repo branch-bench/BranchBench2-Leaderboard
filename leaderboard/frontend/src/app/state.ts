@@ -3,7 +3,6 @@ import { filtersFor, type RecordFilters } from '../domain/filter';
 import { hostsFor } from '../domain/host';
 import { workflowKeys } from '../features/macrobench/definitions';
 import type { WorkflowKey } from '../features/macrobench/types';
-import type { BranchOperation } from '../features/microbench/operations';
 import { applyHash } from './routes';
 
 export type SuiteName = 'micro' | 'macro';
@@ -27,9 +26,7 @@ export interface MacroState extends Narrowing {
   /** Runs chosen instead of the newest run of their history slot. */
   readonly campaign: ReadonlySet<string>;
 }
-export interface MicroState extends Narrowing {
-  readonly operation: BranchOperation;
-}
+export type MicroState = Narrowing;
 export interface AppState {
   readonly host: string;
   readonly suite: SuiteName;
@@ -56,7 +53,6 @@ export function initialState(bootstrap: Bootstrap): AppState {
       search: '',
       filters: filtersFor(bootstrap.verbs),
       filtersOpen: false,
-      operation: 'branch',
     },
   };
 }
@@ -90,8 +86,7 @@ export type AppAction =
       readonly type: 'run';
       readonly slot: readonly string[];
       readonly campaign: string;
-    }
-  | { readonly type: 'operation'; readonly operation: BranchOperation };
+    };
 
 /** The state transitions of the leaderboard. Only a route needs the published records. */
 export const appReducer =
@@ -140,8 +135,6 @@ export const appReducer =
         if (action.campaign !== action.slot[0]) campaign.add(action.campaign);
         return macro({ campaign });
       }
-      case 'operation':
-        return micro({ operation: action.operation });
       default: {
         const unknown: never = action;
         return unknown;
