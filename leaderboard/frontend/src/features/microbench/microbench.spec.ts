@@ -19,17 +19,22 @@ test('lists exactly the v2 operations without inventing measurements from connec
     'delete',
   ]);
   await expect(
-    view.getByRole('heading', { name: 'Data operations' }),
+    view.getByRole('heading', { name: 'Data operations', exact: true }),
   ).toBeVisible();
   const data = view.getByRole('region', { name: 'Data operation results' });
-  await expect(data.getByRole('rowheader')).toHaveText([
+  await expect(
+    view
+      .getByRole('rowgroup', { name: 'Data operations', exact: true })
+      .locator('th[scope=row]'),
+  ).toHaveText([
     'SELECT (point) · 1,000 calls',
     'SELECT (range) · 200 calls',
     'INSERT · 1,000 calls',
     'UPDATE (point) · 1,000 calls',
     'UPDATE (range) · 200 calls',
   ]);
-  await data.getByRole('combobox').selectOption('UPDATE (range) · 200 calls');
+  await expect(data.getByRole('figure')).toHaveCount(5);
+  await expect(view.getByRole('table')).toHaveCount(1);
   await expect(data.getByRole('listitem').first()).toContainText('ms');
   await expect(view).toContainText('exec');
   await expect(
@@ -49,7 +54,11 @@ test('lists exactly the v2 operations without inventing measurements from connec
   ).toBeVisible();
   await view.getByRole('button', { name: 'commit', exact: true }).click();
   const matrix = view.getByRole('table', { name: 'Median latency heatmap' });
-  await expect(matrix.getByRole('rowheader')).toHaveText([
+  await expect(
+    matrix
+      .getByRole('rowgroup', { name: 'Branch operations', exact: true })
+      .locator('th[scope=row]'),
+  ).toHaveText([
     'branch',
     'commit',
     'reset',
@@ -60,7 +69,7 @@ test('lists exactly the v2 operations without inventing measurements from connec
     'delete',
   ]);
   await expect(matrix.getByRole('columnheader').first()).toHaveText(
-    'Branch operation',
+    'Operation',
   );
   await expect(
     matrix.getByRole('columnheader', {
@@ -68,8 +77,20 @@ test('lists exactly the v2 operations without inventing measurements from connec
       exact: true,
     }),
   ).toBeVisible();
-  await expect(matrix.getByRole('row').nth(1)).toContainText('41 ms');
-  await expect(matrix.getByRole('row').nth(2)).toContainText('—');
+  await expect(
+    matrix
+      .getByRole('row')
+      .filter({
+        has: page.getByRole('rowheader', { name: 'branch', exact: true }),
+      }),
+  ).toContainText('41 ms');
+  await expect(
+    matrix
+      .getByRole('row')
+      .filter({
+        has: page.getByRole('rowheader', { name: 'commit', exact: true }),
+      }),
+  ).toContainText('—');
   await view.getByRole('link', { name: 'Microbenchmark methodology' }).click();
   await expect(page.locator('#micro-methodology')).toContainText(
     'Median latency',

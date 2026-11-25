@@ -667,7 +667,7 @@ pre[tabindex]:focus-visible { outline: 3px solid var(--ink); outline-offset: -3p
 .paper-micro p { max-width: 75ch; }
 .paper-operations { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .paper-operations button { font-family: var(--mono); }
-.paper-operations button[aria-pressed="true"] { color: var(--paper); background: var(--ink); }
+.paper-operations .btn[aria-pressed="true"] { color: var(--paper); background: var(--ink); }
 .breakdown-group { margin-top: var(--s-7); }
 .breakdown-group > h2 { margin: 0; font-size: var(--text-xl); }
 .breakdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-7); margin-top: var(--s-4); align-items: start; }

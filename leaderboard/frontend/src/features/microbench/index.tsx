@@ -1,4 +1,4 @@
-import { ExecResults, medianMs } from './exec-results';
+import { medianMs } from './median';
 import { useApp } from '../../app/context';
 import { BoardControls } from '../../app/board-controls';
 import { ScrollRegion } from '../../components/scroll-region';
@@ -30,7 +30,7 @@ const CONDITIONS: Readonly<Record<string, string>> = {
 const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
 interface Reading {
   record: PublishedRecord;
-  operation: BranchOperation;
+  operation: BranchOperation | 'exec';
   condition: string;
   ms?: number;
   storage?: number;
@@ -105,6 +105,64 @@ function Heatmap({
   readings: Reading[];
   systems: string[];
 }) {
+  const conditions = [
+    ...new Set(
+      readings.filter((r) => r.operation === 'exec').map((r) => r.condition),
+    ),
+  ];
+  function renderRow(label: string, row: Reading[]) {
+    const maxima = new Map<string, number>();
+    const cells = new Map<string, Reading[]>();
+    for (const reading of row) {
+      maxima.set(
+        reading.condition,
+        Math.max(maxima.get(reading.condition) ?? 0, reading.ms ?? 0),
+      );
+      const system = systemLabel(reading.record);
+      const cell = cells.get(system);
+      if (cell) cell.push(reading);
+      else cells.set(system, [reading]);
+    }
+    return (
+      <tr key={label}>
+        <th scope="row">{label}</th>
+        {systems.map((system) => (
+          <td key={system}>
+            {cells.get(system)?.map((r) => {
+              const max = maxima.get(r.condition) ?? 0;
+              const backgroundColor =
+                r.ms === undefined
+                  ? undefined
+                  : 'var(--heat-' +
+                    (1 + (max ? Math.round((4 * r.ms) / max) : 0)) +
+                    ')';
+              return (
+                <div key={readingKey(r)} style={{ backgroundColor }}>
+                  {r.record.demo ? (
+                    <strong>{latency(r)}</strong>
+                  ) : (
+                    <a className="link" href={r.record.source}>
+                      {latency(r)}
+                    </a>
+                  )}
+                  {r.operation !== 'exec' && <small>{r.condition}</small>}
+                  {r.storage !== undefined && (
+                    <small>
+                      Storage overhead: {number.format(r.storage)} bytes
+                    </small>
+                  )}
+                </div>
+              );
+            }) ?? (
+              <span aria-label="Not measured" title="Not measured">
+                —
+              </span>
+            )}
+          </td>
+        ))}
+      </tr>
+    );
+  }
   return (
     <ScrollRegion
       label="Median latency heatmap"
@@ -116,7 +174,7 @@ function Heatmap({
       >
         <thead>
           <tr>
-            <th scope="col">Branch operation</th>
+            <th scope="col">Operation</th>
             {systems.map((system) => (
               <th key={system} scope="col">
                 {system}
@@ -124,67 +182,64 @@ function Heatmap({
             ))}
           </tr>
         </thead>
-        <tbody>
-          {BRANCH_OPERATIONS.map((operation) => {
-            const row = readings.filter((r) => r.operation === operation);
-            const maxima = new Map<string, number>();
-            const cells = new Map<string, Reading[]>();
-            for (const reading of row) {
-              maxima.set(
-                reading.condition,
-                Math.max(maxima.get(reading.condition) ?? 0, reading.ms ?? 0),
-              );
-              const system = systemLabel(reading.record);
-              const cell = cells.get(system);
-              if (cell) cell.push(reading);
-              else cells.set(system, [reading]);
-            }
-            return (
-              <tr key={operation}>
-                <th scope="row">{operation}</th>
-                {systems.map((system) => (
-                  <td key={system}>
-                    {cells.get(system)?.map((r) => {
-                      const max = maxima.get(r.condition) ?? 0;
-                      const backgroundColor =
-                        r.ms === undefined
-                          ? undefined
-                          : 'var(--heat-' +
-                            (1 + (max ? Math.round((4 * r.ms) / max) : 0)) +
-                            ')';
-                      return (
-                        <div key={readingKey(r)} style={{ backgroundColor }}>
-                          {r.record.demo ? (
-                            <strong>{latency(r)}</strong>
-                          ) : (
-                            <a className="link" href={r.record.source}>
-                              {latency(r)}
-                            </a>
-                          )}
-                          <small>{r.condition}</small>
-                          {r.storage !== undefined && (
-                            <small>
-                              Storage overhead: {number.format(r.storage)} bytes
-                            </small>
-                          )}
-                        </div>
-                      );
-                    }) ?? (
-                      <span aria-label="Not measured" title="Not measured">
-                        —
-                      </span>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
+        <tbody aria-label="Branch operations">
+          <tr>
+            <th colSpan={systems.length + 1} scope="rowgroup">
+              Branch operations
+            </th>
+          </tr>
+          {BRANCH_OPERATIONS.map((op) =>
+            renderRow(
+              op,
+              readings.filter((r) => r.operation === op),
+            ),
+          )}
         </tbody>
+        {conditions.length > 0 && (
+          <tbody aria-label="Data operations">
+            <tr>
+              <th colSpan={systems.length + 1} scope="rowgroup">
+                Data operations · exec
+              </th>
+            </tr>
+            {conditions.map((condition) =>
+              renderRow(
+                condition,
+                readings.filter(
+                  (r) => r.operation === 'exec' && r.condition === condition,
+                ),
+              ),
+            )}
+          </tbody>
+        )}
       </table>
     </ScrollRegion>
   );
 }
 
+function Bars({ bars }: { bars: Reading[] }) {
+  const maximum = bars.reduce((max, r) => Math.max(max, r.ms ?? 0), 0);
+  return (
+    <ul className="paper-latency-bars">
+      {bars.map((r) => (
+        <li key={readingKey(r)}>
+          <span>
+            {systemLabel(r.record)}
+            {r.operation !== 'exec' ? ' · ' + r.condition : ''}
+          </span>
+          <span className="paper-bar-track" aria-hidden="true">
+            <i
+              style={{
+                width: (maximum ? (100 * r.ms!) / maximum : 0) + '%',
+              }}
+            />
+          </span>
+          <span>{latency(r)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 export function MicrobenchView() {
   const { bootstrap, state, dispatch } = useApp();
   const { operation, filters, search } = state.micro;
@@ -202,11 +257,25 @@ export function MicrobenchView() {
   const readings = [
     ...records.flatMap(gridReadings),
     ...branches.map(historicalReading),
+    ...branches.flatMap((record) =>
+      record.sql.map((row) => ({
+        record,
+        operation: 'exec' as const,
+        condition:
+          row.statement + ' · ' + row.batch.toLocaleString('en-US') + ' calls',
+        ms: medianMs(row.tries),
+        status: 'ok',
+      })),
+    ),
   ];
   const bars = readings
     .filter((r) => r.operation === operation && r.ms !== undefined)
     .sort((a, b) => a.ms! - b.ms!);
-  const maximum = bars.at(-1)?.ms ?? 0;
+  const sqlConditions = [
+    ...new Set(
+      readings.filter((r) => r.operation === 'exec').map((r) => r.condition),
+    ),
+  ];
   return (
     <section
       className="suite-view paper-micro"
@@ -214,12 +283,13 @@ export function MicrobenchView() {
       role="tabpanel"
       aria-labelledby="tab-micro"
     >
-      <h2>Branch operations</h2>
+      <h2>Branch and data operations</h2>
       {(grid.length > 0 || historical.length > 0) && <BoardControls />}
       <h3>Median latency heatmap</h3>
       <p className="section-note">
         Darker cells indicate longer median latency under the same condition. A
-        dash means no measurement was recorded.
+        dash means no measurement was recorded. For exec, each value is the
+        median total for the stated batch, not the latency of a single SQL call.
       </p>
       <Heatmap readings={readings} systems={systems} />
       {!systems.length && (
@@ -247,23 +317,7 @@ export function MicrobenchView() {
       </div>
       <p className="section-note">{DESCRIPTION[operation]}</p>
       {bars.length ? (
-        <ul className="paper-latency-bars">
-          {bars.map((r) => (
-            <li key={readingKey(r)}>
-              <span>
-                {systemLabel(r.record)} · {r.condition}
-              </span>
-              <span className="paper-bar-track" aria-hidden="true">
-                <i
-                  style={{
-                    width: (maximum ? (100 * r.ms!) / maximum : 0) + '%',
-                  }}
-                />
-              </span>
-              <span>{latency(r)}</span>
-            </li>
-          ))}
-        </ul>
+        <Bars bars={bars} />
       ) : (
         <p role="status">
           No recorded measurements of median latency for {operation} in the
@@ -271,7 +325,28 @@ export function MicrobenchView() {
         </p>
       )}
       <h2>Data operations</h2>
-      <ExecResults records={branches} />
+      <section aria-label="Data operation results">
+        <h3>exec</h3>
+        {sqlConditions.map((condition) => {
+          const rows = readings
+            .filter(
+              (r) =>
+                r.operation === 'exec' &&
+                r.condition === condition &&
+                r.ms !== undefined,
+            )
+            .sort((a, b) => a.ms! - b.ms!);
+          return (
+            <figure key={condition}>
+              <figcaption>{condition}</figcaption>
+              {rows.length ? <Bars bars={rows} /> : <p>Not measured</p>}
+            </figure>
+          );
+        })}
+        {!sqlConditions.length && (
+          <p>No recorded SQL workloads for this selection.</p>
+        )}
+      </section>
       <a className="link" href="#methodology">
         Microbenchmark methodology
       </a>
