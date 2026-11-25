@@ -372,23 +372,22 @@ test('the workflow diagram leads the panel and the table controls stay with the 
       expect(Math.abs(procedure!.x - measurement!.x)).toBeLessThan(2);
       expect(Math.abs(panelActions!.x - measurement!.x)).toBeLessThan(2);
     }
-    if (width >= 1100) {
-      expect(panelStepper!.y + panelStepper!.height).toBeLessThanOrEqual(
-        ranking!.y,
-      );
-      expect(
-        ranking!.y - (panelStepper!.y + panelStepper!.height),
-      ).toBeLessThan(12);
-      expect(Math.abs(ranking!.width - panelActions!.width)).toBeLessThan(2);
-    } else {
-      expect(
-        Math.abs(
-          panelStepper!.y +
-            panelStepper!.height / 2 -
-            (ranking!.y + ranking!.height / 2),
-        ),
-      ).toBeLessThan(2);
-    }
+    expect(ranking!.x).toBeGreaterThanOrEqual(
+      panelStepper!.x + panelStepper!.width,
+    );
+    expect(ranking!.x - (panelStepper!.x + panelStepper!.width)).toBeLessThan(
+      16,
+    );
+    expect(
+      Math.abs(
+        panelStepper!.y +
+          panelStepper!.height / 2 -
+          (ranking!.y + ranking!.height / 2),
+      ),
+    ).toBeLessThan(2);
+    expect(ranking!.x + ranking!.width).toBeLessThanOrEqual(
+      panelActions!.x + panelActions!.width + 1,
+    );
     expect(controls!.y + controls!.height).toBeLessThanOrEqual(results!.y);
     expect(results!.y - (controls!.y + controls!.height)).toBeLessThan(4);
     await diagram.getByRole('button', { name: 'Replay' }).click();

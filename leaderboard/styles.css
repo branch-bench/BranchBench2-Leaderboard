@@ -1152,11 +1152,12 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); grid-column: auto; grid-row: auto; align-self: auto; align-items: center; gap: var(--s-3); }
 }
 @media (min-width: 1100px) {
-    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(18rem, 22rem); grid-template-areas: "diagram copy result"; }
+    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(20rem, 22rem); grid-template-areas: "diagram copy result"; }
     .board-view .pair:not(.ev) .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
     .board-view .pair:not(.ev) .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
     .board-view .pair:not(.ev) .workflow-result { gap: var(--s-4); }
-    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s-2); }
+    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-2); }
+    .board-view .pair:not(.ev) .workflow-result .rank-action { padding-inline: var(--s-4); }
 }
 @media (min-width: 761px) and (max-width: 1199px) {
     .has-ev :is(.board-view, .detail-view) { padding-right: calc(26rem + var(--s-3)); }
