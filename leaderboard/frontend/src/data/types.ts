@@ -40,6 +40,10 @@ export interface Bootstrap {
   readonly phase: Phase;
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly ExcludedRecord[];
+  readonly branchRuns: readonly (PublishedRecord & {
+    readonly times: readonly (number | null)[];
+    readonly suite: string;
+  })[];
   readonly verbs: readonly VerbRecord[];
   readonly verbsExcluded: readonly ExcludedRecord[];
   readonly macroSuite: {

@@ -81,6 +81,7 @@ const bootstrap: Bootstrap = {
     },
   ],
   macroExcluded: [],
+  branchRuns: [],
   verbs: [alpha, beta],
   verbsExcluded: [],
   macroSuite: {

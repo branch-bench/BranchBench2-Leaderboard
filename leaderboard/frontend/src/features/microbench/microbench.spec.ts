@@ -22,8 +22,9 @@ test('lists exactly the v2 operations without inventing measurements from connec
     view.getByRole('heading', { name: 'Data operations' }),
   ).toBeVisible();
   await expect(view).toContainText('exec');
-  await expect(view.getByRole('status')).toContainText(
-    'No BranchBench2 microbenchmark results',
+  await expect(view.getByRole('table')).toContainText('41 ms');
+  await expect(view.getByRole('listitem').first()).toContainText(
+    'illustrative',
   );
   await expect(view).not.toContainText(
     /first query|reads & writes|score|workload breakdown/i,
@@ -34,6 +35,7 @@ test('lists exactly the v2 operations without inventing measurements from connec
   await expect(
     view.getByRole('heading', { name: 'Median latency bar chart' }),
   ).toBeVisible();
+  await view.getByRole('button', { name: 'commit', exact: true }).click();
   await expect(view.getByRole('table')).toHaveCount(0);
   await view.getByRole('link', { name: 'Microbenchmark methodology' }).click();
   await expect(page.locator('#micro-methodology')).toContainText(

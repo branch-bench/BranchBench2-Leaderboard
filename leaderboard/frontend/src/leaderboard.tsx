@@ -9,6 +9,14 @@ type RawRecord<T extends PublishedRecord> = Omit<T, 'execution_profile'> & {
 };
 
 declare const site: { phase: Bootstrap['phase'] };
+declare const data: readonly (RawRecord<PublishedRecord> & {
+  readonly suite: string;
+  readonly result: readonly (readonly (number | null)[])[];
+})[];
+declare const suite: {
+  readonly suite: string;
+  readonly rows: readonly { op: string; batch: number }[];
+};
 declare const verbs: readonly RawRecord<Bootstrap['verbs'][number]>[];
 declare const verbsExcluded: Bootstrap['verbsExcluded'];
 declare const macroSuite: Bootstrap['macroSuite'];
@@ -27,7 +35,22 @@ if (typeof site === 'undefined')
     </p>,
   );
 else {
+  const branchIndex =
+    typeof suite === 'undefined'
+      ? -1
+      : suite.rows.findIndex(
+          (row) => row.op === 'branch_create' && row.batch === 1,
+        );
   const bootstrap: Bootstrap = {
+    branchRuns:
+      branchIndex < 0 || typeof data === 'undefined'
+        ? []
+        : normalizeRecords(data).flatMap((record) => {
+            const times = record.result[branchIndex];
+            return record.suite === suite.suite && times
+              ? [{ ...record, times }]
+              : [];
+          }),
     phase: typeof site === 'undefined' ? 'prod' : site.phase,
     verbs: normalizeRecords(typeof verbs === 'undefined' ? [] : verbs).map(
       (record) => ({ ...record, tags: record.tags ?? [] }),

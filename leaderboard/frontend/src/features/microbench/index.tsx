@@ -1,4 +1,5 @@
 import { useApp } from '../../app/context';
+import { HistoricalBranchResults } from './historical-branch';
 import { BoardControls } from '../../app/board-controls';
 import { ScrollRegion } from '../../components/scroll-region';
 import { matchesFilters } from '../../domain/filter';
@@ -210,6 +211,13 @@ export function MicrobenchView() {
     (record) =>
       matchesFilters(record, filters) && matchesSearch(record, search),
   );
+  const branchRuns = bootstrap.branchRuns.filter(
+    (r) => hostKey(r, bootstrap.phase) === state.host,
+  );
+  const historical =
+    operation === 'branch' &&
+    branchRuns.length > 0 &&
+    !onHost.some((r) => measurements(r, operation).length);
   return (
     <section
       className="suite-view paper-micro"
@@ -237,22 +245,30 @@ export function MicrobenchView() {
       </div>
       <p className="section-note">{DESCRIPTION[operation]}</p>
       <h3>Branching operation costs</h3>
-      {onHost.length > 0 && <BoardControls />}
+      {(onHost.length > 0 || historical) && <BoardControls />}
       <ScrollRegion
         label={`Branching operation costs: ${operation}`}
         remember={{ group: 'micro', key: operation }}
       >
-        <OperationResults
-          records={records}
-          operation={operation}
-          empty={
-            !bootstrap.verbs.length
-              ? 'No BranchBench2 microbenchmark results have been published.'
-              : !onHost.length
-                ? 'No microbenchmark results for this host configuration.'
-                : 'No recorded measurements for this operation in the selection.'
-          }
-        />
+        {historical ? (
+          <HistoricalBranchResults
+            records={branchRuns.filter(
+              (r) => matchesFilters(r, filters) && matchesSearch(r, search),
+            )}
+          />
+        ) : (
+          <OperationResults
+            records={records}
+            operation={operation}
+            empty={
+              !bootstrap.verbs.length
+                ? 'No BranchBench2 microbenchmark results have been published.'
+                : !onHost.length
+                  ? 'No microbenchmark results for this host configuration.'
+                  : 'No recorded measurements for this operation in the selection.'
+            }
+          />
+        )}
       </ScrollRegion>
       <h2>Data operations</h2>
       <p>
