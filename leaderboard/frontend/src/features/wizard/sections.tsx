@@ -72,7 +72,7 @@ export function Intro({ settings }: { settings: Settings }) {
   const macro = settings.suite === 'macro';
   const dataset = macro
     ? `${presetName(settings.preset)} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${settings.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
-    : 'Measure branching operation costs on CH-benCHmark data at scale factor W = 1.';
+    : 'Measure branching operation costs on CH-benCHmark data at scale factors W = 1, 2, 4, and 8.';
   return (
     <header className="wizard-intro">
       <h1 className="page-title">
@@ -295,7 +295,7 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
             value: 'yes',
             id: 'custom-hosted-yes',
             title: 'Managed service',
-            text: 'Cloud service benchmarked with region & RTT badge.',
+            text: 'Hosted database system.',
           },
         ]}
       />

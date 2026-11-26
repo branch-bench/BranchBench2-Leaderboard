@@ -17,15 +17,14 @@ import time
 from typing import Callable, Iterator
 
 from leaderboard.connector import child_environment, load_connector, system_catalog
-from leaderboard.run import (
-    MACHINE_RE,
+from leaderboard.runtime import (
     RUNS,
     RunError,
     bounded,
     catch_sigterm,
 )
 from leaderboard.run_macro import port_answers
-from leaderboard.validate import BOARD
+from leaderboard.validation import BOARD, MACHINE_RE
 from leaderboard.validate_macro import (
     validate as validate_macro_attempt,
     validate_campaign as validate_macro_campaign,
@@ -926,7 +925,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--client-location",
         default=os.environ.get("client_location", ""),
-        help="Client location for hosted systems (e.g., 'US East (N. Virginia)')",
+        help="Non-empty hosted-system opt-in; this value is not stored in benchmark records",
     )
     parser.add_argument(
         "--data-mount",

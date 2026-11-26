@@ -419,8 +419,7 @@ export function MicrobenchView() {
     close: closeEvidence,
     dismiss: dismissEvidence,
   } = useMicroEvidence();
-  const onHost = (record: PublishedRecord) =>
-    hostKey(record, bootstrap.phase) === state.host;
+  const onHost = (record: PublishedRecord) => hostKey(record) === state.host;
   const hostRecords = bootstrap.verbs.filter(onHost);
   const tenRunRecords = hostRecords.filter((record) => record.reps === 10);
   const records = tenRunRecords.filter(

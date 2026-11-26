@@ -5,7 +5,7 @@ import { hostKey, hostLabel, macroComparisonKey } from './host';
 const recorded: PublishedRecord = {
   system: 'Alpha',
   machine: 'bench-01',
-  source: 'alpha/results/20261111/bench-01.json',
+  source: 'alpha/verbs/20261111/bench-01.json',
   version: '1',
   hosted: 'no',
   execution_profile: 'local_single_host',
@@ -76,8 +76,8 @@ describe('hardware comparison identity', () => {
     const second = { ...first, system: 'Beta', source: 'beta.json' };
     expect(hostKey(first)).not.toBe(hostKey(second));
     expect(hostKey(first)).toContain('unrecorded');
-    expect(hostLabel(first, 'local')).toContain('CPU not recorded');
-    expect(hostLabel(first, 'local')).not.toContain('8 logical CPUs');
+    expect(hostLabel(first)).toContain('CPU not recorded');
+    expect(hostLabel(first)).not.toContain('8 logical CPUs');
   });
 
   it.each(['yes', 'no'] as const)(
@@ -92,30 +92,9 @@ describe('hardware comparison identity', () => {
       expect(hostKey(separated)).not.toBe(
         hostKey({ ...separated, system: 'Beta', source: 'beta.json' }),
       );
-      expect(hostLabel(separated, 'alpha')).toBe(
-        'Alpha, server CPU not recorded',
-      );
+      expect(hostLabel(separated)).toBe('Alpha, server CPU not recorded');
     },
   );
-
-  it('allows local demo services to share a fictional host without admitting measured records', () => {
-    const demo = { ...recorded, demo: true };
-    const service = {
-      ...demo,
-      hosted: 'yes' as const,
-      system: 'Managed demo',
-      source: 'demo/service.json',
-    };
-    expect(hostKey(service, 'local')).toBe(hostKey(demo, 'local'));
-    expect(hostKey(demo, 'local')).not.toBe(hostKey(recorded, 'local'));
-    expect(hostLabel(demo, 'local')).toBe(hostLabel(recorded, 'local'));
-    for (const phase of ['alpha', 'prod']) {
-      expect(hostKey(service, phase)).not.toBe(hostKey(demo, phase));
-      expect(hostLabel(service, phase)).toBe(
-        'Managed demo, server CPU not recorded',
-      );
-    }
-  });
 
   it('separates comparison groups by workload, execution profile, and native-only mode', () => {
     const group = {

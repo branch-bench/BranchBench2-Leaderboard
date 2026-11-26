@@ -52,10 +52,10 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
     () => ({
       systems: settings.database ? [settings.database] : [],
       machine: settings.machine,
-      location: '',
-      ...(macro ? { suite: 'macro' as const, preset: settings.preset } : {}),
+      suite: 'macro',
+      preset: settings.preset,
     }),
-    [settings.database, settings.machine, settings.preset, macro],
+    [settings.database, settings.machine, settings.preset],
   );
   const key = JSON.stringify(config);
   const scriptResult = submit

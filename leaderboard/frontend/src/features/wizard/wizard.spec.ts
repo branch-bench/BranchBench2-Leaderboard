@@ -39,7 +39,6 @@ test('the wizard reviews a server script and launches only that exact script aft
     {
       systems: ['dolt_mysql'],
       machine: 'review-machine',
-      location: '',
       suite: 'macro',
       preset: 'mini',
       script,
@@ -135,9 +134,10 @@ test('the microbenchmark script uses the branch-operation runner without sending
   });
   await page.goto('/run.html#microbench');
   await page.locator('#machine').fill('paper-run');
-  await expect(page.locator('#run-command')).toContainText(
-    "leaderboard.verbs dolt_mysql --machine 'paper-run'",
-  );
+  for (const scale of [1, 2, 4, 8])
+    await expect(page.locator('#run-command')).toContainText(
+      `leaderboard.verbs dolt_mysql --scale ${scale} --machine 'paper-run'`,
+    );
   await expect(page.locator('#run-benchmark')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Copy script' })).toBeEnabled();
   expect(requests).toEqual([]);

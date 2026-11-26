@@ -113,8 +113,7 @@ export function HardwareControls() {
         describedBy="host-note"
         options={hosts.map(([value, record]) => ({
           value,
-          label:
-            (record.demo ? 'Demo: ' : '') + hostLabel(record, bootstrap.phase),
+          label: hostLabel(record),
         }))}
         value={state.host}
         onChange={(host) => dispatch({ type: 'host', host })}

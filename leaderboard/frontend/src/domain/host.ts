@@ -6,7 +6,7 @@ const UNRECORDED = 'unrecorded';
 const wholeGib = (bytes: number) => Math.floor(bytes / 2 ** 30);
 
 /** The hardware comparison identity of a record. Records without a known server capacity each get their own key. */
-export function hostKey(record: PublishedRecord, phase = 'prod') {
+export function hostKey(record: PublishedRecord) {
   const env = record.environment ?? {},
     profile = record.execution_profile;
   const known =
@@ -16,14 +16,6 @@ export function hostKey(record: PublishedRecord, phase = 'prod') {
     (env.cpus ?? 0) > 0 &&
     Number.isInteger(env.memory_bytes) &&
     (env.memory_bytes ?? 0) > 0;
-  if (known && phase === 'local' && record.demo)
-    return JSON.stringify([
-      'demo',
-      profile,
-      env.cpu,
-      env.cpus,
-      env.memory_bytes,
-    ]);
   if (!known || record.hosted === 'yes' || profile === 'paper_separated_vms')
     return JSON.stringify([
       UNRECORDED,
@@ -42,15 +34,14 @@ export function hostKey(record: PublishedRecord, phase = 'prod') {
 /** A host whose capacity is not recorded compares with nothing else. */
 export const isUnrecordedHost = (key: string) =>
   key.startsWith(`["${UNRECORDED}"`);
-export function hostLabel(record: PublishedRecord, phase: string) {
+export function hostLabel(record: PublishedRecord) {
   const env = record.environment ?? {};
   if (
-    !(phase === 'local' && record.demo) &&
-    (record.hosted === 'yes' ||
-      record.execution_profile === 'paper_separated_vms')
+    record.hosted === 'yes' ||
+    record.execution_profile === 'paper_separated_vms'
   )
     return `${record.system}, server CPU not recorded`;
-  if (isUnrecordedHost(hostKey(record, phase)))
+  if (isUnrecordedHost(hostKey(record)))
     return `${record.machine}, CPU not recorded, ${record.system}`;
   return `${env.cpu}, ${env.cpus} logical CPUs, ${gib(env.memory_bytes)}, ${PROFILE_LABELS[record.execution_profile]}`;
 }
@@ -59,7 +50,7 @@ export function hostsFor(bootstrap: Bootstrap) {
   return [
     ...new Map(
       [...bootstrap.macroCampaigns, ...bootstrap.verbs].map((record) => [
-        hostKey(record, bootstrap.phase),
+        hostKey(record),
         record,
       ]),
     ).entries(),

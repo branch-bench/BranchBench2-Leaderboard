@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import {
+  installBenchmarkFixtures,
+  installVerbFixture,
+} from './browser-fixtures';
 
 test('classic bundles render directly from generated files', async ({
   page,
@@ -11,7 +15,10 @@ test('classic bundles render directly from generated files', async ({
     pathToFileURL(resolve('leaderboard/.site/local/index.html')).href +
       '#agent-workflows',
   );
-  await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('#macro-table tbody')).toContainText(
+    'No macrobenchmark results for this host configuration.',
+  );
   await page.getByRole('tab', { name: 'Microbench' }).click();
   await expect(page.locator('.micro-operations')).toHaveCount(0);
   await expect(page.locator('#micro-view').getByRole('status')).toContainText(
@@ -28,6 +35,7 @@ test('explorer navigation preserves copied host links and heading focus', async 
   page,
   context,
 }) => {
+  await installBenchmarkFixtures(context);
   await page.goto('/#agent-workflows');
   await page
     .getByRole('combobox', { name: 'Host CPU configuration', exact: true })
@@ -50,12 +58,13 @@ test('explorer navigation preserves copied host links and heading focus', async 
   await expect(page.locator('#leaderboard-title')).toHaveText('Six scenarios');
   await page.locator('#nav-board').click();
   await expect(page.locator('#leaderboard-title')).toBeFocused();
-  await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
 });
 
 test('the timetable keeps its sideways scroll across explorer navigation and resets after a suite switch', async ({
   page,
 }) => {
+  await installBenchmarkFixtures(page);
   // The phone layout fixes the timetable wider than the screen. The brand and footer links stay visible at this width.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#agent-workflows');
@@ -76,7 +85,7 @@ test('the timetable keeps its sideways scroll across explorer navigation and res
     .click();
   await expect(page.locator('#workflow-name')).toBeVisible();
   await page.getByRole('link', { name: 'BranchBench2 home' }).click();
-  await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
   await expect
     .poll(() => scroller.evaluate((element) => element.scrollLeft))
     .toBe(180);
@@ -90,11 +99,12 @@ test('the timetable keeps its sideways scroll across explorer navigation and res
 test('loading existing entry links does not rewrite their hashes', async ({
   page,
 }) => {
+  await installBenchmarkFixtures(page);
   const entries: readonly (readonly [string, string, number])[] = [
-    ['', '#macro-table tbody tr', 10],
-    ['#leaderboard', '#macro-table tbody tr', 10],
-    // Nine ranked systems, the "Not ranked" heading and one unranked system.
-    ['#ranking?workflow=ops_agent', '#ranking-view .rank-t tbody tr', 11],
+    ['', '#macro-table tbody tr', 8],
+    ['#leaderboard', '#macro-table tbody tr', 8],
+    // Seven ranked systems, the "Not ranked" heading and one unranked system.
+    ['#ranking?workflow=ops_agent', '#ranking-view .rank-t tbody tr', 9],
     ['#microbench?sort=branch', '#micro-view', 1],
   ];
   for (const [hash, rows, count] of entries) {
@@ -107,6 +117,7 @@ test('loading existing entry links does not rewrite their hashes', async ({
 test('missing optional macro data does not blank the microbenchmark', async ({
   page,
 }) => {
+  await installVerbFixture(page);
   await page.route('**/macro-data.js', (route) =>
     route.fulfill({ contentType: 'application/javascript', body: '' }),
   );

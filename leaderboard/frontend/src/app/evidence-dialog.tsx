@@ -35,7 +35,6 @@ export function EvidenceDialog({
     opener?.focus();
   };
   const view = evidence && macroEvidence(evidence);
-  const record = evidence?.campaign;
   return (
     <dialog
       ref={ref}
@@ -87,11 +86,7 @@ export function EvidenceDialog({
         {view?.body}
       </div>
       <footer className="dialog-foot">
-        <span>
-          {record?.demo
-            ? record.note
-            : 'Recorded measurements and run provenance.'}
-        </span>
+        <span>Recorded measurements and run provenance.</span>
         {view?.source && (
           <a
             className="link"

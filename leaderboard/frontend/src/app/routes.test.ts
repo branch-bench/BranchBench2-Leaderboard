@@ -25,7 +25,7 @@ const environment = {
 const alpha: VerbRecord = {
   system: 'Alpha',
   machine: 'bench-01',
-  source: 'alpha/results/20261111/bench-01.json',
+  source: 'alpha/verbs/20261111/bench-01.json',
   version: '1',
   hosted: 'no',
   execution_profile: 'local_single_host',
@@ -50,7 +50,7 @@ const beta: VerbRecord = {
   hosted: 'yes',
   tags: ['SQL'],
   environment: { ...environment, cpus: 16 },
-  source: 'beta/results/20261111/bench-02.json',
+  source: 'beta/verbs/20261111/bench-02.json',
 };
 const attempts = Object.fromEntries(
   workflows.map((key) => [

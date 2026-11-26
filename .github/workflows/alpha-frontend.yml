@@ -42,9 +42,10 @@ jobs:
       - name: Deploy frontend code to nginx
         run: |
           if [ -f /var/www/html/data.js ]; then
-            find leaderboard/.site/alpha -type f \( -name data.js -o -name macro-data.js -o -path '*/results/*' -o -path '*/macro/*' -o -path '*/verbs/*' \) -delete
+            find leaderboard/.site/alpha -type f \( -name data.js -o -name macro-data.js -o -path '*/macro/*' -o -path '*/verbs/*' \) -delete
           fi
           cp -a leaderboard/.site/alpha/. /var/www/html/
+          find /var/www/html -mindepth 2 -maxdepth 2 -type d -name results -prune -exec rm -rf -- {} +
           rm -f -- /var/www/html/js/{vendor,controls,dom,details,scenes,micro,macro,hardware,matrix,analysis,app}.js
           rm -f -- /var/www/html/{vendor.css,architecture.html} /var/www/html/fonts/{roboto-latin-variable.woff2,Roboto-OFL.txt}
           rm -rf -- /var/www/html/workflow-diagrams

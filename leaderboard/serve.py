@@ -7,9 +7,9 @@ From the repository root:
 
 All assemble the phase's site first (leaderboard.site), then serve only that
 directory. Production serves index.html, styles.css, the two data
-files, the page scripts, the six workflow diagram PNGs and the published raw records.
+files, the page scripts and the published raw records.
 It has no wizard or launcher routes. Alpha serves the same pages with every validated
-record, without mock rows or launcher routes. Local adds run.html, architecture.html and the launcher.
+record and no launcher routes. Local adds run.html, architecture.html and the launcher.
 """
 
 import argparse
@@ -24,13 +24,12 @@ from urllib.parse import unquote, urlsplit
 
 from leaderboard import site
 from leaderboard.connector import system_catalog
-from leaderboard.validate import BOARD, MACHINE_RE
-from leaderboard.validate_macro import ATTEMPT_RE, CAMPAIGN_FILE_RE, PRESETS, SCENARIOS
+from leaderboard.validation import BOARD, MACHINE_RE
+from leaderboard.validate_macro import ATTEMPT_RE, CAMPAIGN_FILE_RE, PRESETS
 
 ROOT = BOARD.parent
 PYTHON = str(ROOT / ".venv/bin/python") if (ROOT / ".venv/bin/python").exists() else sys.executable
 STATIC = {phase: {"/", "/data.js", "/macro-data.js", *(f"/{rel}" for rel in site.PAGES[phase])} for phase in site.PHASES}
-SUITES = ("micro", "macro")
 BUILD = ["-m", "leaderboard.site", "--phase", "local"]  # the wizard only runs in the local phase
 
 
@@ -51,12 +50,11 @@ def macro_commands(config: dict, systems: list, machine: str, catalog: dict[str,
 
 
 def script_for(config: dict) -> str:
-    systems, machine, location = config.get("systems"), config.get("machine"), config.get("location", "")
+    systems, machine = config.get("systems"), config.get("machine")
     catalog = system_catalog()
     runnable = system_catalog(runnable=True)
-    suite = config.get("suite", "micro")
-    if not isinstance(suite, str) or suite not in SUITES:
-        raise ValueError("Choose the microbench or the agent-workflow suite.")
+    if config.get("suite") != "macro":
+        raise ValueError("Choose the agent-workflow suite.")
     if (not isinstance(systems, list) or not 1 <= len(systems) <= len(catalog)
             or any(not isinstance(system, str) or system not in catalog for system in systems)
             or len(set(systems)) != len(systems)):
@@ -65,28 +63,8 @@ def script_for(config: dict) -> str:
         raise ValueError("A selected database has no runnable leaderboard connector.")
     if not isinstance(machine, str) or not MACHINE_RE.fullmatch(machine):
         raise ValueError("Use a valid machine name.")
-    if not isinstance(location, str) or len(location) > 120 or any(ord(c) < 32 or ord(c) == 127 for c in location):
-        raise ValueError("Use a valid client location.")
-    keys = [key for system in systems for key in catalog[system]["credentials"]]
-    if keys and not location.strip():
-        raise ValueError("Enter the client location for managed services.")
     lines = ["#!/bin/bash", "set -e", f"cd {shlex.quote(str(ROOT))}"]
-    if suite == "macro":
-        return "\n".join(lines + macro_commands(config, systems, machine, catalog)) + "\n"
-    if keys:
-        lines += ["", "# Terminal prompts for missing credentials; input is hidden.",
-                  f"for benchmark_key in {' '.join(keys)}; do",
-                  '  if [ -z "${!benchmark_key:-}" ]; then',
-                  '    read -r -s -p "$benchmark_key: " "$benchmark_key"',
-                  "    printf '\\n'", "  fi", '  export "$benchmark_key"', "done"]
-    lines += ["", "# Run one database at a time, then rebuild this machine's leaderboard from validated current-suite results."]
-    for system in systems:
-        args = [PYTHON, "-m", "leaderboard.run", system, "--machine", machine]
-        if catalog[system]["hosted"] == "yes":
-            args += ["--client-location", location.strip()]
-        lines.append(shlex.join(args))
-    lines += [shlex.join([PYTHON, *BUILD])]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + macro_commands(config, systems, machine, catalog)) + "\n"
 
 
 def open_terminal(script: str) -> None:
@@ -125,12 +103,24 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         path = unquote(urlsplit(self.path).path)
         parts = Path(path).parts[1:]
-        result = (len(parts) == 4 and parts[0] in system_catalog() and len(parts[2]) == 8 and parts[2].isdigit()
-                  and ((parts[1] == "results" and parts[3].endswith(".json"))
-                       or (parts[1] == "macro" and parts[3].endswith(".json")
-                           and any(r.fullmatch(parts[3].removesuffix(".json")) for r in (ATTEMPT_RE, CAMPAIGN_FILE_RE)))))
-        demo = self.phase == "local" and len(parts) == 2 and parts[0] == "demo" and parts[1].endswith(".json")
-        if ((path not in STATIC[self.phase] and not result and not demo)
+        result = (
+            len(parts) == 4
+            and parts[0] in system_catalog()
+            and len(parts[2]) == 8
+            and parts[2].isdigit()
+            and parts[3].endswith(".json")
+            and (
+                (parts[1] == "verbs" and ATTEMPT_RE.fullmatch(parts[3].removesuffix(".json")))
+                or (
+                    parts[1] == "macro"
+                    and any(
+                        pattern.fullmatch(parts[3].removesuffix(".json"))
+                        for pattern in (ATTEMPT_RE, CAMPAIGN_FILE_RE)
+                    )
+                )
+            )
+        )
+        if ((path not in STATIC[self.phase] and not result)
                 or not Path(self.translate_path(path)).resolve().is_relative_to((site.SITE / self.phase).resolve())):
             self.send_error(404)
             return None

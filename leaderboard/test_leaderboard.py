@@ -16,8 +16,8 @@ from pathlib import Path
 from unittest import mock
 
 from leaderboard import aws_worker
-from leaderboard.build import build
 from leaderboard.connector import (
+    BOARD,
     Connector,
     connector_names,
     load_connector,
@@ -25,144 +25,11 @@ from leaderboard.connector import (
     parse_system,
     system_catalog,
     system_dir,
-    system_identity,
 )
-from leaderboard.run import RunError, clean_up, scrub
-from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256, validate
 from leaderboard.verbs import VERBS_SUITE
-from microbench.datagen import DynamicDataGenerator
 from microbench.verbs.grid import BASE, VERBS, points_for_run
 
 ENGINE = {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/branch-bench/BranchBench2.git", "commit": "2" * 40}
-ITEM_DDL = """CREATE TABLE item (
-    i_id INT NOT NULL,
-    i_im_id INT,
-    i_name VARCHAR(24),
-    i_price DECIMAL(5, 2),
-    i_data VARCHAR(50),
-    PRIMARY KEY (i_id)
-);"""
-
-
-class RowGenerator(unittest.TestCase):
-    def test_generated_item_rows_fit_the_columns(self) -> None:
-        gen = DynamicDataGenerator(ITEM_DDL)
-        for _ in range(200):
-            row = gen.generate_row()
-            self.assertLessEqual(row["i_price"], 999.99)
-            self.assertLessEqual(len(row["i_name"]), 24)
-            self.assertLessEqual(len(row["i_data"]), 50)
-
-
-class ResultFiles(unittest.TestCase):
-    """The validator and the build, on a scratch copy of the board."""
-
-    def setUp(self) -> None:
-        self.board = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.board)
-        shutil.copy(BOARD / "suite.json", self.board)
-        self.suite = json.loads((BOARD / "suite.json").read_text())
-
-    def payload(self, date: str = "2026-09-30", **changes) -> dict:
-        meta = system_identity(load_system("dolt"))
-        return {"schema_version": SCHEMA_VERSION, "run_id": "0123abcd", **meta, "date": date, "machine": "box",
-                "version": "0.54.10", "suite": self.suite["suite"], "suite_sha256": sha256(BOARD / "suite.json"),
-                "seed": self.suite["seed"], "commit": "0" * 40, "dirty": False,
-                "dataset_sha256": self.suite["dataset"]["sha256"], "python": "3.13.14", "lock_sha256": "0" * 64,
-                "engine": ENGINE, "provision_time": 0.07, "load_time": 2.3,
-                "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]], **changes}
-
-    def write(self, payload: dict, day_dir: str = "20260930", system: str = "dolt") -> Path:
-        path = self.board / system / "results" / day_dir / "box.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload))
-        return path
-
-    def test_valid_file_passes(self) -> None:
-        self.assertEqual(validate(self.write(self.payload()), self.board), [])
-
-    def test_recorded_host_environment_is_validated(self) -> None:
-        environment = {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30}
-        self.assertEqual(validate(self.write(self.payload(environment=environment)), self.board), [])
-        for field, value in (("cpu", ""), ("cpus", True), ("cpus", -1), ("memory_bytes", 0)):
-            with self.subTest(field=field, value=value):
-                problems = validate(self.write(self.payload(environment={**environment, field: value})), self.board)
-                self.assertTrue(any(f"environment.{field}" in problem for problem in problems))
-        problems = validate(self.write(self.payload(environment={"cpus": 8})), self.board)
-        self.assertIn("environment must hold cpu, cpus, and memory_bytes", problems)
-
-    def test_bad_files_are_rejected(self) -> None:
-        good = self.payload()["result"]
-        cases = {  # label: file, date directory, the problem it must report
-            "a short row": (self.payload(result=[good[0][:2], *good[1:]]), "20260930", "rows of 3 tries"),
-            "a wrong suite digest": (self.payload(suite_sha256="0" * 64), "20260930", "suite_sha256 differs"),
-            "a bad date directory": (self.payload(), "2026-09-30", "not a YYYYMMDD date"),
-            "a boolean timing": (self.payload(result=[[True, 0.01, 0.01], *good[1:]]), "20260930", "every try"),
-            "a secret-looking field": (self.payload(version="postgresql://u:pw@host/db"), "20260930", "credential"),
-            "a capped run": (self.payload(max_batch=5), "20260930", "max_batch"),
-            "a dirty run": (self.payload(dirty=True), "20260930", "uncommitted changes"),
-            "a mock posing as a result": (self.payload(mock=True), "20260930", "unexpected keys"),
-        }
-        for label, (payload, day_dir, problem) in cases.items():
-            with self.subTest(label):
-                problems = validate(self.write(payload, day_dir), self.board)
-                self.assertTrue(any(problem in p for p in problems), problems)
-
-    def test_hosted_results_need_their_fields(self) -> None:
-        def hosted(**changes) -> dict:
-            meta = system_identity(load_system("neon"))
-            return self.payload(**{**meta, "region": "aws-us-east-1", "rtt_ms": 12.5, "client_location": "US East",
-                                   "service": {"region": "aws-us-east-1", "pg_version": 17}, **changes})
-
-        self.assertEqual(validate(self.write(hosted(), system="neon"), self.board), [])
-        cases = {  # label: file, system, the problem it must report
-            "no round trip": ({k: v for k, v in hosted().items() if k != "rtt_ms"}, "neon", "missing keys"),
-            "a service key outside the allowlist": (hosted(service={"api_hint": "x"}), "neon", "allowlist"),
-            "hosted fields on a local system": (self.payload(region="us-east-1"), "dolt", "unexpected keys"),
-        }
-        for label, (payload, system, problem) in cases.items():
-            with self.subTest(label):
-                problems = validate(self.write(payload, system=system), self.board)
-                self.assertTrue(any(problem in p for p in problems), problems)
-
-    def test_newest_date_wins(self) -> None:
-        self.write(self.payload("2026-09-29"), "20260929")
-        self.write(self.payload(load_time=9.0))
-        entries, excluded = build(self.board)
-        self.assertEqual([(e["load_time"], e["source"]) for e in entries], [(9.0, "dolt/results/20260930/box.json")])
-        self.assertEqual(excluded, [])
-
-    def test_previous_suite_is_excluded(self) -> None:
-        self.write(self.payload(suite="local-1", suite_sha256="0" * 64))
-        entries, excluded = build(self.board)
-        self.assertEqual(entries, [])
-        self.assertIn("suite differs", excluded[0]["reason"])
-
-    def test_newer_error_hides_older_result(self) -> None:
-        self.write(self.payload("2026-09-29"), "20260929")
-        self.write({"error": "RunError: server failed its check for 60 s"})
-        entries, excluded = build(self.board)
-        self.assertEqual(entries, [])
-        self.assertEqual([e["reason"] for e in excluded], ["RunError: server failed its check for 60 s"])
-
-
-class Runner(unittest.TestCase):
-    def test_runner_has_no_personal_secret_manager_policy(self) -> None:
-        forbidden = "bit" + "warden"
-        self.assertNotIn(forbidden, (BOARD / "run.py").read_text(encoding="utf-8").lower())
-
-    def test_unreadable_journal_is_reported_and_kept(self) -> None:
-        with tempfile.TemporaryDirectory() as runs, mock.patch("leaderboard.run.RUNS", Path(runs)):
-            journal = Path(runs) / "dolt.journal.json"
-            journal.write_text('{"run_id": "1a2b')  # cut short by a kill mid-write
-            self.assertIsInstance(clean_up("dolt", load_connector("dolt")), ValueError)
-            self.assertTrue(journal.exists())
-
-    def test_errors_never_carry_a_uri_password(self) -> None:
-        self.assertEqual(scrub("connect failed: postgresql://owner:hunter2@ep-1.neon.tech/db?sslmode=require"),
-                         "connect failed: postgresql://owner:***@ep-1.neon.tech/db?sslmode=require")
-
-
 class Connectors(unittest.TestCase):
     def test_every_connector_in_the_repository_fills_the_contract(self) -> None:
         self.assertTrue(connector_names())
@@ -259,9 +126,8 @@ class AwsWorker(unittest.TestCase):
         shutil.copytree(
             BOARD,
             self.board,
-            ignore=shutil.ignore_patterns(".runs", ".site", "results", "macro", "verbs"),
+            ignore=shutil.ignore_patterns(".runs", ".site", "macro", "verbs"),
         )
-        self.suite = json.loads((self.board / "suite.json").read_text())
         patch = mock.patch("leaderboard.aws_worker.resolve_shutdown_bin", return_value="/sbin/shutdown")
         patch.start()
         self.addCleanup(patch.stop)
@@ -605,8 +471,8 @@ class AwsWorker(unittest.TestCase):
                 check_port=lambda scope: int(scope["port"]) == 5433,
             )
 
-        # 3. Unrelated broken historical result on disk does not fail a clean batch
-        broken_historical = self.board / "matrixone" / "results" / "20260101" / "old-box.json"
+        # 3. An unrelated broken historical record does not fail a clean batch.
+        broken_historical = self.board / "matrixone" / "verbs" / "20260101" / "bb_00000001.json"
         broken_historical.parent.mkdir(parents=True, exist_ok=True)
         broken_historical.write_text("{broken json")
 

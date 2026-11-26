@@ -47,11 +47,11 @@ import pyarrow.parquet as pq
 from google.protobuf import text_format
 from google.protobuf.json_format import MessageToDict
 
-from leaderboard import run as micro
+from leaderboard import runtime
 from leaderboard.child import run_engine
 from leaderboard.connector import Connector, child_environment, connector_names, load_connector, load_system, system_dir, system_identity
-from leaderboard.run import RunError, engine_provenance, environment, scrub
-from leaderboard.validate import BOARD, MACHINE_RE, sha256
+from leaderboard.runtime import RunError, engine_provenance, environment, scrub
+from leaderboard.validation import BOARD, MACHINE_RE, sha256
 from leaderboard.validate_macro import (
     ATTEMPT_RE,
     MACRO_SCHEMA_VERSION,
@@ -68,9 +68,9 @@ from leaderboard.validate_macro import (
 from macrobench import task_pb2 as tp
 from macrobench.scenarios.base import is_retryable_error
 
-ROOT = micro.ROOT
-CODE_PATHS = micro.CODE_PATHS
-MACRO_RUNS = micro.RUNS / "macro"
+ROOT = runtime.ROOT
+CODE_PATHS = runtime.CODE_PATHS
+MACRO_RUNS = runtime.RUNS / "macro"
 GRACE = 120  # seconds past its runtime cap the child gets to write its result and exit
 DEADLINES = {"mini": 30.0, "full": 360.0}  # minutes per scenario, setup included
 BRANCH_VERBS = ("BRANCH", "CONNECT", "DELETE", "COMMIT", "DIFF", "SCHEMA_DIFF", "MERGE", "REBASE", "RESET", "REVERT", "LOG")
@@ -105,7 +105,7 @@ def port_answers(scope: dict) -> bool:
 
 def pid_file(system: str) -> Path:
     """Where the system's start script records the server it launched."""
-    return micro.RUNS / f"{system}.pid"
+    return runtime.RUNS / f"{system}.pid"
 
 
 def pid_alive(system: str) -> bool:
@@ -124,7 +124,7 @@ def pid_alive(system: str) -> bool:
 
 def write_journal(system: str, record: dict) -> None:
     """Private, scoped and durable before the child can create anything."""
-    with open(micro.journal(system), "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
+    with open(runtime.journal(system), "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
         json.dump(record, handle)
         handle.flush()
         os.fsync(handle.fileno())
@@ -540,11 +540,11 @@ def verified_cleanup(system: str, server: Connector) -> dict:
     """Delete what the journal names and prove it is gone. The journal is deleted
     only after that proof, so it survives a failed delete, a database that is still
     there, and a check that could not run."""
-    path = micro.journal(system)
+    path = runtime.journal(system)
     if not path.exists():
         return {"status": "verified", "detail": "no journal, nothing to delete"}
     try:
-        with micro.bounded(micro.VENDOR_TIMEOUT, "cleanup"):
+        with runtime.bounded(runtime.VENDOR_TIMEOUT, "cleanup"):
             record = json.loads(path.read_text())
             if record.get("scope") != server.scope():
                 raise RunError("the recovery journal names a different or missing target scope; restore its target before retrying")
@@ -590,7 +590,7 @@ def provenance(snapshot: dict, env: dict) -> dict:
     exec_profile = os.environ.get("DBFORK_EXECUTION_PROFILE") or "local_single_host"
     return {
         "source": {"commit": snapshot["commit"], "dirty": bool(snapshot["status"].strip()),
-                   "changed_during_run": micro.source_snapshot(CODE_PATHS) != snapshot, "source_sha256": source_digest(snapshot)},
+                   "changed_during_run": runtime.source_snapshot(CODE_PATHS) != snapshot, "source_sha256": source_digest(snapshot)},
         "lock_sha256": snapshot["files"][str(ROOT / "uv.lock")],
         "engine": engine_provenance(),
         "python": platform.python_version(),
@@ -682,7 +682,7 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
     for key in keys:
         if not config_path(key, preset).is_file():
             raise RunError(f"no {preset} preset for {key}")
-    snapshot = micro.source_snapshot(CODE_PATHS)
+    snapshot = runtime.source_snapshot(CODE_PATHS)
     if snapshot["status"].strip():
         raise RunError("the working tree has uncommitted changes; commit them first, so every result names the code that produced it")
     if not is_hosted:
@@ -704,20 +704,20 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
     record_path = out / system / "macro" / started.strftime("%Y%m%d") / f"campaign_{campaign['id']}.json"
     identity = system_identity(meta)
     child_env = child_environment(
-        meta, server, PYTHON=sys.executable, DBFORK_STATE_DIR=str(micro.RUNS),
+        meta, server, PYTHON=sys.executable, DBFORK_STATE_DIR=str(runtime.RUNS),
         **({"DBFORK_NATIVE_ONLY": "1"} if native_only else {}),
     )
     published: list[dict] = []
     abort = None
     print(f"campaign {campaign['id']}: {preset} preset, {len(keys)} workflows on {meta['system']}", flush=True)
     write_json(record_path, record)  # the campaign exists before any server or database does
-    with micro.catch_sigterm():
+    with runtime.catch_sigterm():
         try:
             if is_hosted:
                 server.preflight()
             else:
                 try:
-                    micro.start_server(sysdir, child_env)
+                    runtime.start_server(sysdir, child_env)
                 finally:  # start may have launched the server and then failed its check
                     record["server"]["started_here"] = pid_file(system).exists()
             record["version"] = server.version()
@@ -740,8 +740,8 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
         finally:
             if record["server"]["started_here"]:
                 try:
-                    with micro.bounded(micro.STOP_TIMEOUT, "server stop"):
-                        if not micro.lifecycle(sysdir, "stop", child_env):
+                    with runtime.bounded(runtime.STOP_TIMEOUT, "server stop"):
+                        if not runtime.lifecycle(sysdir, "stop", child_env):
                             raise RunError(f"{system}: the server did not stop")
                     record["server"]["stop"] = "stopped"
                 except Exception as e:
@@ -751,7 +751,7 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
                 record["server"]["stop"] = "not_started"
             record["aborted"] = abort
             record["finished"] = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
-            record["source"]["changed_during_run"] = micro.source_snapshot(CODE_PATHS) != snapshot
+            record["source"]["changed_during_run"] = runtime.source_snapshot(CODE_PATHS) != snapshot
             write_json(record_path, record)
             if abort:
                 print(f"campaign {campaign['id']} aborted: {abort}", file=sys.stderr, flush=True)

@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import {installBenchmarkFixtures} from './browser-fixtures.ts';
 
 // Waits until every animation under the element has finished or been cancelled, so checks measure the settled interface.
 const settle = locator => locator.evaluate(async element => {
@@ -7,8 +8,9 @@ const settle = locator => locator.evaluate(async element => {
 });
 
 test.beforeEach(async ({page}) => {
+    await installBenchmarkFixtures(page);
     await page.goto('/#agent-workflows');
-    await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
+    await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
 });
 
 test('library dropdown keeps one CPU configuration across both suites and shared URLs', async ({page}) => {
@@ -20,20 +22,20 @@ test('library dropdown keeps one CPU configuration across both suites and shared
     await host.focus();
     await host.press('Backspace');
     await expect(host).toContainText('8 logical CPUs');
-    await expect(rows).toHaveCount(10);
+    await expect(rows).toHaveCount(8);
     await host.press('Escape');
     await host.click();
     await page.getByRole('option', {name: /16 logical CPUs/}).click();
     await expect(host).toContainText('16 logical CPUs');
-    await expect(rows).toHaveCount(10);
+    await expect(rows).toHaveCount(8);
     await expect(rows.first()).not.toHaveAttribute('data-id', eight);
     const sixteen = await rows.first().getAttribute('data-id');
     await page.getByRole('tab', {name: 'Microbench'}).click();
-    await expect(page.locator('.paper-operations button')).toHaveCount(8);
+    await expect(page.getByRole('table', {name: 'Branching operation costs'}).locator('tbody[aria-label]')).toHaveCount(8);
     await expect(host).toContainText('16 logical CPUs');
     await page.reload();
     await expect(host).toContainText('16 logical CPUs');
-    await expect(page.locator('.paper-operations button')).toHaveCount(8);
+    await expect(page.getByRole('table', {name: 'Branching operation costs'}).locator('tbody[aria-label]')).toHaveCount(8);
     await page.getByRole('tab', {name: 'Macrobench'}).click();
     await expect(host).toContainText('16 logical CPUs');
     await expect(rows.first()).toHaveAttribute('data-id', sixteen);
@@ -46,11 +48,11 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await macro.press('ArrowRight');
     await expect(micro).toBeFocused();
     await expect(micro).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.paper-operations button')).toHaveCount(8);
+    await expect(page.getByRole('table', {name: 'Branching operation costs'}).locator('tbody[aria-label]')).toHaveCount(8);
     await micro.press('Home');
     await expect(macro).toBeFocused();
     await expect(macro).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#macro-table tbody tr')).toHaveCount(10);
+    await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
 
     // Focus opens the host menu on the selected option, and each arrow moves the highlight.
     const host = page.getByRole('combobox', {name: 'Host CPU configuration', exact: true});

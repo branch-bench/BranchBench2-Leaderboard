@@ -1,25 +1,19 @@
-"""Assemble the static leaderboard site for one phase into leaderboard/.site/<phase>.
+"""Assemble the BranchBench2 static site into leaderboard/.site/<phase>.
 
 From the repository root:
     python -m leaderboard.site                  # production: only publish.json's official records
-    python -m leaderboard.site --phase alpha    # DAPLab AWS staging: all validated runs, no mock rows or wizard
+    python -m leaderboard.site --phase alpha    # DAPLab AWS staging: all validated runs, no wizard
     python -m leaderboard.site --phase local    # development: everything the builders find here
     LEADERBOARD_PHASE=alpha python -m leaderboard.site
 
 The phase is website configuration, never measurement provenance: it decides which
 records the generated site carries, and nothing a browser sends can change it.
 
-prod  carries the micro results and the Full campaigns that publish.json names, the
-      raw JSON of those records, index.html, styles.css, the page scripts and the
-      six workflow diagram PNGs. No mock, quick, unvalidated or
-      unselected record, no wizard. Markdown documentation stays in the repository.
-alpha carries what build() and build_macro.build() find (every validated micro result
-      and macro campaign on disk, including mini smoke campaigns) and all raw records,
-      without mock rows, the local macOS wizard or architecture.html.
-local carries what build() and build_macro.build() find: the newest micro result per
-      system and machine (an invalid or failed newest file is listed as excluded), every
-      campaign that passes validation, the wizard and architecture.html, plus two
-      labeled demo CPU cohorts from leaderboard.mock. Demo records stay in .site/local.
+prod carries only the paper microbenchmark records and Full campaigns named in
+     publish.json. It contains no generated examples or local launcher.
+alpha carries every validated paper microbenchmark record and macro campaign on
+      disk, including mini smoke campaigns.
+local carries the same validated records plus the launcher and architecture page.
 
 All phases use the same page and the same ingestion; this module only selects and
 copies. Output goes only to <board>/.site/<phase>: it is prepared in a staging
@@ -39,9 +33,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from leaderboard import build, build_macro, mock, verbs as verbs_lane
+from leaderboard import build_macro, verbs as verbs_lane
 from leaderboard.connector import system_catalog
-from leaderboard.validate import BOARD, MACHINE_RE, validate
+from leaderboard.validation import BOARD
 from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
 
 PHASES = ("prod", "alpha", "local")
@@ -58,10 +52,8 @@ PAGES = {
     "alpha": ("index.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
     "local": ("index.html", "run.html", "js/wizard.js", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
 }
-MICRO_RE = re.compile(r"[a-z0-9_]+/results/\d{8}/" + MACHINE_RE.pattern + r"\.json")
 MACRO_RE = re.compile(r"[a-z0-9_]+/macro/\d{8}/campaign_[0-9a-f]{8}\.json")
 VERBS_RE = verbs_lane.VERBS_RE
-SUITE_FIELDS = {"suite": str, "seed": int, "tries": int, "table": str, "range_size": int, "chain_length": int, "dataset": dict, "rows": list}
 
 
 class SiteError(ValueError):
@@ -74,7 +66,7 @@ def phase(value: str | None = None, env: dict = os.environ) -> str:
     if chosen not in PHASES:
         raise SiteError(f"LEADERBOARD_PHASE (or --phase) must be prod, alpha or local, not {chosen!r}: "
                         "prod publishes only the official records in leaderboard/publish.json; "
-                        "alpha stages every validated run on this machine without mock rows or the local wizard; "
+                        "alpha stages every validated run on this machine without the local wizard; "
                         "local builds the development preview from everything on this machine")
     return chosen
 
@@ -123,31 +115,14 @@ def read_json(board: Path, rel: str, what: str) -> dict:
     return data
 
 
-def read_suite(board: Path) -> dict:
-    """suite.json as the page needs it; the microbench validator checks results against it."""
-    suite = read_json(board, "suite.json", "suite")
-    if (any(not isinstance(suite.get(k), t) or isinstance(suite.get(k), bool) for k, t in SUITE_FIELDS.items())
-            or not isinstance(suite["dataset"].get("row_counts"), dict) or not isinstance(suite["dataset"].get("sha256"), str)
-            or not isinstance(suite["dataset"].get("path"), str) or suite["table"] not in suite["dataset"]["row_counts"]
-            or not all(isinstance(r, dict) and isinstance(r.get("op"), str) and isinstance(r.get("batch"), int) for r in suite["rows"])):
-        raise SiteError("suite.json must hold suite, seed, tries, table, range_size, chain_length, rows of {op, batch} "
-                        "and a dataset with path, sha256 and row_counts that include the table")
-    return suite
-
-
 def read_manifest(board: Path) -> dict[str, list[str]]:
-    """publish.json: exact relative paths of official micro results, macro campaign
-    records, and optional verbs scaling records. Shape and path syntax are checked here;
-    what the paths point at is checked by published()."""
+    """Read exact paths of official paper microbenchmark and macro records."""
     data = read_json(board, "publish.json", "publication manifest")
-    keys = set(data)
-    if not ({"micro", "macro"} <= keys <= {"micro", "macro", "verbs"}) or not all(
+    if set(data) != {"verbs", "macro"} or not all(
         isinstance(v, list) and all(isinstance(s, str) for s in v) for v in data.values()
     ):
-        raise SiteError("publish.json must be an object with lists of strings for micro and macro (and optionally verbs)")
-    data = {**data, "verbs": list(data.get("verbs", []))}
-    for kind, pattern, shape in (("micro", MICRO_RE, "<system>/results/<YYYYMMDD>/<machine>.json"),
-                                 ("macro", MACRO_RE, "<system>/macro/<YYYYMMDD>/campaign_<id>.json"),
+        raise SiteError("publish.json must be an object with lists of strings for verbs and macro")
+    for kind, pattern, shape in (("macro", MACRO_RE, "<system>/macro/<YYYYMMDD>/campaign_<id>.json"),
                                  ("verbs", VERBS_RE, "<system>/verbs/<YYYYMMDD>/bb_<id>.json")):
         for entry in data[kind]:
             if not pattern.fullmatch(entry):
@@ -174,31 +149,17 @@ def published_verbs(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
         raise SiteError(
             "publish.json: verbs records mix different execution_profile values; official verbs results must share one execution profile"
         )
+    if len({entry["machine"] for entry in entries if entry.get("hosted") == "no"}) > 1:
+        raise SiteError(
+            "publish.json: self-hosted verbs records mix different machine labels; official self-hosted verbs results must share one machine"
+        )
     return entries, excluded
 
 
-def published(board: Path, manifest: dict[str, list[str]]) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
-    """The manifest's records out of the shared builders. Every selected micro file
-    must validate; among the selected files of a system and machine the newest is
-    shown, so an unpublished newer run never supersedes an official one, while a
-    newer selected error record still supersedes an older selected success. Only
-    selected campaign records are heads, each named once, and each must pass the
-    builder's validation and be a full run."""
-    for rel in manifest["micro"] + manifest["macro"] + manifest.get("verbs", []):
+def published_macro(board: Path, manifest: dict[str, list[str]]) -> tuple[list[dict], list[dict]]:
+    """Build the selected Full campaign records and reject invalid selections."""
+    for rel in manifest["macro"]:
         plain_file(board, rel)
-    for rel in manifest["micro"]:
-        if problems := validate(board / rel, board):
-            raise SiteError(f"{rel}: invalid: {'; '.join(problems)}; an invalid record is never published")
-    micro, excluded = build.build(board, sources=set(manifest["micro"]))
-    for field in ("commit", "lock_sha256", "python"):
-        if len({e[field] for e in micro}) > 1:
-            raise SiteError(f"publish.json: micro records mix different {field} values; official micro results must share one revision and runtime")
-    if len({e.get("execution_profile", "local_single_host") for e in micro}) > 1:
-        raise SiteError(
-            "publish.json: micro records mix different execution_profile values; official micro results must share one execution profile"
-        )
-    if len({e["machine"] for e in micro if e.get("hosted") == "no"}) > 1:
-        raise SiteError("publish.json: self-hosted micro records mix different machine labels; official self-hosted micro results must share one machine")
     campaigns, macro_excluded = build_macro.build(board, sources=set(manifest["macro"]))
     records = {c["source"]: c for c in campaigns}
     macro = []
@@ -211,18 +172,10 @@ def published(board: Path, manifest: dict[str, list[str]]) -> tuple[list[dict], 
         macro.append(records[rel])
     if len({c["group"] for c in macro if c.get("hosted") == "no"}) > 1:
         raise SiteError("publish.json: macro campaigns mix different comparison groups; official macro campaigns must share one comparison group")
-    return micro, excluded, macro, []
-
-
-def everything(board: Path) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
-    entries, excluded = build.build(board)
-    campaigns, macro_excluded = build_macro.build(board)
-    return entries, excluded, campaigns, macro_excluded
+    return macro, []
 
 
 def raw_files(
-    entries: list[dict],
-    excluded: list[dict],
     campaigns: list[dict],
     macro_excluded: list[dict],
     phase: str,
@@ -232,23 +185,13 @@ def raw_files(
     """The record files the page links to: in prod only validated records and error
     records, in alpha and local every file the builders saw."""
     files = (
-        {e["source"] for e in entries}
-        | {x["source"] for x in excluded}
-        | {c["source"] for c in campaigns}
+        {c["source"] for c in campaigns}
         | {v["source"] for v in verbs_entries}
     )
     files |= {a["source"] for c in campaigns for a in c["attempts"].values()}
     if phase != "prod":
         files |= {x["source"] for x in macro_excluded} | {x["source"] for x in verbs_excluded}
     return files
-
-
-def sidecars(board: Path) -> dict[str, dict]:
-    """Return system metadata from the pinned engine package."""
-    try:
-        return system_catalog()
-    except ValueError as error:
-        raise SiteError(str(error)) from None
 
 
 def output_dir(board: Path, phase: str) -> Path:
@@ -271,40 +214,33 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
     if not board.is_dir():
         raise SiteError(f"{board} is not a directory")
     target = output_dir(board, phase)
-    suite = read_suite(board)
-    catalog = sidecars(board)
-    runnable = system_catalog(runnable=True)
+    try:
+        runnable = system_catalog(runnable=True)
+    except ValueError as error:
+        raise SiteError(str(error)) from None
     if phase == "prod":
         manifest = read_manifest(board)
-        entries, excluded, campaigns, macro_excluded = published(board, manifest)
+        campaigns, macro_excluded = published_macro(board, manifest)
         verbs_entries, verbs_excluded = published_verbs(board, manifest)
     else:
-        entries, excluded, campaigns, macro_excluded = everything(board)
+        campaigns, macro_excluded = build_macro.build(board)
         verbs_entries, verbs_excluded = verbs_lane.build_verbs(board)
     target.parent.mkdir(exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{phase}-", dir=target.parent))
     try:
         macro_suite = {"suite": MACRO_SUITE, "scenarios": SCENARIOS, "outcomes": list(OUTCOMES), "verbs": list(VERBS)}
         js = lambda pairs: "".join(f"const {name} = {json.dumps(value, indent=1)};\n" for name, value in pairs)
-        demo_rows, demo_campaigns, demo_records = mock.demo(suite, catalog) if phase == "local" else ([], [], {})
-        rows = entries + demo_rows
         (staging / "data.js").write_text(
             js((
                 ("site", {"phase": phase}),
-                ("suite", suite),
                 ("systems", runnable),
-                ("data", rows),
-                ("excluded", excluded),
                 ("verbs", verbs_entries),
                 ("verbsGrid", verbs_grid()),
                 ("verbsExcluded", verbs_excluded),
             ))
         )
-        (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns + demo_campaigns), ("macroExcluded", macro_excluded))))
-        for rel, record in demo_records.items():
-            (staging / rel).parent.mkdir(exist_ok=True)
-            (staging / rel).write_text(json.dumps(record, indent=2) + "\n")
-        for rel in [*PAGES[phase], *sorted(raw_files(entries, excluded, campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
+        (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns), ("macroExcluded", macro_excluded))))
+        for rel in [*PAGES[phase], *sorted(raw_files(campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):
                 (staging / rel).write_text(stamped(board, plain_file(board, rel).read_text()))
@@ -340,9 +276,9 @@ def main(argv: list[str] | None = None) -> int:
     except SiteError as e:
         print(f"site: {e}", file=sys.stderr)
         return 2
-    data = json.loads(re.search(r"^const data = (.*?);\n^const", (target / "data.js").read_text(), re.S | re.M).group(1))
+    data = json.loads(re.search(r"^const verbs = (.*?);\n^const", (target / "data.js").read_text(), re.S | re.M).group(1))
     campaigns = (target / "macro-data.js").read_text().count('"campaign_id":')
-    print(f"{target}: {chosen} site, {len(data)} microbench entries, {campaigns} campaigns")
+    print(f"{target}: {chosen} site, {len(data)} paper microbenchmark records, {campaigns} campaigns")
     return 0
 
 

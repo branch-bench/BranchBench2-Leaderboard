@@ -8,7 +8,7 @@ dependencies = [
     # results record this revision; an editable or path install is rejected.
     "db-fork @ git+https://github.com/branch-bench/BranchBench2.git@3509322386b25fbdd55d653f9cff593e235fbaf2",
     "protobuf>=6.31.1,<7",  # Effective workload configs are textprotos
-    "psycopg2-binary",  # Direct SQL checks in the leaderboard runner
+    "psycopg2-binary",  # Deadline-bounded server readiness checks
     "pyarrow>=22,<23",  # run_macro reads the child's parquet evidence
 ]
 

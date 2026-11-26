@@ -19,40 +19,11 @@ from dblib.systems.dolt_mysql import adapter as dolt_mysql
 from dblib.systems.file_copy import adapter as file_copy
 from dblib.systems.matrixone import adapter as matrixone
 from dblib.systems.seekdb import adapter as seekdb
-from leaderboard import run as runner
+from leaderboard import runtime as runner
 from leaderboard.connector import load_connector, system_dir
 
 
 class Recovery(unittest.TestCase):
-    def test_scope_mismatch_and_legacy_journals_are_kept(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runner, "RUNS", Path(folder)):
-            server = mock.Mock()
-            server.scope.return_value = {"project_id": "B"}
-            path = runner.journal("tiger")
-            for scope in ({"project_id": "A"}, None):
-                path.write_text(json.dumps({"name": "bb_1234abcd", "scope": scope}))
-                self.assertIsInstance(runner.clean_up("tiger", server), runner.RunError)
-                self.assertTrue(path.exists())
-            server.delete.assert_not_called()
-            server.scope.return_value = {"project_id": "A"}
-            path.write_text(json.dumps({"name": "bb_1234abcd", "scope": server.scope()}))
-            self.assertIsNone(runner.clean_up("tiger", server))
-            server.delete.assert_called_once_with("bb_1234abcd")
-            self.assertFalse(path.exists())
-
-    def test_unlink_failure_is_reported_and_kept(self):
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runner, "RUNS", Path(folder)):
-            server = mock.Mock()
-            server.scope.return_value = {"host": "localhost"}
-            path = runner.journal("dolt")
-            path.write_text(json.dumps({"name": "bb_1234abcd", "scope": server.scope()}))
-            with mock.patch.object(Path, "unlink", side_effect=PermissionError("cannot unlink")):
-                self.assertIsInstance(runner.clean_up("dolt", server), PermissionError)
-            self.assertTrue(path.exists())
-            server.exists.return_value = True
-            self.assertIsInstance(runner.clean_up("dolt", server), runner.RunError)
-            self.assertTrue(path.exists())
-
     def test_scopes_identify_actual_targets(self):
         for key, module, host in (
             ("dolt", dolt_pg, "DOLT_HOST"),
@@ -94,12 +65,6 @@ class RunLifecycle(unittest.TestCase):
         self.board = self.root / "leaderboard"
         self.board.mkdir()
         self.sysdir = system_dir("dolt")
-        self.meta = self.sysdir / "system.json"
-        self.dump = self.root / "dump.sql"
-        self.dump.write_text("SELECT 1;")
-        self.suite = self.board / "suite.json"
-        self.suite.write_text(json.dumps({"suite": "test", "seed": 1,
-                                          "dataset": {"path": "dump.sql", "sha256": runner.sha256(self.dump)}}))
         (self.root / "uv.lock").write_text("fixture\n")
         (self.root / "pyproject.toml").write_text("# fixture\n")
         (self.board / ".gitignore").write_text(".runs/\n")
@@ -113,8 +78,7 @@ class RunLifecycle(unittest.TestCase):
             patch = mock.patch.object(runner, attr, value)
             patch.start()
             self.addCleanup(patch.stop)
-        for attr, value in (("start_server", None), ("lifecycle", True), ("measure", ("1", 0, [])),
-                            ("load_connector", self.server), ("engine_resource", self.dump)):
+        for attr, value in (("start_server", None), ("lifecycle", True)):
             patch = mock.patch.object(runner, attr, return_value=value)
             setattr(self, attr, patch.start())
             self.addCleanup(patch.stop)
@@ -123,115 +87,6 @@ class RunLifecycle(unittest.TestCase):
         return subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Test", "-c",
                                "user.email=test@example.invalid", *args], check=True,
                               capture_output=True, text=True).stdout.strip()
-
-    def bench(self, **kwargs):
-        return runner.run("dolt", "box", self.board, None, kwargs.get("allow_dirty", False),
-                          kwargs.get("deadline_min", 1), None)
-
-    def error(self):
-        paths = list((self.board / "dolt" / "results").rglob("box.json"))
-        self.assertEqual(len(paths), 1)
-        return json.loads(paths[0].read_text())["error"]
-
-    def test_success_uses_launch_provenance_and_private_journal(self):
-        before = runner.source_snapshot(runner.CODE_PATHS, self.dump)
-
-        def provision(_):
-            path = runner.journal("dolt")
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(json.loads(path.read_text())["scope"], self.server.scope())
-
-        self.server.provision.side_effect = provision
-        result_path = self.bench()
-        self.assertEqual(result_path.relative_to(self.board).parts[:2], ("dolt", "results"))
-        payload = json.loads(result_path.read_text())
-        self.assertEqual(set(payload["environment"]), {"cpu", "cpus", "memory_bytes"})
-        self.assertEqual(payload["commit"], before["commit"])
-        self.assertEqual(payload["suite_sha256"], before["files"][str(self.suite)])
-        self.assertEqual(payload["lock_sha256"], before["files"][str(self.root / "uv.lock")])
-        self.assertFalse(payload["dirty"])
-        self.assertFalse(runner.journal("dolt").exists())
-
-    def test_changes_to_dirty_inputs_or_head_cannot_publish_success(self):
-        for target in (self.suite, self.dump, self.root / "uv.lock", self.root / "pyproject.toml"):
-            with self.subTest(target=target.name):
-                original = target.read_text()
-                target.write_text(original + "\n")
-                # The dataset must match its suite at launch, unlike other dirty inputs.
-                if target == self.dump:
-                    target.write_text(original)
-                self.server.load.side_effect = lambda *_: target.write_text(target.read_text() + "\n")
-                with self.assertRaisesRegex(runner.RunError, "changed during the run"):
-                    self.bench(allow_dirty=True)
-                self.assertIn("changed during the run", self.error())
-                target.write_text(original)
-        self.server.load.side_effect = lambda *_: self.git("commit", "--allow-empty", "-qm", "new HEAD")
-        with self.assertRaisesRegex(runner.RunError, "changed during the run"):
-            self.bench()
-
-    def test_cleanup_and_stop_errors_still_publish(self):
-        with mock.patch.object(runner, "clean_up", side_effect=[None, PermissionError("cleanup failed")]):
-            self.lifecycle.side_effect = OSError("stop failed")
-            with self.assertRaisesRegex(runner.RunError, "cleanup failed"):
-                self.bench()
-        self.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
-        self.assertIn("cleanup failed", self.error())
-
-    def test_stop_exception_publishes_an_error(self):
-        self.lifecycle.side_effect = OSError("stop failed")
-        with self.assertRaisesRegex(runner.RunError, "stop failed"):
-            self.bench()
-        self.assertIn("stop failed", self.error())
-
-    def test_deadline_covers_startup_and_cleanup_still_runs(self):
-        self.start_server.side_effect = lambda *_: time.sleep(2)
-        with self.assertRaisesRegex(runner.RunError, "deadline"):
-            self.bench(deadline_min=0.001)
-        self.server.provision.assert_not_called()
-        self.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
-        self.assertIn("deadline", self.error())
-
-    def test_cleanup_deadline_retains_journal_and_still_stops(self):
-        self.server.delete.side_effect = lambda *_: time.sleep(2)
-        with mock.patch.object(runner, "VENDOR_TIMEOUT", 0.03), \
-                self.assertRaisesRegex(runner.RunError, "cleanup passed"):
-            self.bench()
-        self.assertTrue(runner.journal("dolt").exists())
-        self.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
-        self.assertIn("cleanup passed", self.error())
-
-    def test_ctrl_c_cleans_up_without_publishing(self):
-        self.measure.side_effect = KeyboardInterrupt
-        with self.assertRaises(KeyboardInterrupt):
-            self.bench()
-        self.server.delete.assert_called_once()
-        self.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
-        self.assertFalse((self.board / "dolt" / "results").exists())
-
-    def test_sigterm_cleans_up_without_publishing(self):
-        self.measure.side_effect = lambda *_: os.kill(os.getpid(), signal.SIGTERM)
-        with self.assertRaises(KeyboardInterrupt):
-            self.bench()
-        self.server.delete.assert_called_once()
-        self.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
-        self.assertFalse((self.board / "dolt" / "results").exists())
-
-    def test_native_only_env_is_rejected_before_start(self):
-        with mock.patch.dict(os.environ, {"DBFORK_NATIVE_ONLY": "1"}):
-            with self.assertRaisesRegex(runner.RunError, "DBFORK_NATIVE_ONLY"):
-                self.bench()
-        self.start_server.assert_not_called()
-
-    def test_hosted_timeout_overrides_existing_pgoptions(self):
-        meta = json.loads(self.meta.read_text())
-        meta["hosted"] = "yes"
-        self.server.region = "test"
-        self.server.service = {}
-        with mock.patch.object(runner, "load_system", return_value=meta), \
-                mock.patch.dict(os.environ, {"PGOPTIONS": "-c statement_timeout=0 -c application_name=bench"}):
-            runner.run("dolt", "box", self.board, None, True, 1, "test location")
-            self.assertTrue(os.environ["PGOPTIONS"].endswith(" -c statement_timeout=120s"))
-            self.assertIn("application_name=bench", os.environ["PGOPTIONS"])
 
     def test_verbs_wrapper_runs_microbench_verbs_with_lifecycle(self):
         from leaderboard import verbs
@@ -409,9 +264,20 @@ class RunLifecycle(unittest.TestCase):
         self.assertEqual(len(written), 1)
         self.assertNotEqual(verbs.validate_verbs(written[0], self.board), [])
 
-        # KeyboardInterrupt during child execution still runs verified_cleanup and server stop
-        self.server.delete.reset_mock()
-        self.lifecycle.reset_mock()
+    def test_sigterm_cleans_up_and_stops_the_verbs_server(self):
+        from leaderboard import verbs
+
+        self.server.version.return_value = "v1.0"
+        self.server.exists.return_value = False
+        self.start_server.side_effect = lambda *_: (
+            runner.RUNS.mkdir(parents=True, exist_ok=True),
+            (runner.RUNS / "dolt.pid").write_text(str(os.getpid())),
+        )
+        previous_sigterm = signal.getsignal(signal.SIGTERM)
+
+        def send_sigterm(*_args, **_kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+
         with (
             mock.patch.object(verbs, "ROOT", self.root),
             mock.patch.object(verbs.run_macro, "ROOT", self.root),
@@ -420,12 +286,13 @@ class RunLifecycle(unittest.TestCase):
             mock.patch.object(verbs, "load_connector", return_value=self.server),
             mock.patch.object(verbs.run_macro, "port_answers", return_value=False),
             mock.patch.object(verbs.run_macro, "pid_alive", return_value=False),
-            mock.patch.object(verbs, "launch_verbs_child", side_effect=KeyboardInterrupt),
+            mock.patch.object(verbs, "launch_verbs_child", side_effect=send_sigterm),
         ):
             with self.assertRaises(KeyboardInterrupt):
                 verbs.run("dolt", 1, "box", self.board, verbs=["branch"])
         self.assertGreaterEqual(self.server.delete.call_count, 1)
         self.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
+        self.assertIs(signal.getsignal(signal.SIGTERM), previous_sigterm)
 
     def test_launch_verbs_child_kills_sigterm_ignoring_descendants_and_validates_reps_and_profile(self):
         import sys

@@ -43,6 +43,8 @@ class Workflows(unittest.TestCase):
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
         self.assertIn("leaderboard.engine_pr", workflow)
         self.assertIn('--engine-commit "$ENGINE_COMMIT"', workflow)
+        self.assertIn("timeout-minutes: 360", workflow)
+        self.assertIn("--batch-deadline-min 300", workflow)
         self.assertIn("leaderboard/.runs/pr-results/${{ steps.pr.outputs.sha }}", workflow)
         self.assertIn("steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success'", workflow)
         self.assertIn("if-no-files-found: error", workflow)
@@ -81,12 +83,12 @@ class Workflows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             data, target = root / "alpha data", root / "published site"
-            generated = ("data.js", "macro-data.js", "dolt/results/20261111/box.json", "dolt/macro/20261111/campaign_00000001.json")
+            generated = ("data.js", "macro-data.js", "dolt/verbs/20261111/bb_00000001.json", "dolt/macro/20261111/campaign_00000001.json")
             for relative in generated:
                 path = data / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(f"new {relative}")
-            kept = {relative: f"existing {relative}" for relative in ("index.html", "js/leaderboard.js", "dolt/results/20261101/box.json")}
+            kept = {relative: f"existing {relative}" for relative in ("index.html", "js/leaderboard.js", "dolt/verbs/20261101/bb_00000001.json")}
             for relative, content in {**kept, "data.js": "old data"}.items():
                 path = target / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -114,7 +116,17 @@ class Workflows(unittest.TestCase):
         self.assertIn("ref: main", workflow)
         self.assertIn("python -m leaderboard.site --phase alpha", workflow)
         self.assertIn("/var/www/html", workflow)
-        for command in ("pull_request:", "leaderboard.run", "aws ", "aws_alpha", "ssh ", "scp ", "rsync ", "s3"):
+        for command in (
+            "pull_request:",
+            "leaderboard.verbs",
+            "leaderboard.run_macro",
+            "aws ",
+            "aws_alpha",
+            "ssh ",
+            "scp ",
+            "rsync ",
+            "s3",
+        ):
             self.assertNotIn(command, workflow)
 
     def test_alpha_frontend_cleanup_removes_only_retired_files_after_copy(self) -> None:
@@ -123,10 +135,11 @@ class Workflows(unittest.TestCase):
         commands = textwrap.dedent(deployment.split("          chmod 755", 1)[0])
         self.assertLess(commands.index("cp -a "), commands.index("rm -f -- "))
         self.assertLess(commands.index("cp -a "), commands.index("rm -rf -- "))
+        self.assertIn("-type d -name results -prune -exec rm -rf -- {} +", commands)
         scripts = ("vendor", "controls", "dom", "details", "scenes", "micro", "macro", "hardware", "matrix", "analysis", "app")
         retired = (*(f"js/{name}.js" for name in scripts), "vendor.css", "architecture.html", "workflow-diagrams/rl_env.png",
                    "fonts/roboto-latin-variable.woff2", "fonts/Roboto-OFL.txt")
-        runtime = ("data.js", "macro-data.js", "dolt/results/20261111/box.json", "dolt/macro/20261111/bb_00000001.json", "dolt/verbs/20261111/bb_00000002.json")
+        runtime = ("data.js", "macro-data.js", "dolt/macro/20261111/bb_00000001.json", "dolt/verbs/20261111/bb_00000002.json")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             staged, target = root / "staged site", root / "published site"
@@ -143,11 +156,15 @@ class Workflows(unittest.TestCase):
                 path = target / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("retired")
+            legacy = target / "dolt" / "results" / "20261027" / "legacy.json"
+            legacy.parent.mkdir(parents=True)
+            legacy.write_text("legacy")
             script = commands.replace("leaderboard/.site/alpha", shlex.quote(str(staged))).replace("/var/www/html", shlex.quote(str(target)))
             result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             for relative in retired:
                 self.assertFalse((target / relative).exists(), relative)
+            self.assertFalse(legacy.exists(), "the deployed host must not retain legacy connector records")
             for relative, content in preserved.items():
                 self.assertEqual((target / relative).read_text(), content, relative)
             for relative in ("js/leaderboard.js", "js/wizard.js"):

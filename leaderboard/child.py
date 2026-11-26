@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from dblib.target import PreparedTarget
 from leaderboard.connector import load_connector, load_system
-from leaderboard.run import RunError
+from leaderboard.runtime import RunError
 
 
 def run_engine(system: str, database: str, engine: Callable[[PreparedTarget, str], object]) -> object:

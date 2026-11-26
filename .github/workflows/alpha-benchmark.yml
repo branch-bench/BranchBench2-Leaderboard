@@ -33,7 +33,7 @@ concurrency:
 jobs:
   alpha:
     runs-on: [self-hosted, branchbench-controller]
-    timeout-minutes: 90
+    timeout-minutes: 360
     env:
       AWS_PROFILE: daplab
       AWS_REGION: us-east-1
@@ -108,7 +108,7 @@ jobs:
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
-            --systems "$BENCHMARK_SYSTEMS" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 60 \
+            --systems "$BENCHMARK_SYSTEMS" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 300 \
             --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE"
 
       - name: Hand the generated alpha data to the frontend runner
@@ -120,7 +120,6 @@ jobs:
           path: |
             leaderboard/.site/alpha/data.js
             leaderboard/.site/alpha/macro-data.js
-            leaderboard/.site/alpha/*/results/*/*.json
             leaderboard/.site/alpha/*/macro/*/*.json
             leaderboard/.site/alpha/*/verbs/*/*.json
           include-hidden-files: true

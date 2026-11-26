@@ -208,7 +208,6 @@ function EvidencePanel({
           {row.system}
         </h2>
         <p>{spec.name}</p>
-        {row.demo && <p className="demo-note">{row.note}</p>}
       </div>
       {time !== null ? (
         <div className="reading">

@@ -40,7 +40,7 @@ from typing import Any, Callable
 
 from leaderboard import site
 from leaderboard.connector import system_catalog
-from leaderboard.validate import BOARD, MACHINE_RE
+from leaderboard.validation import BOARD, MACHINE_RE
 
 ROOT = BOARD.parent
 RUNS = BOARD / ".runs"
@@ -1491,7 +1491,7 @@ def restore_alpha_records(
         if (
             len(parts) < 4
             or parts[0] not in systems
-            or parts[1] not in ("results", "macro", "verbs")
+            or parts[1] not in ("macro", "verbs")
             or not key.endswith(".json")
             or not re.fullmatch(r"[A-Za-z0-9_./-]+", key)
             or ".." in parts
@@ -1613,7 +1613,7 @@ def publish_alpha_frontend(
     target = board / ".site" / "alpha"
     relative_paths = [Path("data.js"), Path("macro-data.js")]
     for name in system_catalog():
-        for kind in ("results", "macro", "verbs"):
+        for kind in ("macro", "verbs"):
             relative_paths.extend(
                 path.relative_to(target)
                 for path in sorted((target / name / kind).glob("*/*.json"))
@@ -1774,7 +1774,6 @@ _GIT_CLEAN_PATHSPECS = (
     "leaderboard",
     "pyproject.toml",
     "uv.lock",
-    ":!leaderboard/*/results/*",
     ":!leaderboard/*/macro/*",
     ":!leaderboard/*/verbs/*",
     ":!leaderboard/.runs/*",
@@ -2085,13 +2084,12 @@ def run_alpha_benchmarks(
             run_res = cmd_runner(ssh_run_cmd, input=env_stdin, text=True)
         else:
             run_res = cmd_runner(ssh_run_cmd)
-        # 4. Pull results, macro, and verbs records back to local leaderboard/ even if a benchmark step failed
+        # 4. Pull macro and paper microbenchmark records back even if a step failed.
         board.mkdir(parents=True, exist_ok=True)
         pull_cmd = [
             "rsync",
             *(["-rz", "--max-size=16m"] if engine_commit else ["-az"]),
             "--include=*/",
-            f"--include=*/results/*/{machine_label}.json" if engine_commit else "--include=*/results/***",
             "--include=*/macro/***",
             "--include=*/verbs/***",
             "--exclude=*",
@@ -2544,7 +2542,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--lane", choices=("all", "micro", "macro"), default="all", help="Benchmark lanes to run (default: all)")
     run_p.add_argument("--systems", default="", help="Space- or comma-separated systems to benchmark")
     run_p.add_argument("--engine-commit", default="", help="Run this engine Git SHA only on the worker; retain PR artifacts without publication")
-    run_p.add_argument("--client-location", default="", help="Client location label when benchmarking hosted systems")
+    run_p.add_argument("--client-location", default="", help="Non-empty hosted-system opt-in; this value is not stored in benchmark records")
     run_p.add_argument("--batch-deadline-min", type=float, default=300.0, help="Batch wall-clock timeout in minutes")
     run_p.add_argument("--profile-mode", choices=("economic", "paper"), default="economic", help="Execution profile: 'economic' (default 1-VM sequential) or 'paper'")
     run_p.add_argument("--no-deploy-site", action="store_true", help="Build .site/alpha locally without syncing to S3")

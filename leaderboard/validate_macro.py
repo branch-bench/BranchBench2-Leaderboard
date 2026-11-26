@@ -28,7 +28,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from leaderboard.connector import load_system, system_catalog
-from leaderboard.validate import BOARD, IDENTITY, MACHINE_RE, engine_problems, has_type, parse_day, sha256
+from leaderboard.validation import BOARD, IDENTITY, MACHINE_RE, engine_problems, has_type, parse_day, sha256
 
 
 def setup_outcome(stats: dict) -> str | None:

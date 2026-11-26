@@ -21,12 +21,9 @@ export interface PublishedRecord {
   readonly tags: readonly string[];
   readonly environment?: Environment;
   readonly execution_profile: string;
-  readonly region?: string;
   readonly commit?: string;
   readonly date?: string;
   readonly started?: string;
-  readonly demo?: boolean;
-  readonly note?: string;
 }
 export interface ExcludedRecord {
   readonly system?: string;

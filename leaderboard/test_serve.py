@@ -14,40 +14,9 @@ from unittest import mock
 
 from leaderboard import serve, site
 from leaderboard.test_site import Board, FULL
-from leaderboard.validate_macro import SCENARIOS
 
 
 class Launcher(unittest.TestCase):
-    def test_script_executes_in_order_quotes_inputs_and_stops_on_failure(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            log, executable = root / "calls.jsonl", root / "fake python"
-            executable.write_text(f"#!{sys.executable}\nimport json, os, sys\n"
-                                  f"with open({str(log)!r}, 'a') as f: f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-                                  "sys.exit(7 if os.environ.get('FAIL_SYSTEM') in sys.argv else 0)\n")
-            executable.chmod(0o700)
-            location = "O'Brien $(touch should-not-exist)"
-            config = {"systems": ["dolt_mysql", "neon", "dolt"], "machine": "bench-01", "location": location}
-            with mock.patch.object(serve, "ROOT", root), mock.patch.object(serve, "BOARD", root), \
-                    mock.patch.object(serve, "PYTHON", str(executable)):
-                script = serve.script_for(config)
-            env = {k: v for k, v in os.environ.items() if k not in ("NEON_API_KEY_ORG", "FAIL_SYSTEM")}
-            # Prompts read secrets from stdin, never from shell source or process arguments.
-            process = subprocess.run(["/bin/bash"], input=script, text=True, capture_output=True,
-                                     env={**env, "NEON_API_KEY_ORG": "test-only"})
-            self.assertEqual(process.returncode, 0, process.stderr)
-            calls = [json.loads(line) for line in log.read_text().splitlines()]
-            self.assertEqual([args[2] for args in calls[:3]], config["systems"])
-            self.assertNotIn("--client-location", calls[0])
-            self.assertEqual(calls[1][-2:], ["--client-location", location])
-            self.assertEqual(calls[3:], [["-m", "leaderboard.site", "--phase", "local"]], "the wizard rebuilds the development site only")
-            self.assertFalse((root / "should-not-exist").exists())
-            log.unlink()
-            process = subprocess.run(["/bin/bash", "-c", script], input="test-only\n", text=True,
-                                     capture_output=True, env={**env, "FAIL_SYSTEM": "neon"})
-            self.assertEqual(process.returncode, 7)
-            self.assertEqual(len(log.read_text().splitlines()), 2, 'Failure prevents later runs and rebuilding')
-
     def test_macro_script_rebuilds_after_a_failed_run_and_keeps_its_status(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -100,23 +69,24 @@ class Launcher(unittest.TestCase):
         for invalid in ({"preset": "huge"}, {"suite": "nano"},
                         # Shapes that used to raise TypeError before the membership test.
                         {"preset": ["mini"]}, {"preset": {}}, {"suite": []},
-                        {"systems": [["dolt"]]}, {"machine": ["bench-01"]}, {"location": {}}):
+                        {"systems": [["dolt"]]}, {"machine": ["bench-01"]}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 serve.script_for({**base, **invalid})
         with self.assertRaisesRegex(ValueError, "local"):
-            serve.script_for({**base, "systems": ["neon"], "location": "US East"})
-        self.assertIn("leaderboard.run", serve.script_for({**base, "suite": "micro"}))
+            serve.script_for({**base, "systems": ["neon"]})
+        with self.assertRaisesRegex(ValueError, "agent-workflow"):
+            serve.script_for({**base, "suite": "micro"})
 
     def test_missing_connectors_cannot_generate_scripts(self):
         for system in ("tiger",):
             with self.subTest(system=system), self.assertRaisesRegex(ValueError, "runnable leaderboard connector"):
-                serve.script_for({"systems": [system], "machine": "bench-01", "location": "US East"})
+                serve.script_for({"systems": [system], "machine": "bench-01", "suite": "macro", "preset": "mini"})
 
     def test_rejects_invalid_configuration_and_passes_script_as_data(self):
-        config = {"systems": ["dolt"], "machine": "bench-01", "location": ""}
+        config = {"systems": ["dolt"], "machine": "bench-01", "suite": "macro", "preset": "mini"}
         for invalid in ({"systems": []}, {"systems": ["dolt", "dolt"]}, {"systems": ["other"]},
                         {"systems": [{}]}, {"systems": "dolt"}, {"machine": "a;touch nope"},
-                        {"machine": "a" * 65}, {"systems": ["neon"]}, {"location": "bad\nlocation"}):
+                        {"machine": "a" * 65}, {"systems": ["neon"]}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 serve.script_for({**config, **invalid})
         script = serve.script_for(config)
@@ -130,7 +100,7 @@ class Launcher(unittest.TestCase):
     def test_http_launch_requires_local_origin_and_exact_reviewed_script(self):
         with Served("local") as served:
             request, launch = served.request, served.launch
-            config = {"systems": ["dolt", "dolt_mysql"], "machine": "test-box", "location": ""}
+            config = {"systems": ["dolt", "dolt_mysql"], "machine": "test-box", "suite": "macro", "preset": "mini"}
             status, data = request("/api/preview", config)
             self.assertEqual(status, 200)
             reviewed = {**config, "script": json.loads(data)["script"]}
@@ -140,22 +110,21 @@ class Launcher(unittest.TestCase):
                 self.assertEqual(request("/api/run", reviewed, headers)[0], 403)
             self.assertEqual(request("/api/run", {**reviewed, "script": "echo injected"})[0], 400)
             self.assertEqual(request("/api/run", ["bad-config"])[0], 400)
-            unsupported = {**config, "systems": ["tiger"], "location": "US East"}
+            unsupported = {**config, "systems": ["tiger"]}
             self.assertEqual(request("/api/preview", unsupported)[0], 400)
             self.assertEqual(request("/api/run", {**unsupported, "script": "echo injected"})[0], 400)
             launch.assert_not_called()
             self.assertEqual(request("/api/run", reviewed)[0], 200)
             launch.assert_called_once_with(reviewed["script"])
-            macro = {**config, "suite": "macro", "preset": "mini"}
-            status, data = request("/api/preview", macro)
+            status, data = request("/api/preview", config)
             self.assertEqual(status, 200)
-            reviewed_macro = {**macro, "script": json.loads(data)["script"]}
+            reviewed_macro = {**config, "script": json.loads(data)["script"]}
             self.assertIn("leaderboard.run_macro", reviewed_macro["script"])
             self.assertIn("leaderboard.site --phase local", reviewed_macro["script"])
             self.assertEqual(request("/api/run", {**reviewed_macro, "preset": "full"})[0], 400, "the reviewed script must match the enums")
             for bad in ({"preset": ["mini"]}, {"suite": {}}, {"systems": [[]]}, {"machine": {}}):
                 with self.subTest(bad=bad):
-                    self.assertEqual(request("/api/preview", {**macro, **bad})[0], 400, "a bad shape is a 400, never a dropped connection")
+                    self.assertEqual(request("/api/preview", {**config, **bad})[0], 400, "a bad shape is a 400, never a dropped connection")
                     self.assertEqual(request("/api/run", {**reviewed_macro, **bad})[0], 400)
             launch.assert_called_once_with(reviewed["script"])
             self.assertEqual(request("/api/run", reviewed_macro)[0], 200)
@@ -177,13 +146,6 @@ class Launcher(unittest.TestCase):
                 self.assertEqual(request("/architecture.html")[0], 200 if local else 404, "the architecture page exists only in local development")
                 self.assertEqual(request("/README.md")[0], 404, "Markdown documentation is not a page")
                 self.assertEqual(request("/requirements/README.md")[0], 404)
-                self.assertEqual(request("/mock/tiger.json")[0], 404, "a mock file is not a record and is never served")
-                for name in ("dolt-8-micro", "dolt-8-campaign", "dolt-8-rl_env"):
-                    status, payload = request(f"/demo/{name}.json")
-                    self.assertEqual(status, 200 if local else 404, "demo evidence is local-only")
-                    if local:
-                        self.assertTrue(json.loads(payload)["demo"])
-                self.assertEqual(request("/demo/")[0], 404)
                 self.assertEqual(request(f"/{board.smoke}")[0], 200 if non_prod else 404, "a smoke campaign is never served by production")
                 self.assertEqual(request(f"/{board.smoke_attempt}")[0], 200 if non_prod else 404)
                 self.assertEqual(request(f"/{board.unpublished}")[0], 200 if non_prod else 404, "a valid result the manifest does not name is not downloadable in production")
@@ -196,30 +158,31 @@ class Launcher(unittest.TestCase):
                 for path in ("/drafts/source.html", "/drafts/draft.png", "/drafts/", "/drafts"):
                     self.assertEqual(request(path)[0], 404, f"{path}: only named files are routes, even if a file is dropped into the output")
                     self.assertEqual(request(path, method="HEAD")[0], 404, path)
-                for path, config in (("/api/preview", {"systems": ["dolt"], "machine": "box", "location": ""}), ("/api/run", {"systems": ["dolt"], "machine": "box", "location": "", "script": "x"})):
+                launcher_config = {"systems": ["dolt"], "machine": "box", "suite": "macro", "preset": "mini"}
+                for path, config in (("/api/preview", launcher_config), ("/api/run", {**launcher_config, "script": "x"})):
                     self.assertEqual(request(path, config)[0], 200 if local and path == "/api/preview" else 400 if local else 404, "no launcher route outside local")
                 served.launch.assert_not_called()
                 for path in ("/.runs/dolt.journal.json", "/.runs/macro/bb_00000000/runner.log", "/dolt/macro/20261010/notes.json", "/dolt/macro/20261010/bb_00000000.parquet",
                              "/serve.py", "/site.py", "/publish.json", "/../.env", "/%2e%2e/.env", "/dolt/macro/20261010/campaign_x.json", "/.site/local/index.html",
-                             f"/../local/{board.smoke}", "/suite.json", "/dolt/system.json"):
+                             f"/../local/{board.smoke}", "/dolt/system.json"):
                     self.assertEqual(request(path)[0], 404, path)
                     self.assertEqual(request(path, method="HEAD")[0], 404, path)
                 self.assertEqual(request("/", headers={"Host": "other.example"})[0], 403)
 
 
 def scratch_board() -> Board:
-    """A board with one published and one unpublished micro result, one published Full campaign and one quick (mini) campaign."""
+    """A board with selected and unselected BranchBench2 records."""
     b = Board()
     b.setUp()
     b.write(b.payload())
-    b.published = "dolt/results/20260930/box.json"
+    b.published = "dolt/verbs/20260930/bb_0123abcd.json"
     b.write(b.payload(system="dolt_mysql"), system="dolt_mysql")
-    b.unpublished = "dolt_mysql/results/20260930/box.json"
+    b.unpublished = "dolt_mysql/verbs/20260930/bb_0123abcd.json"
     b.published_campaign = b.write_campaign(dict(FULL))
     b.published_attempt = "dolt_mysql/macro/20261011/bb_10000000.json"
     b.smoke = b.write_campaign({**FULL, "preset": "mini", "id": "0000a1ff", "started": "2026-10-12T10:00:00+00:00"}, "2")
     b.smoke_attempt = "dolt_mysql/macro/20261012/bb_20000000.json"
-    b.publish({"micro": [b.published], "macro": [b.published_campaign]})
+    b.publish({"verbs": [b.published], "macro": [b.published_campaign]})
     return b
 
 

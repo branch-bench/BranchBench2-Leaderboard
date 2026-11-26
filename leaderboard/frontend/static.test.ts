@@ -140,7 +140,7 @@ describe('architecture and hardware documentation', () => {
     for (const text of [
       'Stage 1',
       'Stage 2',
-      'Connector checks',
+      'Paper microbenchmark',
       'Macrobenchmark lane',
       'Stage 4',
       'Stage 5',

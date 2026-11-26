@@ -12,12 +12,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from leaderboard import build, build_macro, site
-from leaderboard import run as micro
-from leaderboard.connector import connector_names, load_system, system_identity
+from leaderboard import build_macro, runtime, site, verbs
+from leaderboard.connector import connector_names, load_system
 from leaderboard.test_macro import CAMPAIGN, SOURCE, attempt_payload, campaign_record, evidence_summary, good_evidence, outcome
-from leaderboard.validate import BOARD, SCHEMA_VERSION, sha256
+from leaderboard.validation import BOARD
 from leaderboard.validate_macro import SCENARIOS
+from microbench.verbs.grid import BASE, VERBS, points_for_run
 
 FULL = {**CAMPAIGN, "preset": "full", "id": "0000f0ff", "started": "2026-10-11T10:00:00+00:00"}
 
@@ -41,20 +41,18 @@ class Phase(unittest.TestCase):
         website outputs or configuration: none is in the source snapshot, so promoting
         a run cannot change its identity or comparison group."""
         outputs = ("/.site/", "/publish.json", "leaderboard/data.js", "leaderboard/macro-data.js")
-        snapshot = micro.source_snapshot(micro.CODE_PATHS)
+        snapshot = runtime.source_snapshot(runtime.CODE_PATHS)
         self.assertFalse(any(o in f for f in snapshot["files"] for o in outputs), [f for f in snapshot["files"] if any(o in f for o in outputs)])
         self.assertFalse(any(o.strip("/") in line for line in snapshot["status"].splitlines() for o in outputs))
         self.assertTrue(any(f.endswith("leaderboard/site.py") for f in snapshot["files"]), "the assembler's code is still an input")
 
 
 class Board(unittest.TestCase):
-    """A scratch board with suite.json and helpers for both lanes."""
+    """A scratch board with helpers for both BranchBench2 lanes."""
 
     def setUp(self):
         self.board = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.board)
-        shutil.copy(BOARD / "suite.json", self.board)
-        self.suite = json.loads((BOARD / "suite.json").read_text())
         for name in site.PAGES["local"]:
             (self.board / name).parent.mkdir(exist_ok=True)
             (self.board / name).write_text(f"<!-- {name} -->")
@@ -62,24 +60,75 @@ class Board(unittest.TestCase):
             shutil.copy(BOARD / rel, self.board / rel)
         self.site = self.board / ".site"
         self.manifest = self.board / "publish.json"
-        self.publish({"micro": [], "macro": []})
+        self.publish({"verbs": [], "macro": []})
         self.day = "20261011"
 
     def publish(self, manifest) -> None:
         self.manifest.write_text(json.dumps(manifest))
 
     def payload(self, date: str = "2026-09-30", system: str = "dolt", **changes) -> dict:
-        meta = system_identity(load_system(system))
-        return {"schema_version": SCHEMA_VERSION, "run_id": "0123abcd", **meta, "date": date, "machine": "box",
-                "version": "0.54.10", "suite": self.suite["suite"], "suite_sha256": sha256(BOARD / "suite.json"),
-                "seed": self.suite["seed"], "commit": "0" * 40, "dirty": False,
-                "dataset_sha256": self.suite["dataset"]["sha256"], "python": "3.13.14", "lock_sha256": "0" * 64,
-                "engine": {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/branch-bench/BranchBench2.git", "commit": "2" * 40},
-                "provision_time": 0.07, "load_time": 2.3,
-                "result": [[0.01] * self.suite["tries"] for _ in self.suite["rows"]], **changes}
+        scale = changes.pop("scale", 1)
+        expected = [point.id for point in points_for_run(scale)]
+        hosted = load_system(system)["hosted"] == "yes"
+        return {
+            "suite": verbs.VERBS_SUITE,
+            "run_id": "bb_0123abcd",
+            "system": load_system(system)["system"],
+            "scale": scale,
+            "base": dict(BASE),
+            "verbs": list(VERBS),
+            "axes": None,
+            "reps": 10,
+            "warmup": 3,
+            "expected_points": expected,
+            "date": date,
+            "started": f"{date}T12:00:00+00:00",
+            "machine": "box",
+            "version": "1.0.0",
+            "execution_profile": "local_single_host",
+            "native_only": False,
+            "exit_code": 0,
+            "timed_out": False,
+            "outcome": {"status": "verified", "reasons": []},
+            "cleanup": {"status": "verified", "detail": "clean"},
+            "server": {"started_here": not hosted, "stop": "not_started" if hosted else "stopped"},
+            "stats": {
+                "status": "completed",
+                "scale": scale,
+                "reps": 10,
+                "warmup": 3,
+                "native_only": False,
+                "points": [
+                    {
+                        "id": point_id,
+                        "verb": point_id.split(":", 1)[0],
+                        "status": "unsupported",
+                        "failed": 0,
+                        "unsupported": "not implemented by test connector",
+                    }
+                    for point_id in expected
+                ],
+            },
+            "source": {
+                "commit": "0" * 40,
+                "dirty": False,
+                "changed_during_run": False,
+                "source_sha256": "1" * 64,
+            },
+            "python": "3.13.14",
+            "lock_sha256": "0" * 64,
+            "engine": {
+                "name": "db-fork",
+                "version": "0.2.0",
+                "url": "https://github.com/branch-bench/BranchBench2.git",
+                "commit": "2" * 40,
+            },
+            "environment": {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30},
+            **changes,
+        }
 
     def write(self, payload: dict, day_dir: str = "20260930", system: str = "dolt") -> Path:
-        path = self.board / system / "results" / day_dir / "box.json"
+        path = self.board / system / "verbs" / day_dir / f"{payload.get('run_id', 'bb_0123abcd')}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload))
         return path
@@ -130,27 +179,27 @@ class Local(Board):
         data = self.read(local)
         self.assertEqual(data["site"], {"phase": "local"})
         self.assertEqual(sorted(data["systems"]), connector_names())
-        self.assertEqual([(e["system"], "source" in e) for e in data["data"] if not e.get("demo")], [("Doltgres", True)], "measured rows remain unchanged beside the integrated demo cohorts")
-        self.assertEqual([c["preset"] for c in data["macroCampaigns"] if not c.get("demo")], ["mini"], "a quick campaign is a result on the machine that ran it")
-        self.assertIn("run.html", self.files(local)); self.assertIn("js/wizard.js", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page"); self.assertNotIn("mock/neon.json", self.files(local))
-        self.assertIn("dolt/results/20260930/box.json", self.files(local))
+        self.assertEqual([(entry["system"], "source" in entry) for entry in data["verbs"]], [("Doltgres", True)])
+        self.assertEqual([c["preset"] for c in data["macroCampaigns"]], ["mini"], "a quick campaign is a result on the machine that ran it")
+        self.assertIn("run.html", self.files(local)); self.assertIn("js/wizard.js", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page")
+        self.assertIn("dolt/verbs/20260930/bb_0123abcd.json", self.files(local))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(local))
         prod = self.assemble("prod")
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
-        self.assertEqual((data["data"], data["excluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
+        self.assertEqual((data["verbs"], data["verbsExcluded"], data["macroCampaigns"], data["macroExcluded"]), ([], [], [], []), "an empty manifest publishes nothing")
         self.assertEqual(self.files(prod), sorted(["data.js", "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.VENDOR_ASSETS]), "no wizard, mock, Markdown or raw record")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["local", "prod"], "the two phases are isolated directories")
         self.assertTrue((local / "run.html").exists(), "building prod did not touch local")
         alpha = self.assemble("alpha")
         alpha_data = self.read(alpha)
         self.assertEqual(alpha_data["site"], {"phase": "alpha"})
-        self.assertEqual([(e["system"], "source" in e) for e in alpha_data["data"]], [("Doltgres", True)], "alpha carries real validated runs without mock rows")
+        self.assertEqual([(entry["system"], "source" in entry) for entry in alpha_data["verbs"]], [("Doltgres", True)])
         self.assertEqual([c["preset"] for c in alpha_data["macroCampaigns"]], ["mini"], "alpha carries validated mini and full campaigns without requiring publish.json")
         self.assertNotIn("run.html", self.files(alpha), "alpha omits the macOS-only Terminal launcher")
         self.assertNotIn("js/wizard.js", self.files(alpha), "alpha omits the local wizard code")
         self.assertNotIn("architecture.html", self.files(alpha), "the architecture page is a local development page")
-        self.assertIn("dolt/results/20260930/box.json", self.files(alpha))
+        self.assertIn("dolt/verbs/20260930/bb_0123abcd.json", self.files(alpha))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["alpha", "local", "prod"], "all three phases are isolated directories")
 
@@ -161,42 +210,6 @@ class Local(Board):
             for axis in site.verbs_lane.AXES
         ]
         self.assertEqual(data["verbsGrid"], expected)
-
-    def test_demo_cohorts_are_local_and_keep_downloadable_evidence_separate(self):
-        local = self.assemble("local")
-        data = self.read(local)
-        rows = [row for row in data["data"] if row.get("demo")]
-        campaigns = data["macroCampaigns"]
-        self.assertEqual((len(rows), len(campaigns)), (20, 20))
-        for cpus in (8, 16):
-            micro = [row for row in rows if row["environment"]["cpus"] == cpus]
-            macro = [row for row in campaigns if row["environment"]["cpus"] == cpus]
-            self.assertEqual({row["system"] for row in micro}, {row["system"] for row in macro})
-            self.assertEqual(len(micro), 10)
-            for records in (micro, macro):
-                self.assertEqual({row["system"] for row in records if row["hosted"] == "yes"}, {"Neon", "Tiger Cloud", "Xata"})
-            self.assertEqual(len({json.dumps(row["environment"], sort_keys=True) for row in micro + macro}), 1)
-            for row in micro:
-                self.assertEqual([len(values) for values in row["result"]], [self.suite["tries"]] * len(self.suite["rows"]))
-                self.assertTrue(all(value is None or value > 0 for values in row["result"] for value in values))
-        attempts = [attempt for campaign in campaigns for attempt in campaign["attempts"].values()]
-        self.assertEqual({attempt["outcome"]["status"] for attempt in attempts}, {"verified", "incomplete", "failed", "timed_out"})
-        self.assertTrue(any(attempt["evidence"]["unsupported_ops"] for attempt in attempts))
-        for record in rows + campaigns + attempts:
-            self.assertTrue(record["source"].startswith("demo/"))
-            raw = json.loads((local / record["source"]).read_text())
-            self.assertTrue(raw["demo"])
-            self.assertIn("not benchmark measurements", raw["note"])
-        self.assertFalse((self.board / "demo").exists(), "fixtures never become benchmark inputs")
-        for phase in ("alpha", "prod"):
-            target = self.assemble(phase)
-            published = self.read(target)
-            self.assertNotIn("demo", published["site"])
-            self.assertFalse(any(row.get("demo") for row in published["data"] + published["macroCampaigns"]))
-            self.assertFalse((target / "demo").exists())
-        self.publish({"micro": [rows[0]["source"]], "macro": []})
-        with self.assertRaises(site.SiteError):
-            self.assemble("prod")
 
     def test_every_shipped_page_links_only_to_shipped_files_and_never_to_markdown(self):
         """A relative href or src on a shipped page resolves to a file of the same phase,
@@ -278,7 +291,7 @@ class Local(Board):
         self.assertEqual(local, self.board.resolve() / ".site" / "local")
         with self.assertRaisesRegex(TypeError, "positional"):
             site.assemble("local", self.board, self.board / "elsewhere")  # no other destination can be named
-        stale = local / "dolt" / "results" / "20200101" / "old.json"
+        stale = local / "dolt" / "verbs" / "20200101" / "bb_00000000.json"
         stale.parent.mkdir(parents=True); stale.write_text("{}")
         self.assemble("local")
         self.assertFalse(stale.exists(), "a stale generated file never survives a rebuild")
@@ -304,11 +317,12 @@ class Local(Board):
 
     def test_previous_output_survives_a_failed_build(self):
         self.write(self.payload())
-        self.publish({"micro": ["dolt/results/20260930/box.json"], "macro": []})
+        official = "dolt/verbs/20260930/bb_0123abcd.json"
+        self.publish({"verbs": [official], "macro": []})
         prod = self.assemble("prod")
         before = self.files(prod)
-        self.assertIn("dolt/results/20260930/box.json", before)
-        self.publish({"micro": ["dolt/results/20260930/missing.json"], "macro": []})
+        self.assertIn(official, before)
+        self.publish({"verbs": ["dolt/verbs/20260930/bb_00000000.json"], "macro": []})
         with self.assertRaisesRegex(site.SiteError, "not a regular file"):
             self.assemble("prod")
         self.assertEqual(self.files(prod), before, "the complete previous site is still there")
@@ -319,7 +333,7 @@ class Local(Board):
         self.assertFalse((self.site / "local").exists())
         self.assertEqual([p.name for p in self.site.iterdir()], ["prod"])
         (self.board / "index.html").write_text("<!-- index.html -->")
-        self.publish({"micro": ["dolt/results/20260930/box.json"], "macro": []})
+        self.publish({"verbs": [official], "macro": []})
         real, injected = Path.rename, []
         def failing_swap(path, destination):
             # Fail exactly the install of the staging directory, once; the rollback rename of the backup must succeed.
@@ -333,25 +347,15 @@ class Local(Board):
         self.assertEqual(self.files(prod), before, "a failed installation puts the previous site back at its path")
         self.assertEqual([p.name for p in self.site.iterdir()], ["prod"], "no staging or backup directory is left behind")
 
-    def test_pages_suite_and_raw_files_must_be_regular_files(self):
+    def test_pages_and_raw_files_must_be_regular_files(self):
         secret = self.board.parent / "secret.env"; secret.write_text("PRIVATE"); self.addCleanup(secret.unlink)
         (self.board / "index.html").unlink(); (self.board / "index.html").symlink_to(secret)
         with self.assertRaisesRegex(site.SiteError, "index.html is a symlink"):
             self.assemble("prod")
         (self.board / "index.html").unlink(); (self.board / "index.html").write_text("<!-- index.html -->")
-        (self.board / "suite.json").unlink(); (self.board / "suite.json").symlink_to(secret)
-        with self.assertRaisesRegex(site.SiteError, "suite.json is a symlink"):
-            self.assemble("local")
-        (self.board / "suite.json").unlink(); (self.board / "suite.json").write_text(json.dumps({"suite": "x"}))
-        with self.assertRaisesRegex(site.SiteError, "suite.json must hold"):
-            self.assemble("local")
-        (self.board / "suite.json").write_text("[]")
-        with self.assertRaisesRegex(site.SiteError, "must be a JSON object"):
-            self.assemble("local")
-        shutil.copy(BOARD / "suite.json", self.board)
         real = self.write(self.payload())
-        link = self.board / "dolt" / "results" / "20261001" / "box.json"; link.parent.mkdir(); link.symlink_to(real)
-        with self.assertRaisesRegex(site.SiteError, "box.json is a symlink"):
+        link = self.board / "dolt" / "verbs" / "20261001" / "bb_11111111.json"; link.parent.mkdir(); link.symlink_to(real)
+        with self.assertRaisesRegex(site.SiteError, "bb_11111111.json is a symlink"):
             self.assemble("local")
         link.unlink(); link.parent.rmdir()
         campaign = dict(FULL)
@@ -359,7 +363,7 @@ class Local(Board):
         attempt = self.board / "dolt_mysql" / "macro" / self.day / "bb_10000000.json"
         alias = self.board / "dolt_mysql" / "macro" / "20261012" / "bb_10000000.json"; alias.parent.mkdir()
         alias.symlink_to(attempt)  # resolves to the valid file, so the builder sees it as a second, conflicting attempt
-        self.publish({"micro": [], "macro": [rel]})
+        self.publish({"verbs": [], "macro": [rel]})
         with self.assertRaisesRegex(site.SiteError, "2 attempts in one campaign"):
             self.assemble("prod")
         self.assertFalse((self.site / "prod").exists(), "nothing is published when a selected campaign's file is a symlink")
@@ -370,7 +374,7 @@ class Local(Board):
 
 class Manifest(Board):
     def test_shape_and_path_syntax(self):
-        for bad in ("[]", "{}", '{"micro": [], "macro": [], "extra": []}', '{"micro": {}, "macro": []}', '{"micro": [1], "macro": []}', "not json"):
+        for bad in ("[]", "{}", '{"verbs": [], "macro": [], "extra": []}', '{"verbs": {}, "macro": []}', '{"verbs": [1], "macro": []}', "not json"):
             with self.subTest(bad=bad):
                 self.manifest.write_text(bad)
                 with self.assertRaises(site.SiteError):
@@ -378,97 +382,88 @@ class Manifest(Board):
         self.manifest.unlink()
         with self.assertRaisesRegex(site.SiteError, "publish.json: not a regular file"):
             self.assemble("prod")
-        aside = self.board.parent / "selected.json"; aside.write_text('{"micro": [], "macro": []}'); self.addCleanup(aside.unlink)
+        aside = self.board.parent / "selected.json"; aside.write_text('{"verbs": [], "macro": []}'); self.addCleanup(aside.unlink)
         self.manifest.symlink_to(aside)
         with self.assertRaisesRegex(site.SiteError, "publish.json is a symlink"):
             self.assemble("prod")
-        self.manifest.unlink(); self.publish({"micro": [], "macro": []})
-        for kind, bad in (("micro", "../suite.json"), ("micro", "/etc/passwd"), ("micro", "dolt/results/20260930/../../../x.json"),
-                          ("micro", "dolt/macro/20261010/campaign_0000f0ff.json"), ("micro", "mock/neon.json"), ("micro", "dolt/results/20260930/box.txt"),
-                          ("macro", "dolt_mysql/macro/20261011/bb_10000000.json"), ("macro", "dolt_mysql/results/20260930/box.json"),
+        self.manifest.unlink(); self.publish({"verbs": [], "macro": []})
+        for kind, bad in (("verbs", "../publish.json"), ("verbs", "/etc/passwd"), ("verbs", "dolt/verbs/20260930/../../../x.json"),
+                          ("verbs", "dolt/macro/20261010/campaign_0000f0ff.json"), ("verbs", "mock/neon.json"), ("verbs", "dolt/verbs/20260930/bb_00000000.txt"),
+                          ("macro", "dolt_mysql/macro/20261011/bb_10000000.json"), ("macro", "dolt_mysql/verbs/20260930/bb_00000000.json"),
                           ("macro", "dolt_mysql\\macro\\20261011\\campaign_0000f0ff.json"), ("macro", "Dolt/macro/20261011/campaign_0000f0ff.json")):
             with self.subTest(kind=kind, bad=bad):
-                self.publish({"micro": [], "macro": [], kind: [bad]})
+                self.publish({"verbs": [], "macro": [], kind: [bad]})
                 with self.assertRaisesRegex(site.SiteError, "is not a relative"):
                     self.assemble("prod")
-        self.publish({"micro": ["dolt/results/20260930/box.json", "dolt/results/20260930/box.json"], "macro": []})
+        duplicate = "dolt/verbs/20260930/bb_0123abcd.json"
+        self.publish({"verbs": [duplicate, duplicate], "macro": []})
         with self.assertRaisesRegex(site.SiteError, "twice"):
             self.assemble("prod")
 
     def test_entries_must_be_regular_files_under_the_board(self):
-        self.publish({"micro": ["dolt/results/20260930/box.json"], "macro": []})
+        rel = "dolt/verbs/20260930/bb_0123abcd.json"
+        self.publish({"verbs": [rel], "macro": []})
         with self.assertRaisesRegex(site.SiteError, "not a regular file"):
             self.assemble("prod")
         outside = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, outside)
-        (outside / "box.json").write_text(json.dumps(self.payload()))
-        target = self.board / "dolt" / "results" / "20260930" / "box.json"; target.parent.mkdir(parents=True)
-        target.symlink_to(outside / "box.json")
-        with self.assertRaisesRegex(site.SiteError, "box.json is a symlink"):
+        (outside / "bb_0123abcd.json").write_text(json.dumps(self.payload()))
+        target = self.board / rel; target.parent.mkdir(parents=True)
+        target.symlink_to(outside / "bb_0123abcd.json")
+        with self.assertRaisesRegex(site.SiteError, "bb_0123abcd.json is a symlink"):
             self.assemble("prod")
         target.unlink(); target.parent.rmdir()
-        (self.board / "dolt" / "results" / "20260930").symlink_to(outside, target_is_directory=True)
+        (self.board / "dolt" / "verbs" / "20260930").symlink_to(outside, target_is_directory=True)
         with self.assertRaisesRegex(site.SiteError, "20260930 is a symlink"):
             self.assemble("prod")
 
-    def test_micro_selection_competes_only_among_selected_records(self):
-        """An unpublished newer run never supersedes the official record; among selected
-        records the newest wins, so a newer selected error record is shown and the older
-        selected success is omitted; an invalid selected record fails closed."""
-        official = "dolt/results/20260930/box.json"
+    def test_paper_microbenchmark_selection_competes_only_among_selected_records(self):
+        """An unpublished newer run never supersedes the selected official record."""
+        official = "dolt/verbs/20260930/bb_0123abcd.json"
         self.write(self.payload())
-        self.publish({"micro": [official], "macro": []})
+        self.publish({"verbs": [official], "macro": []})
         data = self.read(self.assemble("prod"))
-        self.assertEqual([e["source"] for e in data["data"]], [official])
-        self.assertTrue(all("source" in e for e in data["data"]), "no mock row stands in for an unpublished system")
+        self.assertEqual([entry["source"] for entry in data["verbs"]], [official])
         self.assertEqual(self.files(self.site / "prod"), sorted(["data.js", official, "index.html", "macro-data.js", "styles.css", *site.SCRIPTS, *site.FONTS, *site.VENDOR_ASSETS]))
-        for newer in ({"error": "newer unpublished failure"}, self.payload(date="2026-10-01")):
-            self.write(newer, day_dir="20261001")
-            data = self.read(self.assemble("prod"))
-            self.assertEqual(([e["source"] for e in data["data"]], data["excluded"]), ([official], []), "an unselected newer file changes nothing")
-            self.assertNotIn("dolt/results/20261001/box.json", self.files(self.site / "prod"))
-        self.assertEqual(len(site.everything(self.board)[0]), 1, "development still shows the newest file")
-        self.write({"error": "server did not start"}, day_dir="20261002")
-        self.publish({"micro": [official, "dolt/results/20261002/box.json"], "macro": []})
+        newer = self.payload(date="2026-10-01", run_id="bb_11111111")
+        self.write(newer, day_dir="20261001")
         data = self.read(self.assemble("prod"))
-        self.assertEqual(data["data"], [], "the older selected success is superseded by the newer selected error record")
-        self.assertEqual([(x["source"], x["reason"]) for x in data["excluded"]], [("dolt/results/20261002/box.json", "server did not start")], "a published failure stays visible")
-        self.assertNotIn(official, self.files(self.site / "prod")); self.assertIn("dolt/results/20261002/box.json", self.files(self.site / "prod"))
-        self.write(self.payload(date="2026-10-03", dirty=True), day_dir="20261003")
-        self.publish({"micro": ["dolt/results/20261003/box.json"], "macro": []})
-        with self.assertRaisesRegex(site.SiteError, "uncommitted changes; an invalid record is never published"):
+        self.assertEqual([entry["source"] for entry in data["verbs"]], [official])
+        newer_rel = "dolt/verbs/20261001/bb_11111111.json"
+        self.assertNotIn(newer_rel, self.files(self.site / "prod"))
+        self.assertEqual([entry["source"] for entry in verbs.build_verbs(self.board)[0]], [newer_rel])
+        self.publish({"verbs": [official, newer_rel], "macro": []})
+        data = self.read(self.assemble("prod"))
+        self.assertEqual([entry["source"] for entry in data["verbs"]], [newer_rel])
+        invalid = self.payload(date="2026-10-02", run_id="bb_22222222", source={**self.payload()["source"], "dirty": True})
+        invalid_path = self.write(invalid, day_dir="20261002")
+        invalid_rel = invalid_path.relative_to(self.board).as_posix()
+        self.publish({"verbs": [invalid_rel], "macro": []})
+        with self.assertRaisesRegex(site.SiteError, "source provenance must be clean.*never published"):
             self.assemble("prod")
-        self.publish({"micro": [official, "dolt/results/20261003/box.json"], "macro": []})
-        with self.assertRaisesRegex(site.SiteError, "never published"):
-            self.assemble("prod")
-        (self.board / "dolt" / "results" / "20260930" / "box.json").write_text("PRIVATE_INVALID_OLDER")
-        self.publish({"micro": [official, "dolt/results/20261002/box.json"], "macro": []})
-        with self.assertRaisesRegex(site.SiteError, "dolt/results/20260930/box.json: invalid: .*never published"):
-            self.assemble("prod")
-        self.assertFalse((self.site / "prod" / official).exists(), "an invalid older selected file is validated too and never copied")
 
-    def test_build_source_filter_is_opt_in(self):
+    def test_paper_microbenchmark_source_filter_is_opt_in(self):
         self.write(self.payload())
-        self.write({"error": "later"}, day_dir="20261001")
-        entries, excluded = build.build(self.board)
-        self.assertEqual(([e["source"] for e in entries], [x["source"] for x in excluded]), ([], ["dolt/results/20261001/box.json"]), "the build carries real results only")
-        entries, excluded = build.build(self.board, sources={"dolt/results/20260930/box.json"})
-        self.assertEqual(([e["source"] for e in entries], excluded), (["dolt/results/20260930/box.json"], []))
+        self.write(self.payload(date="2026-10-01", run_id="bb_11111111"), day_dir="20261001")
+        entries, excluded = verbs.build_verbs(self.board)
+        self.assertEqual(([entry["source"] for entry in entries], excluded), (["dolt/verbs/20261001/bb_11111111.json"], []))
+        entries, excluded = verbs.build_verbs(self.board, sources={"dolt/verbs/20260930/bb_0123abcd.json"})
+        self.assertEqual(([entry["source"] for entry in entries], excluded), (["dolt/verbs/20260930/bb_0123abcd.json"], []))
 
     def test_macro_rejects_development_campaigns(self):
         mini = self.write_campaign(dict(CAMPAIGN))
-        self.publish({"micro": [], "macro": [mini]})
+        self.publish({"verbs": [], "macro": [mini]})
         with self.assertRaisesRegex(site.SiteError, "a mini campaign stays on the machine that ran it"):
             self.assemble("prod")
         dirty = {**FULL, "id": "0000d1ff", "started": "2026-10-12T10:00:00+00:00"}
         rel = self.write_campaign(dirty, "2", source={**SOURCE, "dirty": True})
-        self.publish({"micro": [], "macro": [rel]})
+        self.publish({"verbs": [], "macro": [rel]})
         with self.assertRaisesRegex(site.SiteError, "run from uncommitted sources; a campaign that fails validation is never published"):
             self.assemble("prod")
         broken = self.write_macro({"id": "0000bad0", "record": "campaign"}, day="20261013")
-        self.publish({"micro": [], "macro": [broken]})
+        self.publish({"verbs": [], "macro": [broken]})
         with self.assertRaisesRegex(site.SiteError, "invalid campaign record"):
             self.assemble("prod")
-        self.publish({"micro": [], "macro": ["dolt_mysql/macro/20261014/campaign_00000000.json"]})
+        self.publish({"verbs": [], "macro": ["dolt_mysql/macro/20261014/campaign_00000000.json"]})
         with self.assertRaisesRegex(site.SiteError, "not a regular file"):
             self.assemble("prod")
         self.assertFalse((self.site / "prod").exists(), "nothing was published")
@@ -480,7 +475,7 @@ class Manifest(Board):
         rel = self.write_campaign(campaign, broken={"ops_agent": True})
         day = "20261011"
         record = json.loads((self.board / rel).read_text())
-        self.publish({"micro": [], "macro": [rel]})
+        self.publish({"verbs": [], "macro": [rel]})
         data = self.read(self.assemble("prod"))
         [c] = data["macroCampaigns"]
         self.assertEqual(c["preset"], "full")
@@ -514,18 +509,18 @@ class Manifest(Board):
         campaign twice fails clearly."""
         campaign = dict(FULL)
         rel = self.write_campaign(campaign, broken={"ops_agent": True})
-        self.publish({"micro": [], "macro": [rel]})
+        self.publish({"verbs": [], "macro": [rel]})
         [c] = self.read(self.assemble("prod"))["macroCampaigns"]
         self.assertEqual(c["attempts"]["ops_agent"]["outcome"]["status"], "failed")
         twin = self.write_macro(json.loads((self.board / rel).read_text()), day="20261012")  # identical head, unselected
         [c] = self.read(self.assemble("prod"))["macroCampaigns"]
         self.assertEqual((c["source"], sorted(c["attempts"])), (rel, sorted(SCENARIOS)), "the selected head is published with every attempt")
         self.assertNotIn(twin, self.files(self.site / "prod"))
-        self.publish({"micro": [], "macro": [rel, twin]})
+        self.publish({"verbs": [], "macro": [rel, twin]})
         with self.assertRaisesRegex(site.SiteError, "selected more than once|also selected at"):
             self.assemble("prod")
-        self.assertEqual(len([c for c in self.read(self.assemble("local"))["macroCampaigns"] if not c.get("demo")]), 1, "the newest measured record of a campaign still wins")
-        self.publish({"micro": [], "macro": [rel]})
+        self.assertEqual(len(self.read(self.assemble("local"))["macroCampaigns"]), 1, "the newest measured record of a campaign still wins")
+        self.publish({"verbs": [], "macro": [rel]})
         self.write_macro(attempt_payload(attempt_id="bb_1000ffff", scenario="rl_env", campaign=campaign, date="2026-10-11"), day=self.day)
         with self.assertRaisesRegex(site.SiteError, "2 attempts in one campaign"):
             self.assemble("prod")  # every attempt file is still ingested, so a conflict is still a conflict
@@ -545,21 +540,25 @@ class Manifest(Board):
 
     def test_changed_during_run_is_never_published(self):
         rel = self.write_campaign(dict(FULL), source={**SOURCE, "changed_during_run": True})
-        self.publish({"micro": [], "macro": [rel]})
+        self.publish({"verbs": [], "macro": [rel]})
         with self.assertRaisesRegex(site.SiteError, "sources changed during the run"):
             self.assemble("prod")
 
-    def test_mixed_micro_or_macro_provenance_is_rejected(self):
-        self.write(self.payload(), system="dolt")
+    def test_mixed_paper_microbenchmark_or_macro_provenance_is_rejected(self):
+        first = self.payload(system="dolt")
+        self.write(first, system="dolt")
+        paths = ["dolt/verbs/20260930/bb_0123abcd.json", "dolt_mysql/verbs/20260930/bb_0123abcd.json"]
         for field, value in (("commit", "f" * 40), ("lock_sha256", "e" * 64), ("python", "3.12.0")):
             with self.subTest(field=field):
-                self.write(self.payload(system="dolt_mysql", **{field: value}), system="dolt_mysql")
-                self.publish({"micro": ["dolt/results/20260930/box.json", "dolt_mysql/results/20260930/box.json"], "macro": []})
+                changes = {field: value}
+                if field == "commit":
+                    changes = {"source": {**first["source"], "commit": value}}
+                self.write(self.payload(system="dolt_mysql", **changes), system="dolt_mysql")
+                self.publish({"verbs": paths, "macro": []})
                 with self.assertRaisesRegex(site.SiteError, f"mix different {field}"):
                     self.assemble("prod")
-        other_machine = self.board / "dolt_mysql" / "results" / "20260930" / "other.json"
-        other_machine.write_text(json.dumps(self.payload(system="dolt_mysql", machine="other")))
-        self.publish({"micro": ["dolt/results/20260930/box.json", "dolt_mysql/results/20260930/other.json"], "macro": []})
+        self.write(self.payload(system="dolt_mysql", machine="other"), system="dolt_mysql")
+        self.publish({"verbs": paths, "macro": []})
         with self.assertRaisesRegex(site.SiteError, "mix different machine labels"):
             self.assemble("prod")
         c1 = self.write_campaign(dict(FULL), "1")
@@ -570,7 +569,7 @@ class Manifest(Board):
             c2_attempts[key] = aid
             self.write_macro(attempt_payload(attempt_id=aid, scenario=key, campaign=c2_meta, date="2026-10-11", python="3.12.0"), day="20261011")
         c2 = self.write_macro(campaign_record(**c2_meta, attempts=c2_attempts, python="3.12.0"), day="20261011")
-        self.publish({"micro": [], "macro": [c1, c2]})
+        self.publish({"verbs": [], "macro": [c1, c2]})
         with self.assertRaisesRegex(site.SiteError, "mix different comparison groups"):
             self.assemble("prod")
 
@@ -1823,7 +1822,8 @@ class AwsAlphaLifecycle(Board):
         self.assertNotIn("--lane macro", worker[-1])
         self.assertEqual(commands[-1][0], "rsync", "collect records even when the campaign fails")
         self.assertIn("-rz", commands[-1], "do not accept symlinks or special files from PR workers")
-        self.assertIn("--include=*/results/*/aws-alpha-t3a.xlarge-pr1-aaaaaaaaaaaa.json", commands[-1])
+        self.assertIn("--include=*/verbs/***", commands[-1])
+        self.assertIn("--include=*/macro/***", commands[-1])
         self.assertEqual(commands[-1][-1], f"{artifacts}/")
         self.assertTrue(artifacts.is_dir())
         self.assertEqual(self.cloud["sgs"], [])
@@ -2341,21 +2341,20 @@ class AwsAlphaLifecycle(Board):
                 runs_dir=self.runs,
             )
 
-        # Newer error record (with or without execution_profile) or invalid execution_profile supersedes older economic_single_vm success
-        from leaderboard import build as micro_build
-
+        # An invalid paper microbenchmark record is excluded without replacing a valid cohort.
         self.write({**self.payload(), "execution_profile": "economic_single_vm"}, day_dir="20260930")
-        err_path = self.board / "dolt" / "results" / "20261001" / "box.json"
-        err_path.parent.mkdir(parents=True, exist_ok=True)
-        err_path.write_text(json.dumps({"error": "RunError: failed"}))
-        entries_after_err, excluded_after_err = micro_build.build(self.board)
-        self.assertEqual(entries_after_err, [], "newer error record must supersede older economic_single_vm success")
-        self.assertEqual(len(excluded_after_err), 1)
-        err_path.write_text(json.dumps({**self.payload(date="2026-10-01"), "execution_profile": "typo_profile"}))
-        entries_after_typo, excluded_after_typo = micro_build.build(self.board)
-        self.assertEqual(entries_after_typo, [], "newer invalid execution_profile must supersede older economic_single_vm success")
-        self.assertEqual(len(excluded_after_typo), 1)
-        err_path.unlink()
+        self.write(
+            self.payload(
+                date="2026-10-01",
+                run_id="bb_11111111",
+                execution_profile="typo_profile",
+            ),
+            day_dir="20261001",
+        )
+        entries, excluded = verbs.build_verbs(self.board)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["execution_profile"], "economic_single_vm")
+        self.assertEqual(len(excluded), 1)
 
         # 4. Bucket tag inspection failure (get-bucket-tagging rc=1) causes collapse_alpha to report collapsed=False
         self.aws_alpha.state_file_path(self.runs).unlink(missing_ok=True)

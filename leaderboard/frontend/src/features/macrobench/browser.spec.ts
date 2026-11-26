@@ -1,35 +1,19 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { runInNewContext } from 'node:vm';
-import type { MacroRecord } from './types';
-
-interface MacroFixture {
-  readonly macroSuite: {
-    readonly scenarios: Readonly<Record<string, string>>;
-    readonly suite: string;
-  };
-  readonly macroCampaigns: readonly MacroRecord[];
-  readonly macroExcluded: readonly unknown[];
-}
+import {
+  installMacroFixture,
+  macroFixture,
+  replaceMacroFixture,
+  type MacroFixture,
+} from '../../../browser-fixtures';
 
 async function useFixture(
   page: Page,
   change: (fixture: MacroFixture) => MacroFixture,
 ) {
-  await page.route('**/macro-data.js*', async (route) => {
-    const response = await route.fetch(),
-      body = await response.text();
-    const fixture = runInNewContext(
-      `${body}\n({macroSuite, macroCampaigns, macroExcluded})`,
-    ) as MacroFixture;
-    const updated = change(fixture);
-    await route.fulfill({
-      response,
-      body: Object.entries(updated)
-        .map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`)
-        .join('\n'),
-    });
-  });
+  await replaceMacroFixture(page, change(macroFixture));
 }
+
+test.beforeEach(async ({ page }) => installMacroFixture(page));
 
 /** Waits until every animation under the element has finished or been cancelled. */
 const settle = (locator: Locator) =>
@@ -54,9 +38,7 @@ test('history selection replaces one campaign and restores the selected run from
   page,
 }) => {
   await useFixture(page, (fixture) => {
-    const source =
-      fixture.macroCampaigns.find((campaign) => campaign.demo) ??
-      fixture.macroCampaigns[0]!;
+    const source = fixture.macroCampaigns[0]!;
     return {
       ...fixture,
       macroCampaigns: [
@@ -103,9 +85,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   page,
 }) => {
   await useFixture(page, (fixture) => {
-    const source =
-      fixture.macroCampaigns.find((campaign) => campaign.demo) ??
-      fixture.macroCampaigns[0]!;
+    const source = fixture.macroCampaigns[0]!;
     return {
       ...fixture,
       macroCampaigns: [
@@ -491,8 +471,8 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await expect(page.locator('#p-title')).toHaveText(
     await rows.nth(1).locator('.nm').innerText(),
   );
-  await expect(position).toHaveText('2 of 10');
-  await expect(panel.locator('.reading')).toContainText('2nd of 10');
+  await expect(position).toHaveText('2 of 8');
+  await expect(panel.locator('.reading')).toContainText('2nd of 8');
   await expect(
     panel.getByRole('link', { name: /Raw record JSON/ }),
   ).toHaveAttribute('href', /\.json$/);
@@ -500,7 +480,7 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
     /\bev-source\b/,
   );
   await page.keyboard.press('ArrowRight');
-  await expect(position).toHaveText('3 of 10');
+  await expect(position).toHaveText('3 of 8');
   await expect(page.locator('#p-title')).toHaveText(
     await rows.nth(2).locator('.nm').innerText(),
   );
@@ -508,7 +488,7 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   // Focus stays inside the panel, so the arrows go on stepping.
   await expect(panel.locator(':focus')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
-  await expect(position).toHaveText('4 of 10');
+  await expect(position).toHaveText('4 of 8');
   await page.keyboard.press('Escape');
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expect(cell(3)).toBeFocused();
@@ -564,7 +544,7 @@ test('a measurement tooltip cannot follow its removed trigger to another suite',
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 });
 
-test('phone ranking shows elapsed seconds and identifies illustrative evidence', async ({
+test('phone ranking shows elapsed seconds and recorded evidence', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -576,12 +556,9 @@ test('phone ranking shows elapsed seconds and identifies illustrative evidence',
   const box = (await seconds.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   await row.locator('.name-btn').click();
-  await expect(page.locator('.pair.ev .demo-note')).toContainText(
-    'Illustrative UI data',
-  );
-  await expect(page.locator('.pair.ev .demo-note')).toContainText(
-    'not benchmark measurements',
-  );
+  await expect(
+    page.locator('.pair.ev').getByRole('link', { name: /Raw record JSON/ }),
+  ).toHaveAttribute('href', /test-fixtures/);
   await expect(page.locator('#open-record')).toHaveCount(0);
 });
 
@@ -648,9 +625,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
     s9_new: 'S9 Third',
   };
   await useFixture(page, (fixture) => {
-    const source =
-      fixture.macroCampaigns.find((campaign) => campaign.demo) ??
-      fixture.macroCampaigns[0]!;
+    const source = fixture.macroCampaigns[0]!;
     return {
       ...fixture,
       macroSuite: {
@@ -705,26 +680,24 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   page,
 }) => {
   await useFixture(page, (fixture) => {
-    const source =
-      fixture.macroCampaigns.find((campaign) => campaign.demo) ??
-      fixture.macroCampaigns[0]!;
+    const source = fixture.macroCampaigns[0]!;
     return {
       ...fixture,
       macroCampaigns: [
         {
           ...source,
-          system: 'Region Only',
-          folder: 'region-only',
-          campaign_id: 'matching-region',
-          region: 'region-only-marker',
+          system: 'Machine Only',
+          folder: 'machine-only',
+          campaign_id: 'matching-machine',
+          machine: 'machine-only-marker',
         },
         // Faster on the sorted workflow, so hiding it shows whether ranks and the panel follow the search.
         {
           ...source,
           system: 'Other System',
           folder: 'other-system',
-          campaign_id: 'other-region',
-          region: 'other-region-marker',
+          campaign_id: 'other-machine',
+          machine: 'other-machine-marker',
           attempts: {
             ...source.attempts,
             rl_env: {
@@ -744,27 +717,27 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
     });
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Other System');
-  await search.fill('region-only-marker');
+  await search.fill('machine-only-marker');
   await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText('Region Only');
-  await expect(page).toHaveURL(/q=region-only-marker/);
-  // Search hides rows without changing the comparison, so Region Only keeps its rank.
+  await expect(rows).toContainText('Machine Only');
+  await expect(page).toHaveURL(/q=machine-only-marker/);
+  // Search hides rows without changing the comparison, so Machine Only keeps its rank.
   await expect(rows.locator('td.rank')).toHaveText('2');
   await expect(page.locator('.ranks g.sys.out .lbl.left')).toHaveText(
     'Other System',
   );
   await expect(page.locator('.ranks g.sys:not(.out) .lbl.left')).toHaveText(
-    'Region Only',
+    'Machine Only',
   );
-  await expect(panel.locator('.best')).toContainText('Region Only');
+  await expect(panel.locator('.best')).toContainText('Machine Only');
   await rows.locator('button.cell').first().click();
   await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
   await page.keyboard.press('Escape');
   await panel.getByRole('button', { name: 'End-to-end performance' }).click();
-  await expect(page).toHaveURL(/#ranking\?(.+&)?q=region-only-marker/);
+  await expect(page).toHaveURL(/#ranking\?(.+&)?q=machine-only-marker/);
   const ranked = page.locator('#ranking-view .rank-t tbody tr');
   await expect(ranked).toHaveCount(1);
-  await expect(ranked).toContainText('Region Only');
+  await expect(ranked).toContainText('Machine Only');
   await expect(page.locator('#ranking-view')).toContainText(
     'The leaderboard filters hide some systems.',
   );
@@ -772,7 +745,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
     .getByRole('navigation', { name: 'Breadcrumb' })
     .getByRole('link', { name: 'Agent workflows' })
     .click();
-  await expect(search).toHaveValue('region-only-marker');
+  await expect(search).toHaveValue('machine-only-marker');
   await expect(rows).toHaveCount(1);
   await expect(page.locator('#macro-shown')).toContainText('1 of 2 systems');
 });
@@ -813,8 +786,6 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
     '5',
     '6',
     '7',
-    '8',
-    '9',
     '',
   ]);
   await head.click();
@@ -826,8 +797,8 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
   await expect(page).toHaveURL(/order=desc/);
   const descending = await order();
   expect(descending).toEqual([
-    ...ascending.slice(0, 9).reverse(),
-    ...ascending.slice(9),
+    ...ascending.slice(0, 7).reverse(),
+    ...ascending.slice(7),
   ]);
   await page.reload();
   await expect(plate).toHaveAttribute('aria-sort', 'descending');
@@ -842,7 +813,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   const systems = page.locator('#macro-chip-system');
   await systems.locator('summary').click();
   await systems.getByRole('checkbox', { name: 'Chronos' }).uncheck();
-  await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(7);
   await page
     .locator('section.pair')
     .getByRole('button', { name: 'End-to-end performance' })
@@ -866,7 +837,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   );
   await expect(table).not.toContainText('Chronos');
   const ranked = table.locator('tr:has(.bar-fill)');
-  await expect(ranked).toHaveCount(8);
+  await expect(ranked).toHaveCount(6);
   // Bars start at zero: each bar fills its track by its time over the slowest time.
   const bars = await ranked.evaluateAll((trs) =>
     trs.map((tr) => [
@@ -886,7 +857,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(unranked).toContainText('PostgreSQL (FILE_COPY)');
   await expect(unranked.locator('.status-chip')).toBeVisible();
   await expect(unranked.locator('.bar-fill')).toHaveCount(0);
-  await expect(view.locator('.ops-t tbody tr')).toHaveCount(9);
+  await expect(view.locator('.ops-t tbody tr')).toHaveCount(7);
   await page.getByRole('tab', { name: 'Data agent', exact: true }).click();
   await expect(page).toHaveURL(/#ranking\?workflow=data_agent&systems=/);
   await expect(table).not.toContainText('Chronos');
@@ -897,7 +868,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(page.locator('#macro-table th.plate')).toContainText(
     'Data agent',
   );
-  await expect(page.locator('#macro-table tbody tr')).toHaveCount(9);
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(7);
 });
 
 test('moving between the board and the ranking view focuses the page heading', async ({

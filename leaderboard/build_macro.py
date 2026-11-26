@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 from leaderboard.connector import load_system
-from leaderboard.validate import BOARD
+from leaderboard.validation import BOARD
 from leaderboard.validate_macro import (
     MACRO_SUITE,
     SCENARIOS,

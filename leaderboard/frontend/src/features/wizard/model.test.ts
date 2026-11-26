@@ -42,7 +42,7 @@ describe('wizard scripts', () => {
       commandsFor(catalog, ['dolt', 'dolt_mysql'], 'bench-01'),
     );
     expect(script).toBe(
-      "python -m leaderboard.verbs dolt --machine 'bench-01' &&\npython -m leaderboard.verbs dolt_mysql --machine 'bench-01' &&\npython -m leaderboard.site --phase local",
+      "python -m leaderboard.verbs dolt --scale 1 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt --scale 2 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt --scale 4 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt --scale 8 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt_mysql --scale 1 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt_mysql --scale 2 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt_mysql --scale 4 --machine 'bench-01' &&\npython -m leaderboard.verbs dolt_mysql --scale 8 --machine 'bench-01' &&\npython -m leaderboard.site --phase local",
     );
     const result = spawnSync(
       '/bin/bash',
@@ -88,7 +88,7 @@ describe('wizard scripts', () => {
   it('uses the engine branch-operation runner for managed databases', () => {
     const script = scriptOf(commandsFor(catalog, ['neon'], 'bench-01'));
     expect(script).toContain(
-      "leaderboard.verbs neon --machine 'bench-01' --allow-hosted",
+      "leaderboard.verbs neon --scale 1 --machine 'bench-01' --allow-hosted",
     );
   });
 
@@ -179,7 +179,13 @@ describe('launch status', () => {
   const ready = (canLaunch: boolean) => ({
     key: 'k',
     kind: 'ready' as const,
-    prepared: { systems: ['dolt'], machine: 'm', location: '', script: 'echo' },
+    prepared: {
+      systems: ['dolt'],
+      machine: 'm',
+      suite: 'macro' as const,
+      preset: 'mini' as const,
+      script: 'echo',
+    },
     canLaunch,
   });
   const base = {

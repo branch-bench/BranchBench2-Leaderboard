@@ -22,9 +22,8 @@ export type Preset = 'mini' | 'full';
 export interface RunConfig {
   readonly systems: readonly string[];
   readonly machine: string;
-  readonly location: string;
-  readonly suite?: 'macro';
-  readonly preset?: Preset;
+  readonly suite: 'macro';
+  readonly preset: Preset;
 }
 
 export interface PreparedRun extends RunConfig {
@@ -167,9 +166,11 @@ export function commandsFor(
       ].join('\n'),
     };
   }
-  const commands = systems.map(
-    (system) =>
-      `python -m leaderboard.verbs ${system} --machine ${shellQuote(machine)}${catalog[system]?.hosted === 'yes' ? ' --allow-hosted' : ''}`,
+  const commands = systems.flatMap((system) =>
+    [1, 2, 4, 8].map(
+      (scale) =>
+        `python -m leaderboard.verbs ${system} --scale ${scale} --machine ${shellQuote(machine)}${catalog[system]?.hosted === 'yes' ? ' --allow-hosted' : ''}`,
+    ),
   );
   return {
     ok: true,
@@ -208,7 +209,7 @@ export function submissionScaffold(
   const lifecycleLines = hosted
     ? [
         '# Hosted systems use the engine connector and have no local server scripts.',
-        '# Configure credentials and client location before a maintainer runs this service.',
+        '# Configure credentials before a maintainer runs this service.',
       ]
     : [
         `# Add server scripts under dblib/systems/${cleanSlug}/:`,

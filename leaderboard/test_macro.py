@@ -17,9 +17,9 @@ from unittest import mock
 from google.protobuf import text_format
 
 from leaderboard import build_macro, run_macro
-from leaderboard import run as micro
+from leaderboard import runtime
 from leaderboard.connector import load_system, system_dir, system_identity
-from leaderboard.validate import BOARD, sha256
+from leaderboard.validation import BOARD, sha256
 from leaderboard.validate_macro import (
     SCENARIOS,
     classify,
@@ -530,11 +530,11 @@ class Runner(unittest.TestCase):
                 self.pid.unlink(missing_ok=True)
             return self.stop_ok
         self.stop_ok = True
-        for module, attr, value in ((micro, "ROOT", self.root), (micro, "BOARD", self.board), (micro, "RUNS", self.runs),
+        for module, attr, value in ((runtime, "ROOT", self.root), (runtime, "BOARD", self.board), (runtime, "RUNS", self.runs),
                                     (run_macro, "ROOT", self.root), (run_macro, "BOARD", self.board),
                                     (run_macro, "MACRO_RUNS", self.runs / "macro"),
                                     (run_macro, "CODE_PATHS", ["leaderboard", "uv.lock", ":!leaderboard/*/macro/*"]),
-                                    (micro, "start_server", mock.Mock(side_effect=start)), (micro, "lifecycle", mock.Mock(side_effect=lifecycle)),
+                                    (runtime, "start_server", mock.Mock(side_effect=start)), (runtime, "lifecycle", mock.Mock(side_effect=lifecycle)),
                                     (run_macro, "load_connector", mock.Mock(return_value=self.server)),
                                     (run_macro, "port_answers", mock.Mock(return_value=False))):
             patch = mock.patch.object(module, attr, value)
@@ -554,7 +554,7 @@ class Runner(unittest.TestCase):
             evidence = self.evidence(run_id, key)
             if evidence is not None:
                 (outdir / f"{run_id}_e2e_stats.json").write_text(evidence if isinstance(evidence, str) else json.dumps(evidence))
-            self.assertTrue(micro.journal("dolt_mysql").exists(), "the journal exists while the child runs")
+            self.assertTrue(runtime.journal("dolt_mysql").exists(), "the journal exists while the child runs")
             return {**self.child, "deadline_sec": deadline_sec}
         patch = mock.patch.object(run_macro, "launch_child", side_effect=fake_child)
         patch.start()
@@ -575,7 +575,7 @@ class Runner(unittest.TestCase):
         return json.loads(path.read_text())
 
     def stopped(self) -> None:
-        micro.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
+        runtime.lifecycle.assert_called_once_with(self.sysdir, "stop", mock.ANY)
 
     def test_verified_attempt_is_published_with_provenance_and_clean_state(self):
         self.assertEqual(self.campaign(), 0)
@@ -586,10 +586,10 @@ class Runner(unittest.TestCase):
         self.assertEqual(validate(path, self.board), [])
         self.assertFalse(a["source"]["dirty"])
         self.assertEqual(a["source"]["commit"], self.git("rev-parse", "HEAD"))
-        self.assertEqual(a["lock_sha256"], micro.sha256(self.root / "uv.lock"))
+        self.assertEqual(a["lock_sha256"], runtime.sha256(self.root / "uv.lock"))
         self.assertEqual(set(a["environment"]), {"cpu", "cpus", "memory_bytes"})
-        self.assertFalse(micro.journal("dolt_mysql").exists())
-        self.assertFalse(micro.journal("dolt_mysql").exists())
+        self.assertFalse(runtime.journal("dolt_mysql").exists())
+        self.assertFalse(runtime.journal("dolt_mysql").exists())
         self.server.delete.assert_called_once_with(a["attempt_id"])
         self.stopped()
         config = self.children[0]
@@ -663,7 +663,7 @@ class Runner(unittest.TestCase):
                 self.assertIsNone(a["outcome"]["completion_sec"] if expected != "verified" else None)
                 self.assertEqual(validate(self.out / "dolt_mysql" / "macro" / a["date"].replace("-", "") / f"{a['attempt_id']}.json", self.board), [])
                 self.server.delete.assert_called_once()
-                self.assertFalse(micro.journal("dolt_mysql").exists())
+                self.assertFalse(runtime.journal("dolt_mysql").exists())
 
     def test_launch_failure_still_cleans_up_and_publishes(self):
         run_macro.launch_child.side_effect = OSError("spawn failed")
@@ -676,7 +676,7 @@ class Runner(unittest.TestCase):
             self.assertIn("spawn failed", a["outcome"]["reasons"][0])
             self.assertEqual(a["cleanup"]["status"], "verified")
         self.assertEqual(self.server.delete.call_count, 2)
-        self.assertFalse(micro.journal("dolt_mysql").exists())
+        self.assertFalse(runtime.journal("dolt_mysql").exists())
         self.stopped()
         self.assertIsNone(self.record()["aborted"])
 
@@ -687,7 +687,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((a["outcome"]["status"], a["child"]["ended"], a["cleanup"]["status"]), ("unverified", "exited", "verified"))
         self.assertIn("could not be read", a["outcome"]["reasons"][0])
         self.server.delete.assert_called_once()
-        self.assertFalse(micro.journal("dolt_mysql").exists())
+        self.assertFalse(runtime.journal("dolt_mysql").exists())
         self.stopped()
 
     def test_interrupt_cleans_up_publishes_and_marks_the_campaign(self):
@@ -697,7 +697,7 @@ class Runner(unittest.TestCase):
         [a] = self.attempts()
         self.assertEqual((a["outcome"]["status"], a["child"]["ended"], a["cleanup"]["status"]), ("unverified", "interrupted", "verified"))
         self.server.delete.assert_called_once()
-        self.assertFalse(micro.journal("dolt_mysql").exists())
+        self.assertFalse(runtime.journal("dolt_mysql").exists())
         self.stopped()
         record = self.record()
         self.assertEqual((record["aborted"], record["server"]["stop"], list(record["attempts"])), ("interrupted", "stopped", ["rl_env"]))
@@ -711,7 +711,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(a["cleanup"]["status"], "failed")
         self.assertIn("drop refused", a["cleanup"]["detail"])
         self.assertIn("cleanup failed", self.record()["aborted"])
-        self.assertTrue(micro.journal("dolt_mysql").exists())
+        self.assertTrue(runtime.journal("dolt_mysql").exists())
         self.stopped()
 
     def test_database_still_present_after_delete_keeps_the_journal(self):
@@ -720,7 +720,7 @@ class Runner(unittest.TestCase):
         [a] = self.attempts()
         self.assertEqual(a["cleanup"]["status"], "failed")
         self.assertIn("still exists", a["cleanup"]["detail"])
-        self.assertEqual(json.loads(micro.journal("dolt_mysql").read_text())["name"], a["attempt_id"])
+        self.assertEqual(json.loads(runtime.journal("dolt_mysql").read_text())["name"], a["attempt_id"])
 
     def test_exists_check_error_is_unknown_and_keeps_the_journal(self):
         self.server.exists.side_effect = OSError("connection lost")
@@ -728,33 +728,33 @@ class Runner(unittest.TestCase):
         [a] = self.attempts()
         self.assertEqual(a["cleanup"]["status"], "unknown")
         self.assertIn("connection lost", a["cleanup"]["detail"])
-        self.assertEqual(json.loads(micro.journal("dolt_mysql").read_text())["name"], a["attempt_id"], "recovery evidence stays until absence is proven")
+        self.assertEqual(json.loads(runtime.journal("dolt_mysql").read_text())["name"], a["attempt_id"], "recovery evidence stays until absence is proven")
         self.assertIn("cleanup unknown", self.record()["aborted"])
 
     def test_prior_journal_is_recovered_only_with_proof_of_absence(self):
         self.runs.mkdir(parents=True)
-        micro.journal("dolt_mysql").write_text(json.dumps({"name": "bb_00000000", "scope": self.server.scope()}))
+        runtime.journal("dolt_mysql").write_text(json.dumps({"name": "bb_00000000", "scope": self.server.scope()}))
         self.server.exists.return_value = True
         self.assertEqual(self.campaign(), 1)
         self.assertEqual(self.children, [], "no new child while the old database is still there")
         self.server.delete.assert_called_once_with("bb_00000000")
-        self.assertTrue(micro.journal("dolt_mysql").exists())
+        self.assertTrue(runtime.journal("dolt_mysql").exists())
         self.assertIn("earlier run left behind", self.record()["aborted"])
         self.stopped()
-        micro.lifecycle.reset_mock(); self.server.delete.reset_mock()
+        runtime.lifecycle.reset_mock(); self.server.delete.reset_mock()
         shutil.rmtree(self.out / "dolt_mysql" / "macro")
         self.server.exists.return_value = False
         self.assertEqual(self.campaign(), 0)
         self.assertEqual(self.server.delete.call_args_list[0].args, ("bb_00000000",))
         self.assertEqual(len(self.children), 1)
-        self.assertFalse(micro.journal("dolt_mysql").exists())
+        self.assertFalse(runtime.journal("dolt_mysql").exists())
 
     def test_leftover_journal_from_another_scope_stops_before_any_child(self):
         self.runs.mkdir(parents=True)
-        micro.journal("dolt_mysql").write_text(json.dumps({"name": "bb_00000000", "scope": {"host": "elsewhere"}}))
+        runtime.journal("dolt_mysql").write_text(json.dumps({"name": "bb_00000000", "scope": {"host": "elsewhere"}}))
         self.assertEqual(self.campaign(), 1)
         self.assertEqual(self.children, [])
-        self.assertTrue(micro.journal("dolt_mysql").exists())
+        self.assertTrue(runtime.journal("dolt_mysql").exists())
         self.server.delete.assert_not_called()
         self.stopped()
         record = self.record()
@@ -763,9 +763,9 @@ class Runner(unittest.TestCase):
 
     def test_a_dirty_tree_fails_validation_and_nothing_runs(self):
         (self.board / "extra.py").write_text("x = 1\n")
-        with self.assertRaisesRegex(micro.RunError, "uncommitted"):
+        with self.assertRaisesRegex(runtime.RunError, "uncommitted"):
             self.campaign()
-        micro.start_server.assert_not_called()
+        runtime.start_server.assert_not_called()
         self.assertEqual(self.children, [])
         self.assertFalse((self.out / "dolt_mysql" / "macro").exists(), "a run that fails validation writes no record")
 
@@ -782,27 +782,27 @@ class Runner(unittest.TestCase):
 
     def test_existing_server_on_the_port_is_never_touched(self):
         run_macro.port_answers.return_value = True
-        with self.assertRaisesRegex(micro.RunError, "already answers"):
+        with self.assertRaisesRegex(runtime.RunError, "already answers"):
             self.campaign()
-        micro.start_server.assert_not_called()
-        micro.lifecycle.assert_not_called()
+        runtime.start_server.assert_not_called()
+        runtime.lifecycle.assert_not_called()
         self.assertEqual(self.attempts(), [])
         self.assertEqual(list((self.out / "dolt_mysql").rglob("campaign_*.json")), [], "a preflight failure needs no campaign")
 
     def test_live_pid_file_from_elsewhere_is_never_claimed(self):
         self.runs.mkdir(parents=True)
         self.pid.write_text(f"{os.getpid()}\n")
-        with self.assertRaisesRegex(micro.RunError, "live process"):
+        with self.assertRaisesRegex(runtime.RunError, "live process"):
             self.campaign()
-        micro.start_server.assert_not_called()
-        micro.lifecycle.assert_not_called()
+        runtime.start_server.assert_not_called()
+        runtime.lifecycle.assert_not_called()
 
     def test_server_started_but_never_ready_is_still_stopped(self):
         def start(sysdir, env):
             self.runs.mkdir(exist_ok=True)
             self.pid.write_text(f"{os.getpid()}\n")
-            raise micro.RunError("dolt_mysql: server failed its check for 60 s")
-        micro.start_server.side_effect = start
+            raise runtime.RunError("dolt_mysql: server failed its check for 60 s")
+        runtime.start_server.side_effect = start
         self.assertEqual(self.campaign(), 1)
         self.stopped()
         self.assertEqual(self.attempts(), [])
@@ -812,9 +812,9 @@ class Runner(unittest.TestCase):
         self.assertIsNone(record["version"])
 
     def test_server_that_never_started_is_not_stopped(self):
-        micro.start_server.side_effect = micro.RunError("dolt_mysql: install or start failed")
+        runtime.start_server.side_effect = runtime.RunError("dolt_mysql: install or start failed")
         self.assertEqual(self.campaign(), 1)
-        micro.lifecycle.assert_not_called()
+        runtime.lifecycle.assert_not_called()
         record = self.record()
         self.assertEqual(record["server"], {"started_here": False, "stop": "not_started"})
         self.assertIn("install or start failed", record["aborted"])
@@ -867,9 +867,9 @@ class ChildProcess(unittest.TestCase):
 
     def test_source_digest_is_checkout_path_independent(self):
         with mock.patch.object(run_macro, "ROOT", Path("/tmp/checkout_a")):
-            digest_a = run_macro.source_digest({"files": {"/tmp/checkout_a/uv.lock": "abc", "/tmp/checkout_a/leaderboard/run.py": "def"}})
+            digest_a = run_macro.source_digest({"files": {"/tmp/checkout_a/uv.lock": "abc", "/tmp/checkout_a/leaderboard/run_macro.py": "def"}})
         with mock.patch.object(run_macro, "ROOT", Path("/home/ubuntu/checkout_b")):
-            digest_b = run_macro.source_digest({"files": {"/home/ubuntu/checkout_b/uv.lock": "abc", "/home/ubuntu/checkout_b/leaderboard/run.py": "def"}})
+            digest_b = run_macro.source_digest({"files": {"/home/ubuntu/checkout_b/uv.lock": "abc", "/home/ubuntu/checkout_b/leaderboard/run_macro.py": "def"}})
         self.assertEqual(digest_a, digest_b)
 
     def test_upstream_result_collector_and_parquet_are_bridged_into_verified_evidence(self):

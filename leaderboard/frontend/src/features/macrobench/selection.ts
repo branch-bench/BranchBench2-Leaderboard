@@ -26,7 +26,7 @@ export function macroSelection(
   macro: Pick<MacroState, 'campaign' | 'comparison' | 'filters'>,
 ): MacroSelection {
   const slots = campaignSlots(bootstrap.macroCampaigns, (campaign) =>
-    hostKey(campaign, bootstrap.phase),
+    hostKey(campaign),
   );
   const chosen = [...slots.values()].flatMap((slot) => {
     const latest = slot[0];
@@ -37,9 +37,7 @@ export function macroSelection(
         ]
       : [];
   });
-  const onHost = chosen.filter(
-    (campaign) => hostKey(campaign, bootstrap.phase) === host,
-  );
+  const onHost = chosen.filter((campaign) => hostKey(campaign) === host);
   const comparisons = groupsOf(
     onHost.map((campaign) => ({
       ...campaign,
