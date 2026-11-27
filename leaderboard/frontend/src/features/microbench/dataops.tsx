@@ -116,12 +116,20 @@ export function DataOpsEvidencePanel({
                 point.range_size === null ? '1' : fmt(point.range_size),
               ],
               [
-                'Timed interval, wall-clock',
+                // One client's interval also holds the storage readings between its calls, so it is no throughput.
+                isThroughputPoint(point)
+                  ? 'Timed interval, wall-clock'
+                  : 'Timed interval, with storage readings',
                 point.interval_sec === null
                   ? 'Not recorded'
                   : `${number.format(point.interval_sec)} s`,
               ],
-              ['Throughput', throughputText(point.throughput_ops_per_sec)],
+              [
+                'Throughput',
+                isThroughputPoint(point)
+                  ? throughputText(point.throughput_ops_per_sec)
+                  : null,
+              ],
               [
                 'Summed call latency',
                 `${number.format(point.summed_latency_sec)} s`,
