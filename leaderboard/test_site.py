@@ -573,6 +573,54 @@ class Manifest(Board):
         with self.assertRaisesRegex(site.SiteError, "mix different comparison groups"):
             self.assemble("prod")
 
+    def test_both_macro_modes_are_published_as_two_comparison_groups_of_one_release(self):
+        simulated = self.write_campaign(dict(FULL), "1")
+        native_meta = {**FULL, "id": "0000f0fd", "native_only": True, "started": "2026-10-11T12:00:00+00:00"}
+        # The fixture attempts carry Dolt's identity; a native-only campaign of the same system is the usual release.
+        attempts, day = {}, "20261011"
+        for i, key in enumerate(native_meta["scenarios"]):
+            attempts[key] = f"bb_3000000{i}"
+            evidence = evidence_summary(good_evidence(run_id=attempts[key], scenario=key, native_only=True))
+            self.write_macro(attempt_payload(attempt_id=attempts[key], scenario=key, campaign=native_meta, evidence=evidence,
+                                             date="2026-10-11"), day=day)
+        native = self.write_macro(campaign_record(**native_meta, attempts=attempts), day=day)
+        self.publish({"verbs": [], "macro": [simulated, native]})
+        campaigns = self.read(self.assemble("prod"))["macroCampaigns"]
+        self.assertEqual(sorted((c["campaign_id"], c["native_only"]) for c in campaigns), [("0000f0fd", True), ("0000f0ff", False)])
+        self.assertEqual(len({c["group"] for c in campaigns}), 2, "each mode is its own comparison group")
+        for rel in (simulated, native):
+            self.assertTrue((self.site / "prod" / rel).is_file(), "both modes link their raw campaign records")
+
+        # Two native-only groups, or a mode measured on another machine or revision, are not one release.
+        other_meta = {**native_meta, "id": "0000f0fc", "machine": "other-box"}
+        other_attempts = {}
+        for i, key in enumerate(other_meta["scenarios"]):
+            other_attempts[key] = f"bb_4000000{i}"
+            evidence = evidence_summary(good_evidence(run_id=other_attempts[key], scenario=key, native_only=True))
+            self.write_macro(attempt_payload(attempt_id=other_attempts[key], scenario=key, campaign=other_meta, evidence=evidence,
+                                             date="2026-10-11", machine="other-box"), day=day)
+        other = self.write_macro(campaign_record(**other_meta, attempts=other_attempts), day=day)
+        self.publish({"verbs": [], "macro": [simulated, other]})
+        with self.assertRaisesRegex(site.SiteError, "mix different machine values; both modes of an official release"):
+            self.assemble("prod")
+        self.publish({"verbs": [], "macro": [simulated, native, other]})
+        with self.assertRaisesRegex(site.SiteError, "official macro campaigns of one mode must share one comparison group"):
+            self.assemble("prod")
+
+    def test_a_release_is_rehearsed_from_another_board_with_its_own_manifest(self):
+        import contextlib
+        import io
+        official = BOARD / "publish.json"
+        before = official.read_bytes()
+        rel = self.write(self.payload()).relative_to(self.board).as_posix()
+        self.publish({"verbs": [rel], "macro": []})
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            self.assertEqual(site.main(["--phase", "prod", "--board", str(self.board)]), 0)
+        self.assertIn(f"{self.site / 'prod'}: prod site, 1 paper microbenchmark records, 0 campaigns", printed.getvalue())
+        self.assertTrue((self.site / "prod" / rel).is_file())
+        self.assertEqual(official.read_bytes(), before, "the official manifest is not read into or changed by the rehearsal")
+
 
 class Cli(unittest.TestCase):
     def test_invalid_phase_fails_with_an_actionable_message(self):

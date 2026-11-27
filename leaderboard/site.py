@@ -4,6 +4,7 @@ From the repository root:
     python -m leaderboard.site                  # production: only publish.json's official records
     python -m leaderboard.site --phase alpha    # DAPLab AWS staging: all validated runs, no wizard
     python -m leaderboard.site --phase local    # development: everything the builders find here
+    python -m leaderboard.site --board <dir>    # rehearse a release from a board copy with its own publish.json
     LEADERBOARD_PHASE=alpha python -m leaderboard.site
 
 The phase is website configuration, never measurement provenance: it decides which
@@ -172,8 +173,15 @@ def published_macro(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
         if records[rel]["preset"] != "full":
             raise SiteError(f"{rel}: a {records[rel]['preset']} campaign stays on the machine that ran it and is never published")
         macro.append(records[rel])
-    if len({c["group"] for c in macro if c.get("hosted") == "no"}) > 1:
-        raise SiteError("publish.json: macro campaigns mix different comparison groups; official macro campaigns must share one comparison group")
+    # Simulation-enabled and native-only campaigns are two comparison groups of one release:
+    # each mode holds one group, and both modes share one revision, runtime and machine.
+    self_hosted = [c for c in macro if c.get("hosted") == "no"]
+    for native_only in (False, True):
+        if len({c["group"] for c in self_hosted if c["native_only"] is native_only}) > 1:
+            raise SiteError("publish.json: macro campaigns mix different comparison groups; official macro campaigns of one mode must share one comparison group")
+    for field in ("commit", "lock_sha256", "python", "platform", "machine", "execution_profile"):
+        if len({c[field] for c in self_hosted}) > 1:
+            raise SiteError(f"publish.json: macro campaigns mix different {field} values; both modes of an official release must share one revision, runtime and machine")
     return macro, []
 
 
@@ -279,10 +287,13 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Assemble the static leaderboard site for one phase.")
     parser.add_argument("--phase", choices=PHASES, help="prod (default), alpha or local; $LEADERBOARD_PHASE otherwise")
+    parser.add_argument("--board", type=Path, default=BOARD,
+                        help="board directory with the pages, the records and publish.json (default: leaderboard/); "
+                             "a copy elsewhere rehearses a release without touching the official manifest")
     args = parser.parse_args(argv)
     try:
         chosen = phase(args.phase)
-        target = assemble(chosen)
+        target = assemble(chosen, args.board)
     except SiteError as e:
         print(f"site: {e}", file=sys.stderr)
         return 2
