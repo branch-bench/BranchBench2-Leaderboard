@@ -38,7 +38,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from leaderboard import site
+from leaderboard import aws_worker, site
 from leaderboard.connector import system_catalog
 from leaderboard.validation import BOARD, MACHINE_RE
 
@@ -1858,6 +1858,13 @@ def run_alpha_benchmarks(
     preset: str = "mini",
     lane: str = "all",
     systems: str = "",
+    scales: str = "",
+    verbs: str = "",
+    axes: str = "",
+    macro_mode: str = "simulation",
+    micro_deadline_min: float | None = None,
+    macro_deadline_min: float | None = None,
+    resume: bool = False,
     engine_commit: str = "",
     client_location: str = "",
     machine: str = "",
@@ -1880,6 +1887,21 @@ def run_alpha_benchmarks(
         raise AlphaError("engine PR results are CI artifacts, not published alpha records")
     if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
         raise AlphaError("--batch-deadline-min must be a finite positive number")
+    # A wrong selection stops here, before any compute is used.
+    try:
+        selected_scales = aws_worker.parse_scales_arg(scales)
+        selected_verbs = aws_worker.parse_names_arg(verbs, set(aws_worker.VERBS), "--verbs")
+        selected_axes = aws_worker.parse_names_arg(
+            axes, {axis.name for axis in aws_worker.AXES} | {axis.key for axis in aws_worker.AXES}, "--axes")
+    except RuntimeError as error:
+        raise AlphaError(str(error)) from None
+    if macro_mode not in aws_worker.MACRO_MODES:
+        raise AlphaError(f"--macro-mode must be one of {', '.join(aws_worker.MACRO_MODES)}, got {macro_mode!r}")
+    for flag, value in (("--micro-deadline-min", micro_deadline_min), ("--macro-deadline-min", macro_deadline_min)):
+        if value is not None and not (math.isfinite(value) and 0 < value <= batch_deadline_min):
+            raise AlphaError(f"{flag} must be positive and no longer than the batch deadline")
+    if resume and engine_commit:
+        raise AlphaError("--resume applies to published alpha records, not to an engine PR run")
     if profile_mode == "paper":
         raise AlphaError(
             "--profile-mode paper requires separated client and database VMs (paper_separated_vms); "
@@ -1910,6 +1932,20 @@ def run_alpha_benchmarks(
         worker_cmd.extend(["--lane", lane])
     if systems.strip():
         worker_cmd.extend(["--systems", systems.strip()])
+    if scales.strip():
+        worker_cmd.extend(["--scales", ",".join(map(str, selected_scales))])
+    if selected_verbs:
+        worker_cmd.extend(["--verbs", ",".join(selected_verbs)])
+    if selected_axes:
+        worker_cmd.extend(["--axes", ",".join(selected_axes)])
+    if macro_mode != "simulation":
+        worker_cmd.extend(["--macro-mode", macro_mode])
+    if micro_deadline_min is not None:
+        worker_cmd.extend(["--micro-deadline-min", f"{micro_deadline_min:g}"])
+    if macro_deadline_min is not None:
+        worker_cmd.extend(["--macro-deadline-min", f"{macro_deadline_min:g}"])
+    if resume:
+        worker_cmd.append("--resume")
     if client_location.strip():
         worker_cmd.extend(["--client-location", client_location.strip()])
     if engine_commit:
@@ -2054,6 +2090,23 @@ def run_alpha_benchmarks(
             ]
             if cmd_runner(seekdb_sync).returncode != 0:
                 raise AlphaError(f"failed to rsync SeekDB binary from {seekdb_local} to {ssh_target}")
+
+        # 2c. For a resumed batch, give the worker the records this controller already holds for the selected
+        # systems, so the worker skips their steps and runs only the missing ones.
+        if resume:
+            resume_up = [
+                "rsync",
+                "-az",
+                *(rule for name in sorted(selected_tokens) for rule in (
+                    f"--include=/{name}/", f"--include=/{name}/verbs/***", f"--include=/{name}/macro/***")),
+                "--exclude=*",
+                "-e",
+                ssh_rsh,
+                f"{board}/",
+                f"{ssh_target}:{sync_dir}/leaderboard/",
+            ]
+            if cmd_runner(resume_up).returncode != 0:
+                raise AlphaError(f"failed to rsync completed records to {ssh_target}:{sync_dir}/leaderboard/")
 
         # 3. Reconstruct .git/index in staging dir, activate the checkout, and execute the worker
         env_stdin = "" if engine_commit else "".join(
@@ -2541,6 +2594,16 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--preset", choices=("mini", "full"), default="mini", help="Macrobench preset (default: mini for alpha testing)")
     run_p.add_argument("--lane", choices=("all", "micro", "macro"), default="all", help="Benchmark lanes to run (default: all)")
     run_p.add_argument("--systems", default="", help="Space- or comma-separated systems to benchmark")
+    run_p.add_argument("--scales", default="", help="Space- or comma-separated warehouse scales of the micro lane (default: all)")
+    run_p.add_argument("--verbs", default="", help="Comma-separated branch operations of the micro lane (default: all)")
+    run_p.add_argument("--axes", default="", help="Comma-separated condition axes of the micro lane (default: all)")
+    run_p.add_argument("--macro-mode", choices=tuple(aws_worker.MACRO_MODES), default="simulation",
+                       help="Macro campaigns to run: simulation (default), native-only, or both")
+    run_p.add_argument("--micro-deadline-min", type=float, default=None, help="Deadline in minutes of one micro run (default: 180)")
+    run_p.add_argument("--macro-deadline-min", type=float, default=None,
+                       help="Deadline in minutes of one macro workflow (default: the preset's)")
+    run_p.add_argument("--resume", action="store_true",
+                       help="Skip steps whose valid record from the same sources this controller already holds")
     run_p.add_argument("--engine-commit", default="", help="Run this engine Git SHA only on the worker; retain PR artifacts without publication")
     run_p.add_argument("--client-location", default="", help="Non-empty hosted-system opt-in; this value is not stored in benchmark records")
     run_p.add_argument("--batch-deadline-min", type=float, default=300.0, help="Batch wall-clock timeout in minutes")
@@ -2602,6 +2665,13 @@ def main(argv: list[str] | None = None) -> int:
                 preset=args.preset,
                 lane=args.lane,
                 systems=args.systems,
+                scales=args.scales,
+                verbs=args.verbs,
+                axes=args.axes,
+                macro_mode=args.macro_mode,
+                micro_deadline_min=args.micro_deadline_min,
+                macro_deadline_min=args.macro_deadline_min,
+                resume=args.resume,
                 engine_commit=args.engine_commit,
                 client_location=args.client_location,
                 machine=args.machine,

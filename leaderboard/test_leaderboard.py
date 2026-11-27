@@ -126,7 +126,7 @@ class AwsWorker(unittest.TestCase):
         shutil.copytree(
             BOARD,
             self.board,
-            ignore=shutil.ignore_patterns(".runs", ".site", "macro", "verbs"),
+            ignore=shutil.ignore_patterns(".runs", ".site", "macro", "verbs", "dataops"),
         )
         patch = mock.patch("leaderboard.aws_worker.resolve_shutdown_bin", return_value="/sbin/shutdown")
         patch.start()
@@ -197,6 +197,98 @@ class AwsWorker(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self._valid_micro_payload(system, scale=scale)))
         return path
+
+    def _batch(self, step_runner, **selection) -> int:
+        return aws_worker.run_batch(
+            machine="aws-box", board=self.board, runs_dir=self.runs, step_runner=step_runner,
+            port_checker=lambda _: False, sys_platform="Darwin", **{"systems_arg": "dolt", **selection},
+        )
+
+    def test_scale_condition_mode_and_deadline_selection_reach_the_runners(self) -> None:
+        commands: list[list[str]] = []
+
+        def record_command(cmd, remaining, env):
+            commands.append(cmd)
+            return 1, False, False  # the fake runner writes no record
+
+        self._batch(record_command, preset="mini", scales_arg="4, 1", verbs_arg="branch,delete", axes_arg="scale,delete:parallel",
+                    macro_mode="both", micro_deadline_min=45, macro_deadline_min=20)
+        micro = [cmd for cmd in commands if cmd[2] == "leaderboard.verbs"]
+        macro = [cmd for cmd in commands if cmd[2] == "leaderboard.run_macro"]
+        self.assertEqual([cmd[cmd.index("--scale") + 1] for cmd in micro], ["1", "4"], "the grid order, whatever the order asked")
+        for cmd in micro:
+            self.assertEqual(cmd[cmd.index("--verbs") + 1], "branch,delete")
+            self.assertEqual(cmd[cmd.index("--axes") + 1], "scale,delete:parallel")
+            self.assertEqual(cmd[cmd.index("--deadline-min") + 1], "45")
+        self.assertEqual(["--native-only" in cmd for cmd in macro], [False, True], "simulation first, then native only")
+        for cmd in macro:
+            self.assertEqual((cmd[cmd.index("--preset") + 1], cmd[cmd.index("--deadline-min") + 1]), ("mini", "20"))
+
+        commands.clear()
+        self._batch(record_command, lane="macro", macro_mode="native-only")
+        self.assertEqual([("--native-only" in cmd, "--deadline-min" in cmd) for cmd in commands], [(True, False)])
+        commands.clear()
+        self._batch(record_command, lane="micro")
+        self.assertEqual([cmd[cmd.index("--scale") + 1] for cmd in commands], ["1", "2", "4", "8"])
+        self.assertFalse(any(flag in cmd for cmd in commands for flag in ("--verbs", "--axes", "--deadline-min")),
+                         "without a selection the runners keep their own defaults")
+
+    def test_an_invalid_selection_stops_the_batch_before_any_step(self) -> None:
+        steps: list[list[str]] = []
+        runner = lambda cmd, remaining, env: (steps.append(cmd) or (0, False, False))
+        for selection in ({"scales_arg": "3"}, {"scales_arg": "1,1"}, {"verbs_arg": "branch,log"}, {"axes_arg": "nope"},
+                          {"macro_mode": "fast"}, {"micro_deadline_min": 0}, {"macro_deadline_min": 900, "batch_deadline_min": 300}):
+            with self.subTest(selection):
+                self.assertEqual(self._batch(runner, **selection), 2)
+        self.assertEqual(steps, [])
+
+    def test_an_interrupted_batch_keeps_its_records_and_a_resumed_retry_runs_only_the_rest(self) -> None:
+        commit = "0" * 40  # the source commit of the fixture records
+        scales_run: list[int] = []
+
+        def interrupted_at_two(cmd, remaining, env):
+            scale = int(cmd[cmd.index("--scale") + 1])
+            scales_run.append(scale)
+            if scale == 2:
+                return 130, True, False
+            self._write_valid_micro_payload(cmd)
+            return 0, False, False
+
+        self.assertEqual(self._batch(interrupted_at_two, lane="micro"), 130)
+        self.assertEqual(scales_run, [1, 2], "the interruption stops the batch")
+        first = self.board / "dolt" / "verbs" / "20261020" / "bb_00000001.json"
+        kept = first.read_bytes()
+
+        def complete(cmd, remaining, env):
+            scales_run.append(int(cmd[cmd.index("--scale") + 1]))
+            self._write_valid_micro_payload(cmd)
+            return 0, False, False
+
+        scales_run.clear()
+        with mock.patch.object(aws_worker, "source_commit", return_value=commit):
+            self.assertEqual(self._batch(complete, lane="micro", resume=True), 0)
+        self.assertEqual(scales_run, [2, 4, 8], "the completed scale is not measured again")
+        self.assertEqual(first.read_bytes(), kept, "the completed record survives the retry unchanged")
+
+        # The site rebuild keeps the completed record.
+        from leaderboard import site
+        data = (site.assemble("local", self.board) / "data.js").read_text()
+        self.assertIn('"run_id": "bb_00000001"', data)
+        self.assertTrue((self.board / ".site" / "local" / "dolt" / "verbs" / "20261020" / "bb_00000001.json").is_file())
+
+        # A record from other sources or another machine does not stand for this batch.
+        for other in ({"source_commit": "f" * 40}, {"machine": "other-box"}):
+            with self.subTest(other):
+                scales_run.clear()
+                with mock.patch.object(aws_worker, "source_commit", return_value=other.get("source_commit", commit)):
+                    aws_worker.run_batch(machine=other.get("machine", "aws-box"), lane="micro", systems_arg="dolt", scales_arg="1",
+                                         resume=True, board=self.board, runs_dir=self.runs, step_runner=complete,
+                                         port_checker=lambda _: False, sys_platform="Darwin")
+                self.assertEqual(scales_run, [1])
+        # Without --resume a retry measures every step again.
+        scales_run.clear()
+        self._batch(complete, lane="micro", scales_arg="1,2")
+        self.assertEqual(scales_run, [1, 2])
 
     def test_default_systems_come_from_the_runnable_catalog(self) -> None:
         """A newly merged runnable connector joins the default batch without a worker edit."""

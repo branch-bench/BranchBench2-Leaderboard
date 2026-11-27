@@ -18,6 +18,7 @@ from typing import Callable, Iterator
 
 from leaderboard.connector import child_environment, load_connector, system_catalog
 from leaderboard.runtime import (
+    ROOT,
     RUNS,
     RunError,
     bounded,
@@ -29,10 +30,12 @@ from leaderboard.validate_macro import (
     validate as validate_macro_attempt,
     validate_campaign as validate_macro_campaign,
 )
-from microbench.verbs.grid import SCALES
+from microbench.verbs.grid import AXES, SCALES, VERBS
 
 
 DEFAULT_BATCH_DEADLINE_MIN = 720.0
+# Which macro campaigns a batch runs: with the adapter's simulated operations, with native operations only, or both.
+MACRO_MODES = {"simulation": (False,), "native-only": (True,), "both": (False, True)}
 POWEROFF_TIMEOUT_SEC = 60.0
 INTERRUPT_EXIT_CODES = {130, 137, 143}
 SYSTEMD_CONFLICT_UNITS = (
@@ -93,6 +96,60 @@ def resolve_systems(
             f"hosted system(s) {', '.join(hosted_selected)} require --client-location"
         )
     return selected
+
+
+def parse_scales_arg(raw: str) -> list[int]:
+    """The warehouse scales of the micro lane: every grid scale, or the named subset in grid order."""
+    if not raw.strip():
+        return list(SCALES)
+    tokens = raw.replace(",", " ").split()
+    if any(not token.isdigit() or int(token) not in SCALES for token in tokens) or len(set(tokens)) != len(tokens):
+        raise RuntimeError(f"--scales must be distinct values from {', '.join(map(str, SCALES))}, got {raw!r}")
+    return [scale for scale in SCALES if str(scale) in tokens]
+
+
+def parse_names_arg(raw: str, known: set[str], flag: str) -> list[str]:
+    """A comma- or space-separated selection of known names, in the order given."""
+    names = raw.replace(",", " ").split()
+    if any(name not in known for name in names) or len(set(names)) != len(names):
+        raise RuntimeError(f"{flag} must be distinct known names, got {raw!r}")
+    return names
+
+
+def source_commit() -> str:
+    return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True, timeout=30).stdout.strip()
+
+
+def completed_micro(board: Path, system: str, machine: str, scale: int, verbs: list[str], axes: list[str],
+                    commit: str) -> Path | None:
+    """The valid record of this micro step from the same sources, if the board already holds one."""
+    from leaderboard.verbs import validate_verbs  # leaderboard.verbs imports this module
+
+    for path in sorted(board.glob(f"{system}/verbs/*/bb_*.json")):
+        if validate_verbs(path, board):
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (data["machine"], data["scale"], data["native_only"], data["source"]["commit"]) == (machine, scale, False, commit) \
+                and data["verbs"] == (verbs or list(VERBS)) and (data["axes"] or []) == axes:
+            return path
+    return None
+
+
+def completed_macro(board: Path, system: str, machine: str, preset: str, native_only: bool, commit: str) -> Path | None:
+    """The finished campaign of this macro step from the same sources, if the board
+    already holds one. A campaign with a failed workflow is finished: a failure is a result."""
+    for path in sorted(board.glob(f"{system}/macro/*/campaign_*.json")):
+        if validate_macro_campaign(path, board):
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        attempts = [path.parent / f"{attempt}.json" for attempt in data["attempts"].values()]
+        if ((data["machine"], data["preset"], bool(data.get("native_only", False)), data["source"]["commit"])
+                == (machine, preset, native_only, commit)
+                and data["finished"] and not data["aborted"] and set(data["attempts"]) == set(data["scenarios"])
+                and all(attempt.is_file() and not validate_macro_attempt(attempt, board) for attempt in attempts)):
+            return path
+    return None
 
 
 def configure_data_mount(data_mount: str, env: dict[str, str] | None = None) -> None:
@@ -612,6 +669,13 @@ def run_batch(
     preset: str = "full",
     lane: str = "all",
     systems_arg: str = "",
+    scales_arg: str = "",
+    verbs_arg: str = "",
+    axes_arg: str = "",
+    macro_mode: str = "simulation",
+    micro_deadline_min: float | None = None,
+    macro_deadline_min: float | None = None,
+    resume: bool = False,
     client_location: str = "",
     data_mount: str = "",
     batch_deadline_min: float = DEFAULT_BATCH_DEADLINE_MIN,
@@ -645,13 +709,24 @@ def run_batch(
     if not (math.isfinite(batch_deadline_min) and batch_deadline_min > 0):
         print("error: --batch-deadline-min must be a finite positive number", file=sys.stderr)
         return 2
+    if macro_mode not in MACRO_MODES:
+        print(f"error: --macro-mode must be one of {', '.join(MACRO_MODES)}, got {macro_mode!r}", file=sys.stderr)
+        return 2
+    for flag, value in (("--micro-deadline-min", micro_deadline_min), ("--macro-deadline-min", macro_deadline_min)):
+        if value is not None and not (math.isfinite(value) and 0 < value <= batch_deadline_min):
+            print(f"error: {flag} must be positive and no longer than the batch deadline", file=sys.stderr)
+            return 2
 
     deadline = clock() + batch_deadline_min * 60.0
     os.environ.pop("DBFORK_NATIVE_ONLY", None)
     known = runnable_systems()
     try:
         selected = resolve_systems(systems_arg, lane, client_location, known)
-    except RuntimeError as exc:
+        scales = parse_scales_arg(scales_arg)
+        verbs = parse_names_arg(verbs_arg, set(VERBS), "--verbs")
+        axes = parse_names_arg(axes_arg, {axis.name for axis in AXES} | {axis.key for axis in AXES}, "--axes")
+        commit = source_commit() if resume else ""
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -706,9 +781,12 @@ def run_batch(
                                                 DBFORK_EXECUTION_PROFILE="economic_single_vm")
 
                         if lane in ("all", "micro"):
-                            for scale in SCALES:
+                            for scale in scales:
                                 remaining = deadline - clock()
                                 step = f"micro:W={scale}"
+                                if resume and (done := completed_micro(board, sys_name, machine, scale, verbs, axes, commit)):
+                                    print(f"=== [{step}] {sys_name}: already complete, kept {done.relative_to(board)} ===", flush=True)
+                                    continue
                                 if remaining <= 0:
                                     print(
                                         f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [{step}] {sys_name}",
@@ -735,6 +813,12 @@ def run_batch(
                                     "--out",
                                     str(board),
                                 ]
+                                if verbs:
+                                    cmd.extend(["--verbs", ",".join(verbs)])
+                                if axes:
+                                    cmd.extend(["--axes", ",".join(axes)])
+                                if micro_deadline_min is not None:
+                                    cmd.extend(["--deadline-min", f"{micro_deadline_min:g}"])
                                 if hosted:
                                     cmd.append("--allow-hosted")
                                 rc, interrupted, timed_out = step_runner(cmd, remaining, env)
@@ -790,16 +874,22 @@ def run_batch(
                             if abort_batch:
                                 break
 
-                        if lane in ("all", "macro") and (not hosted or sys_name != "xata" or systems_arg.strip()):
+                        runs_macro = lane in ("all", "macro") and (not hosted or sys_name != "xata" or systems_arg.strip())
+                        for native_only in MACRO_MODES[macro_mode] if runs_macro else ():
+                            step = f"macro:{preset}:{'native-only' if native_only else 'simulation'}"
                             remaining = deadline - clock()
                             if remaining <= 0:
                                 print(
-                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [macro:{preset}] {sys_name}",
+                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded before [{step}] {sys_name}",
                                     file=sys.stderr,
                                 )
                                 status = status or 124
+                                abort_batch = True
                                 break
-                            print(f"=== [macro:{preset}] {sys_name} (machine={machine}) ===", flush=True)
+                            if resume and (done := completed_macro(board, sys_name, machine, preset, native_only, commit)):
+                                print(f"=== [{step}] {sys_name}: already complete, kept {done.relative_to(board)} ===", flush=True)
+                                continue
+                            print(f"=== [{step}] {sys_name} (machine={machine}) ===", flush=True)
                             macro_dir = board / sys_name / "macro"
                             before = _snapshot_files(macro_dir)
                             cmd = [
@@ -814,6 +904,10 @@ def run_batch(
                                 "--out",
                                 str(board),
                             ]
+                            if native_only:
+                                cmd.append("--native-only")
+                            if macro_deadline_min is not None:
+                                cmd.extend(["--deadline-min", f"{macro_deadline_min:g}"])
                             if hosted:
                                 cmd.append("--allow-hosted")
                             rc, interrupted, timed_out = step_runner(cmd, remaining, env)
@@ -824,7 +918,7 @@ def run_batch(
                                     macro_artifacts.append(p)
                             if rc == 0 and not any(p.stem.startswith("campaign_") for p in produced):
                                 print(
-                                    f"error: [macro:{preset}] {sys_name} exited 0 but wrote no campaign file under {macro_dir}",
+                                    f"error: [{step}] {sys_name} exited 0 but wrote no campaign file under {macro_dir}",
                                     file=sys.stderr,
                                 )
                                 status = status or 1
@@ -843,20 +937,25 @@ def run_batch(
                                     connector_loader=connector_loader,
                                 )
                             except RuntimeError as exc:
-                                print(f"error: host dirty after [macro:{preset}] {sys_name}: {exc}", file=sys.stderr)
+                                print(f"error: host dirty after [{step}] {sys_name}: {exc}", file=sys.stderr)
                                 status = status or 1
+                                abort_batch = True
                                 break
                             if timed_out or deadline - clock() <= 0:
                                 print(
-                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [macro:{preset}] {sys_name}",
+                                    f"error: batch deadline ({batch_deadline_min:g} min) exceeded during [{step}] {sys_name}",
                                     file=sys.stderr,
                                 )
                                 status = status or 124
+                                abort_batch = True
                                 break
                             if interrupted:
-                                print(f"error: [macro:{preset}] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
+                                print(f"error: [{step}] {sys_name} interrupted (rc={rc}); aborting batch", file=sys.stderr)
                                 status = status or 130
+                                abort_batch = True
                                 break
+                        if abort_batch:
+                            break
             except KeyboardInterrupt:
                 print("error: batch interrupted by signal", file=sys.stderr)
                 status = status or 130
@@ -923,6 +1022,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="Space- or comma-separated systems (default: all local systems, plus hosted systems when --client-location is given)",
     )
     parser.add_argument(
+        "--scales",
+        default="",
+        help=f"Space- or comma-separated warehouse scales of the micro lane (default: {', '.join(map(str, SCALES))})",
+    )
+    parser.add_argument("--verbs", default="", help="Comma-separated branch operations of the micro lane (default: all)")
+    parser.add_argument("--axes", default="", help="Comma-separated condition axes of the micro lane (default: all)")
+    parser.add_argument(
+        "--macro-mode",
+        default="simulation",
+        choices=tuple(MACRO_MODES),
+        help="Macro campaigns to run: simulation (default), native-only, or both",
+    )
+    parser.add_argument("--micro-deadline-min", type=float, default=None,
+                        help="Deadline in minutes of one micro run (default: the runner's 180)")
+    parser.add_argument("--macro-deadline-min", type=float, default=None,
+                        help="Deadline in minutes of one macro workflow (default: the runner's preset default)")
+    parser.add_argument("--resume", action="store_true",
+                        help="Skip a step whose valid record from the same sources is already on the board")
+    parser.add_argument(
         "--client-location",
         default=os.environ.get("client_location", ""),
         help="Non-empty hosted-system opt-in; this value is not stored in benchmark records",
@@ -967,6 +1085,13 @@ def main(argv: list[str] | None = None) -> int:
         preset=args.preset,
         lane=args.lane,
         systems_arg=args.systems,
+        scales_arg=args.scales,
+        verbs_arg=args.verbs,
+        axes_arg=args.axes,
+        macro_mode=args.macro_mode,
+        micro_deadline_min=args.micro_deadline_min,
+        macro_deadline_min=args.macro_deadline_min,
+        resume=args.resume,
         client_location=args.client_location,
         data_mount=args.data_mount,
         batch_deadline_min=args.batch_deadline_min,

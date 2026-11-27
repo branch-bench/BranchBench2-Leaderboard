@@ -50,6 +50,25 @@ class Workflows(unittest.TestCase):
         self.assertIn("if-no-files-found: error", workflow)
         self.assertNotIn("pull_request_target:", workflow)
 
+    def test_a_manual_alpha_run_selects_scale_condition_mode_and_deadline(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
+        inputs = workflow.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
+        for name in ("scales", "verbs", "axes", "macro_mode", "micro_deadline_min", "macro_deadline_min", "resume"):
+            self.assertIn(f"      {name}:\n", inputs)
+        for mode in ("simulation", "native-only", "both"):
+            self.assertIn(f"          - {mode}", inputs)
+        step = workflow.split("        id: benchmark\n", 1)[1].split("      - name:", 1)[0]
+        for flag, variable in (("--scales", "BENCHMARK_SCALES"), ("--verbs", "BENCHMARK_VERBS"), ("--axes", "BENCHMARK_AXES"),
+                               ("--micro-deadline-min", "BENCHMARK_MICRO_DEADLINE"),
+                               ("--macro-deadline-min", "BENCHMARK_MACRO_DEADLINE")):
+            self.assertIn(f'[ -z "${variable}" ] || selection+=({flag} "${variable}")', step)
+            self.assertIn(f"{variable}: ${{{{ steps.pr.outputs.number == '' && inputs.", step,
+                          "an engine PR run and a scheduled run keep the defaults")
+        self.assertIn('selection=(--macro-mode "$BENCHMARK_MACRO_MODE")', step)
+        self.assertIn('[ "$BENCHMARK_RESUME" != true ] || selection+=(--resume)', step)
+        self.assertIn('--machine "$BENCHMARK_MACHINE" "${selection[@]}"', step)
+        self.assertNotIn("${{ inputs.", step.split("        run: |", 1)[1], "inputs reach the shell only through the environment")
+
     def test_alpha_benchmark_runs_an_engine_pr_only_on_a_maintainer_request(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
         step = workflow.split("        id: pr\n", 1)[1].split("      - name:", 1)[0]

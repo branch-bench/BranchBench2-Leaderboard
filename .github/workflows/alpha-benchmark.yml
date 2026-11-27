@@ -22,6 +22,40 @@ on:
         description: Optional BranchBench2 PR number to run before its merge. Leave systems empty.
         required: false
         type: string
+      scales:
+        description: Comma-separated warehouse scales of the micro lane. Empty runs 1, 2, 4 and 8.
+        required: false
+        type: string
+      verbs:
+        description: Comma-separated branch operations of the micro lane. Empty runs all eight.
+        required: false
+        type: string
+      axes:
+        description: Comma-separated condition axes of the micro lane. Empty runs every axis.
+        required: false
+        type: string
+      macro_mode:
+        description: Macro campaigns for manual system runs.
+        required: true
+        default: simulation
+        type: choice
+        options:
+          - simulation
+          - native-only
+          - both
+      micro_deadline_min:
+        description: Deadline in minutes of one micro run. Empty keeps 180.
+        required: false
+        type: string
+      macro_deadline_min:
+        description: Deadline in minutes of one macro workflow. Empty keeps the preset default.
+        required: false
+        type: string
+      resume:
+        description: Skip steps whose valid record from the same sources the controller already holds.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -103,13 +137,28 @@ jobs:
           BENCHMARK_SYSTEMS: ${{ steps.pr.outputs.systems || steps.select.outputs.systems }}
           ENGINE_COMMIT: ${{ steps.pr.outputs.sha }}
           BENCHMARK_MACHINE: ${{ steps.pr.outputs.machine }}
+          # A selection applies to a manual system run. A scheduled or engine PR run keeps every default.
+          BENCHMARK_SCALES: ${{ steps.pr.outputs.number == '' && inputs.scales || '' }}
+          BENCHMARK_VERBS: ${{ steps.pr.outputs.number == '' && inputs.verbs || '' }}
+          BENCHMARK_AXES: ${{ steps.pr.outputs.number == '' && inputs.axes || '' }}
+          BENCHMARK_MACRO_MODE: ${{ steps.pr.outputs.number == '' && inputs.macro_mode || 'simulation' }}
+          BENCHMARK_MICRO_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.micro_deadline_min || '' }}
+          BENCHMARK_MACRO_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.macro_deadline_min || '' }}
+          BENCHMARK_RESUME: ${{ steps.pr.outputs.number == '' && inputs.resume && 'true' || 'false' }}
         run: |
           uv sync --frozen
+          selection=(--macro-mode "$BENCHMARK_MACRO_MODE")
+          [ -z "$BENCHMARK_SCALES" ] || selection+=(--scales "$BENCHMARK_SCALES")
+          [ -z "$BENCHMARK_VERBS" ] || selection+=(--verbs "$BENCHMARK_VERBS")
+          [ -z "$BENCHMARK_AXES" ] || selection+=(--axes "$BENCHMARK_AXES")
+          [ -z "$BENCHMARK_MICRO_DEADLINE" ] || selection+=(--micro-deadline-min "$BENCHMARK_MICRO_DEADLINE")
+          [ -z "$BENCHMARK_MACRO_DEADLINE" ] || selection+=(--macro-deadline-min "$BENCHMARK_MACRO_DEADLINE")
+          [ "$BENCHMARK_RESUME" != true ] || selection+=(--resume)
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
             --systems "$BENCHMARK_SYSTEMS" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 300 \
-            --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE"
+            --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE" "${selection[@]}"
 
       - name: Hand the generated alpha data to the frontend runner
         id: data

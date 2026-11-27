@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from leaderboard import build_macro, runtime, site, verbs
+from leaderboard import aws_worker, build_macro, runtime, site, verbs
 from leaderboard.connector import connector_names, load_system
 from leaderboard.test_macro import CAMPAIGN, SOURCE, attempt_payload, campaign_record, evidence_summary, good_evidence, outcome
 from leaderboard.validation import BOARD
@@ -584,6 +584,50 @@ class Cli(unittest.TestCase):
         process = subprocess.run([sys.executable, "-m", "leaderboard.site", "--phase", "dev"], capture_output=True, text=True, cwd=BOARD.parent)
         self.assertEqual(process.returncode, 2)
         self.assertIn("invalid choice", process.stderr)
+
+
+class WorkerResume(Board):
+    """A retried batch keeps the campaigns that finished and runs only what is missing."""
+
+    def batch(self, **selection) -> list[list[str]]:
+        commands: list[list[str]] = []
+
+        def record_command(cmd, remaining, env):
+            commands.append(cmd)
+            return 1, False, False  # the fake runner writes no record
+
+        with mock.patch.object(aws_worker, "source_commit", return_value=SOURCE["commit"]):
+            aws_worker.run_batch(machine="box", preset="full", lane="macro", systems_arg="dolt_mysql", resume=True,
+                                 board=self.board, runs_dir=self.board / ".runs", step_runner=record_command,
+                                 port_checker=lambda _: False, sys_platform="Darwin", **selection)
+        return commands
+
+    def test_a_finished_campaign_is_kept_and_only_the_missing_mode_runs(self):
+        source = self.write_campaign(FULL, broken={"ops_agent": True})
+        kept = (self.board / source).read_bytes()
+        commands = self.batch(macro_mode="both")
+        self.assertEqual(["--native-only" in cmd for cmd in commands], [True],
+                         "the finished simulation campaign is not repeated, although one workflow failed")
+        self.assertEqual((self.board / source).read_bytes(), kept)
+        self.assertEqual([c["campaign_id"] for c in build_macro.build(self.board)[0]], [FULL["id"]],
+                         "the kept campaign is still a result after the retry")
+
+    def test_an_unfinished_or_differently_configured_campaign_runs_again(self):
+        cases = {
+            "aborted": dict(record={"aborted": "interrupted"}),
+            "unfinished": dict(record={"finished": None}),
+            "another preset": dict(campaign={**FULL, "preset": "mini"}),
+            "another machine": dict(campaign={**FULL, "machine": "other-box"}),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.board / "dolt_mysql", ignore_errors=True)
+                self.write_campaign(case.get("campaign", FULL), **case.get("record", {}))
+                self.assertEqual(len(self.batch()), 1)
+        with self.subTest("no attempt files"):
+            for attempt in (self.board / "dolt_mysql" / "macro").rglob("bb_*.json"):
+                attempt.unlink()
+            self.assertEqual(len(self.batch()), 1)
 
 
 class AwsAlphaLifecycle(Board):
@@ -1784,6 +1828,59 @@ class AwsAlphaLifecycle(Board):
         self.assertNotIn("203.0.113.250", rendered_calls)
         self.assertNotIn(str(unrelated_key), rendered_calls)
         self.assertTrue(unrelated_key.is_file())
+
+    def test_pilot_selection_is_planned_without_aws_and_reaches_the_worker(self):
+        import contextlib
+        import io
+        import subprocess
+
+        live = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_alpha.up_alpha(aws=live, identity=self.identity, runs_dir=self.runs, http_getter=lambda _url: "203.0.113.9")
+        self.calls.clear()
+        selection = dict(systems="dolt_mysql", lane="all", preset="mini", scales="1", verbs="branch,delete",
+                         axes="scale", macro_mode="both", micro_deadline_min=60, macro_deadline_min=20)
+        planned = io.StringIO()
+        with contextlib.redirect_stdout(planned):
+            rc = self.aws_alpha.run_alpha_benchmarks(
+                aws=self.aws_alpha.AwsCli(region="us-east-1", dry_run=True, runner=self.fake_aws_runner),
+                identity=self.identity, board=self.board, runs_dir=self.runs, **selection,
+                cmd_runner=lambda *_a, **_k: self.fail("a dry run starts no command"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.calls, [], "the plan calls no AWS API")
+        remote = json.loads(planned.getvalue())["remote_cmd"]
+        for part in ("--systems dolt_mysql", "--preset mini", "--scales 1", "--verbs branch,delete", "--axes scale",
+                     "--macro-mode both", "--micro-deadline-min 60", "--macro-deadline-min 20", "--batch-deadline-min 300"):
+            self.assertIn(part, remote)
+        self.assertNotIn("--resume", remote)
+
+        # A wrong selection is refused before any command or AWS call.
+        for bad in ({"scales": "3"}, {"verbs": "branch,log"}, {"axes": "nope"}, {"macro_mode": "fast"},
+                    {"micro_deadline_min": 301}, {"resume": True, "engine_commit": "a" * 40, "deploy_site_after": False}):
+            with self.subTest(bad), self.assertRaises(self.aws_alpha.AlphaError):
+                self.aws_alpha.run_alpha_benchmarks(aws=live, identity=self.identity, board=self.board, runs_dir=self.runs,
+                                                    **{**selection, **bad},
+                                                    cmd_runner=lambda *_a, **_k: self.fail("no command may start"))
+        self.assertEqual(self.calls, [])
+
+        # A resumed batch gives the worker the selected system's records before the worker starts.
+        self.write(self.payload(system="dolt_mysql"), system="dolt_mysql")
+        commands = []
+
+        def run_command(cmd, **_kwargs):
+            commands.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        rc = self.aws_alpha.run_alpha_benchmarks(aws=live, identity=self.identity, board=self.board, runs_dir=self.runs,
+                                                 **selection, resume=True, collapse_after=True, cmd_runner=run_command)
+        self.assertEqual(rc, 0)
+        given = next(i for i, cmd in enumerate(commands) if cmd[0] == "rsync" and cmd[-1].endswith("/leaderboard/"))
+        worker = next(i for i, cmd in enumerate(commands) if cmd[0] == "ssh" and "aws_worker.sh" in cmd[-1])
+        self.assertLess(given, worker)
+        self.assertEqual(commands[given][-2], f"{self.board}/")
+        self.assertIn("--include=/dolt_mysql/verbs/***", commands[given])
+        self.assertIn("--include=/dolt_mysql/macro/***", commands[given])
+        self.assertFalse(any("/dolt/" in rule for rule in commands[given]), "only the selected system's records go up")
+        self.assertIn("--resume", commands[worker][-1])
 
     def test_pr_engine_runs_only_on_worker_and_retains_unpublished_artifacts(self):
         import subprocess
