@@ -262,7 +262,10 @@ function EvidencePanel({
           time !== null
             ? ['Wall-clock elapsed', secondsOrMissing(time)]
             : [
-                'Wall-clock elapsed, partial',
+                // A completed run that the leaderboard did not verify has a whole elapsed time and no rank.
+                kind === 'unranked'
+                  ? 'Wall-clock elapsed, unranked'
+                  : 'Wall-clock elapsed, partial',
                 secondsOrMissing(attempt.outcome.elapsed_sec),
               ],
           ['Setup time', secondsOrMissing(attempt.outcome.setup_sec)],
@@ -297,7 +300,8 @@ function EvidencePanel({
       />
       <p className="ev-prov">
         v{row.version}.{row.tags.length ? ` ${row.tags.join(', ')}.` : ''}{' '}
-        Engine {row.commit.slice(0, 7)}. Recorded {row.started.slice(0, 10)}.
+        Leaderboard source {row.commit.slice(0, 7)}. Recorded{' '}
+        {row.started.slice(0, 10)}.
       </p>
       <div className="record-details">
         <CampaignDetails

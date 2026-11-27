@@ -424,7 +424,9 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
         ? 'Wall-clock elapsed time. Includes stopping background traffic. Excludes setup and cleanup.'
         : typeof attempt.outcome.elapsed_sec !== 'number'
           ? 'No elapsed time recorded'
-          : `Partial elapsed ${seconds(attempt.outcome.elapsed_sec)}, not a completion time`,
+          : statusKind(attempt) === 'unranked'
+            ? `The run completed in ${seconds(attempt.outcome.elapsed_sec)}. Without leaderboard verification it has no rank`
+            : `Partial elapsed ${seconds(attempt.outcome.elapsed_sec)}, not a completion time`,
     ],
     [
       'Setup time',
