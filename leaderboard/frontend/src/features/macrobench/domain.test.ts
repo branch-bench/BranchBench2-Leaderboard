@@ -313,6 +313,22 @@ describe('paper correctness and leaderboard verification', () => {
     );
     expect(paperOutcome(failedCheck)).toBe('invariant_failed');
     expect(statusKind(failedCheck)).toBe('failed');
+
+    // Skipped work keeps its own state; only a failed verification becomes Unranked.
+    const skipped = attempt({
+      outcome: {
+        status: 'incomplete',
+        reasons: ['8 of 16 work units skipped'],
+      },
+      evidence: {
+        status: 'completed',
+        timed_out: false,
+        unsupported_ops: [],
+        invariants: passed,
+      },
+    });
+    expect(paperOutcome(skipped)).toBe('met');
+    expect(statusKind(skipped)).toBe('incomplete');
   });
   it('names an unsupported operation, an incomplete attempt and missing evidence', () => {
     expect(

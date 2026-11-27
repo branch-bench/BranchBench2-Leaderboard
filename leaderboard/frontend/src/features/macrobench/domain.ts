@@ -253,8 +253,7 @@ export const statusKind = (attempt: Attempt): StatusKind => {
   if (status === 'incomplete' && unsupportedOps(attempt.evidence).length)
     return 'unsupported';
   // A rejection by the leaderboard's own checks is not a database failure.
-  return (status === 'failed' || status === 'incomplete') &&
-    paperOutcome(attempt) === 'met'
+  return status === 'failed' && paperOutcome(attempt) === 'met'
     ? 'unranked'
     : status;
 };
