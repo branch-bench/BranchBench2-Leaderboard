@@ -4,6 +4,7 @@ import type {
   VerbRecord,
   WorkflowKey,
 } from '../features/macrobench/types';
+import type { DataOpsRecord } from '../features/microbench/dataops-model';
 
 export interface Environment {
   readonly cpu?: string;
@@ -46,6 +47,9 @@ export interface Bootstrap {
     readonly values: readonly number[];
   }[];
   readonly verbsExcluded: readonly ExcludedRecord[];
+  /** The point and range data-operation records, an extension lane beside the paper's branch operations. */
+  readonly dataOps: readonly DataOpsRecord[];
+  readonly dataOpsExcluded: readonly ExcludedRecord[];
   readonly macroSuite: {
     readonly scenarios: Readonly<Record<string, string>>;
   };

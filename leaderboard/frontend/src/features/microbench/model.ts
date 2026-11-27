@@ -1,6 +1,7 @@
 import type { Bootstrap } from '../../data/types';
 import type { VerbPoint, VerbRecord } from '../macrobench/types';
 import { isBranchOperation, type BranchOperation } from './operations';
+import { latencySummary, type LatencySummary } from './stats';
 
 export type VerbAxis = Bootstrap['verbsGrid'][number];
 
@@ -23,10 +24,33 @@ export const configurationKey = (record: VerbRecord) =>
     record.execution_profile,
     record.engine_commit,
     record.commit,
+    record.reps,
+    record.warmup,
   ].join('\u0000');
 
 export const cellKey = (measurement: Measurement) =>
   `${configurationKey(measurement.record)}\u0000${measurement.operation}\u0000${measurement.axis.name}\u0000${measurement.value}`;
+
+/**
+ * The latency of a condition from its successful timed repetitions. A record lists only timed repetitions, and a
+ * concurrent-delete batch is one repetition: its latency is the batch's, not one per deleted branch.
+ */
+export const branchLatency = (point: VerbPoint): LatencySummary =>
+  latencySummary(
+    point.reps
+      ? point.reps
+          .filter((rep) => rep.status === 'OK' && rep.latency !== undefined)
+          .map((rep) => rep.latency!)
+      : null,
+    point.latency ?? {},
+  );
+
+/** Timed repetitions that did not succeed. */
+export const failedRuns = (point: VerbPoint) =>
+  point.failed ??
+  point.reps?.filter((rep) => rep.status !== undefined && rep.status !== 'OK')
+    .length ??
+  0;
 
 export const sourceKey = (measurement: Measurement) =>
   `${measurement.record.source}\u0000${measurement.point.id}`;
@@ -36,7 +60,7 @@ const newer = (left: Measurement, right: Measurement) =>
     right.record.started ?? right.record.date ?? right.record.run_id,
   );
 
-/** Engine points for the paper's eight operations. Only 10-run records are eligible. */
+/** Engine points for the paper's eight operations. Records with different sampling stay in separate columns. */
 export function measurementsFor(
   records: readonly VerbRecord[],
   grid: readonly VerbAxis[],
@@ -48,7 +72,6 @@ export function measurementsFor(
   );
   const latest = new Map<string, Measurement>();
   for (const record of records) {
-    if (record.reps !== 10) continue;
     for (const point of record.points) {
       const match = POINT_ID.exec(point.id);
       if (!match || !isBranchOperation(match[1])) continue;

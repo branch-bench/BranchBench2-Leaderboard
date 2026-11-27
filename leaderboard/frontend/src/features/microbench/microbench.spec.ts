@@ -41,7 +41,7 @@ test('shows only the paper branch operations and engine condition grid', async (
     'Branching operation costs',
   );
   await expect(page.locator('#page-description')).toHaveText(
-    'We measure each operation’s median latency and storage overhead over 10 runs, varying one condition at a time.',
+    'We measure each operation’s median latency and storage change over repeated timed runs, varying one condition at a time.',
   );
   const heatmap = view.getByRole('table', {
     name: 'Branching operation costs',
@@ -62,12 +62,219 @@ test('shows only the paper branch operations and engine condition grid', async (
   await expect(branch).toContainText('R = 8');
   await expect(branch).toContainText('128');
   await expect(heatmap).toContainText('12.5 ms');
-  await expect(heatmap).toContainText('4,096 B');
+  await expect(heatmap).toContainText('+4 KiB');
   await expect(heatmap).toContainText('—');
-  await expect(view).not.toContainText(
+  await expect(heatmap).not.toContainText(
     /data operations|exec|first query|best repeat|workload breakdown|score/i,
   );
-  await expect(view).not.toContainText('Three-run DB');
+});
+
+test('keeps records with other sampling in their own columns with their real counts', async ({
+  page,
+}) => {
+  await page.goto('/#microbench');
+  const heatmap = page.locator('#micro-view').getByRole('table', {
+    name: 'Branching operation costs',
+  });
+  await expect(
+    heatmap.getByRole('columnheader', { name: /Three-run DB/ }),
+  ).toBeVisible();
+  const three = heatmap.getByRole('button', {
+    name: /Three-run DB, branch, live branches: 1/,
+  });
+  await expect(three).toContainText('9 s');
+  await three.click();
+  const sidebar = page.locator('.pair.ev.micro-evidence');
+  await expect(sidebar).toContainText(
+    'Median of 3 timed runs after 3 warm-up runs.',
+  );
+  await expect(sidebar).toContainText('Mean latencyNot recorded');
+  await expect(sidebar).toContainText(
+    'This record keeps the summary of 3 timed runs and no individual latencies.',
+  );
+  await expect(sidebar.locator('.ecdf')).toHaveCount(0);
+  // A mean is never derived from the recorded percentiles.
+  await page.getByRole('button', { name: 'Mean', exact: true }).click();
+  await expect(three).toContainText('No mean recorded');
+  await expect(three).not.toContainText('9 s');
+});
+
+test('switches every latency between the median and the mean of the same timed runs', async ({
+  page,
+}) => {
+  await page.goto('/#microbench');
+  const view = page.locator('#micro-view');
+  const selector = view.getByRole('group', { name: 'Latency statistic' });
+  await expect(
+    selector.getByRole('button', { name: 'Median', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  const heatmap = view.getByRole('table', {
+    name: 'Branching operation costs',
+  });
+  const skewed = heatmap.getByRole('button', {
+    name: /Dolt, commit, rows changed: 1\./,
+  });
+  await expect(skewed).toContainText('10 ms');
+  await skewed.click();
+  const sidebar = page.locator('.pair.ev.micro-evidence');
+  await expect(sidebar.locator('.reading')).toContainText('10ms');
+  await expect(sidebar.locator('.reading')).toContainText(
+    'Median of 10 timed runs after 3 warm-up runs.',
+  );
+  await selector.getByRole('button', { name: 'Mean', exact: true }).click();
+  // The cell, its place in the ranking and the open sidebar change together.
+  await expect(skewed).toContainText('20 ms');
+  await expect(sidebar.locator('.reading')).toContainText('20ms');
+  await expect(sidebar.locator('.reading')).toContainText(
+    'Mean of 10 timed runs after 3 warm-up runs.',
+  );
+  await expect(sidebar).toContainText('Median latency10 ms');
+  await expect(sidebar).toContainText('Mean latency20 ms');
+  await expect(view.locator('.table-caption').first()).toContainText(
+    'Each cell shows mean latency.',
+  );
+});
+
+test('states samples, warm-ups, failures, the timer and storage for a branch cell', async ({
+  page,
+}) => {
+  await page.goto('/#microbench');
+  const heatmap = page.locator('#micro-view').getByRole('table', {
+    name: 'Branching operation costs',
+  });
+  const sidebar = page.locator('.pair.ev.micro-evidence');
+  // Ten timed runs: the measurement note, and no distribution.
+  await heatmap
+    .getByRole('button', { name: /Dolt, commit, rows changed: 1\./ })
+    .click();
+  await expect(sidebar).toContainText('Timed runs10');
+  await expect(sidebar).toContainText('Warm-up runs3');
+  await expect(sidebar).toContainText('Failed runs0');
+  await expect(sidebar).toContainText(
+    'The timer covers one commit call through the common API',
+  );
+  await expect(sidebar).toContainText('This cell has 10 timed runs.');
+  await expect(sidebar).toContainText(
+    'A distribution is plotted only from 101 or more raw timed samples',
+  );
+  await expect(sidebar.locator('.ecdf')).toHaveCount(0);
+  // Storage that was not measured is not a zero.
+  await expect(sidebar).toContainText('Median storage changeNot measured');
+  await expect(sidebar).not.toContainText('Storage scope');
+  await page.keyboard.press('Escape');
+  // A measured zero is a measurement.
+  await heatmap
+    .getByRole('button', {
+      name: /Dolt, branch, source commit age \(commits behind head\): 0\./,
+    })
+    .click();
+  await expect(sidebar).toContainText('Median storage change0 B');
+  await expect(sidebar).toContainText(
+    'Storage scopeThe database’s storage, read before and after each timed run, outside the timer. 10 readings.',
+  );
+  await page.keyboard.press('Escape');
+  // Nine timed runs get the same note as ten.
+  await heatmap
+    .getByRole('button', { name: /Nine-run DB, branch, live branches: 1/ })
+    .click();
+  await expect(sidebar).toContainText('This cell has 9 timed runs.');
+  await expect(sidebar.locator('.ecdf')).toHaveCount(0);
+});
+
+test('counts one concurrent-delete batch as one latency sample', async ({
+  page,
+}) => {
+  await page.goto('/#microbench');
+  const heatmap = page.locator('#micro-view').getByRole('table', {
+    name: 'Branching operation costs',
+  });
+  await expect(heatmap.getByRole('rowgroup', { name: 'delete' })).toContainText(
+    'The time is the whole batch’s wall-clock time',
+  );
+  await heatmap
+    .getByRole('button', { name: /Dolt, delete, branches deleted at once: 8/ })
+    .click();
+  const sidebar = page.locator('.pair.ev.micro-evidence');
+  await expect(sidebar).toContainText('Median of 10 timed batches');
+  await expect(sidebar).toContainText('Timed batches10');
+  await expect(sidebar).toContainText('Clients8, one per branch');
+  await expect(sidebar).toContainText('One batch is one latency sample.');
+  await expect(sidebar).toContainText('Median storage change−8 KiB');
+  await expect(sidebar).toContainText('Batch measurement');
+  await expect(sidebar.locator('.ecdf')).toHaveCount(0);
+});
+
+test('shows the data operations with a distribution from 101 raw samples only', async ({
+  page,
+}) => {
+  await page.goto('/#microbench');
+  const view = page.locator('#micro-view');
+  const table = view.getByRole('table', {
+    name: 'Point and range data operations',
+  });
+  for (const operation of [
+    'Point read',
+    'Range read',
+    'Point update',
+    'Range update',
+  ])
+    await expect(
+      table.getByRole('rowgroup', { name: operation }),
+    ).toBeVisible();
+  const sidebar = page.locator('.pair.ev.micro-evidence');
+  const cell = (operation: string, clients: string) =>
+    table.getByRole('button', {
+      name: new RegExp(`Dolt, ${operation}, ${clients}\\.`),
+    });
+  // 100 samples: the note. A measured zero is shown as 0 B.
+  await cell('Point read', '1 client').click();
+  await expect(sidebar).toContainText('Timed calls, successful100');
+  await expect(sidebar).toContainText('Warm-up calls20');
+  await expect(sidebar).toContainText('Failed calls0');
+  await expect(sidebar).toContainText('The timer covers one call');
+  await expect(sidebar).toContainText('This cell has 100 timed calls.');
+  await expect(sidebar.locator('.ecdf')).toHaveCount(0);
+  await expect(sidebar).toContainText('Median storage change per call0 B');
+  await expect(
+    sidebar.getByRole('link', { name: /Raw record JSON/ }),
+  ).toHaveAttribute('href', 'test-fixtures/dolt-dataops-8.json');
+  await page.keyboard.press('Escape');
+  await expect(cell('Point read', '1 client')).toBeFocused();
+  // 101 samples: the empirical distribution.
+  await cell('Range read', '1 client').click();
+  await expect(
+    sidebar.getByRole('img', {
+      name: /Empirical cumulative distribution of 101 timed latency samples/,
+    }),
+  ).toBeVisible();
+  await expect(sidebar).not.toContainText('A distribution is plotted only');
+  await expect(sidebar).toContainText('The timer covers one call');
+  await page.keyboard.press('Escape');
+  // Several clients: throughput by wall-clock time, and no attributable storage.
+  await cell('Range read', '4 clients').click();
+  await expect(sidebar).toContainText('Failed calls4');
+  await expect(sidebar).toContainText(
+    'Median storage change per callNot measured',
+  );
+  await expect(sidebar).toContainText(
+    'With several clients, a storage change cannot be attributed to one call.',
+  );
+  await expect(sidebar).toContainText(
+    'successful calls per wall-clock second of the timed interval',
+  );
+  await expect(cell('Range read', '4 clients')).toContainText(
+    '4 of 404 calls failed',
+  );
+  await page.keyboard.press('Escape');
+  // One slow call moves the mean and leaves the median.
+  const skewed = cell('Point update', '1 client');
+  await expect(skewed).toContainText('2.25 ms');
+  await page.getByRole('button', { name: 'Mean', exact: true }).click();
+  await expect(skewed).toContainText('4.223 ms');
+  expect(
+    (await new AxeBuilder({ page }).include('#data-operations').analyze())
+      .violations,
+  ).toEqual([]);
 });
 
 test('opens engine evidence in the same sidebar pattern as Macrobench', async ({
@@ -86,8 +293,12 @@ test('opens engine evidence in the same sidebar pattern as Macrobench', async ({
   await expect(sidebar).toHaveCSS('position', 'fixed');
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('12.5ms');
-  await expect(sidebar).toContainText('Median of 10 timed runs.');
-  await expect(sidebar).toContainText('Median storage overhead4,096 B');
+  await expect(sidebar).toContainText(
+    'Median of 10 timed runs after 3 warm-up runs.',
+  );
+  await expect(sidebar).toContainText('Latency of one call from one client.');
+  await expect(sidebar).toContainText('Median storage change+4 KiB');
+  await expect(sidebar).toContainText('Timed runs10');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await sidebar.getByText('Timed runs (10)').click();
   await expect(
@@ -140,10 +351,15 @@ test('links the paper measurement rule to the methodology page', async ({
     .click();
   const methodology = page.locator('#micro-methodology');
   await expect(methodology).toContainText(
-    'Each operation reports median latency and storage overhead over 10 runs.',
+    'Each cell reports the median latency and the signed median storage change over its timed runs.',
   );
   await expect(methodology).toContainText(
     'branch, commit, reset, diff, merge, rebase, revert, delete',
   );
   await expect(methodology).not.toContainText(/data operations|exec/i);
+  const extension = page.locator('#dataops-methodology');
+  await expect(extension).toContainText('An extension lane.');
+  await expect(extension).toContainText(
+    'Successful calls divided by the wall-clock seconds of the timed interval',
+  );
 });

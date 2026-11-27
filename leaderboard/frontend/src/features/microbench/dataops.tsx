@@ -1,0 +1,345 @@
+import { Icon } from '../../components/icon';
+import { MetaGrid } from '../../components/meta';
+import { ScrollRegion } from '../../components/scroll-region';
+import { fmt } from '../../domain/format';
+import { heatColumn } from '../../domain/heat';
+import { Disclosure } from '../macrobench/attempt';
+import {
+  DATA_OPERATIONS,
+  dataLatency,
+  dataOpsColumns,
+  dataOpsKey,
+  dataOpsRows,
+  isThroughputPoint,
+  pointOf,
+  type DataOperation,
+  type DataOpsMeasurement,
+  type DataOpsPoint,
+  type DataOpsRecord,
+} from './dataops-model';
+import { LatencyEvidence } from './evidence';
+import { count, latencyParts, latencyText, storageText } from './format';
+import { STATISTICS, statisticOf, type Statistic } from './stats';
+
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+const rate = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+
+const throughputText = (value: number | null) =>
+  value === null ? 'Not recorded' : `${rate.format(value)} ops/s`;
+const operationText = (point: DataOpsPoint) =>
+  DATA_OPERATIONS[point.operation as DataOperation] ?? point.operation;
+const cellId = (measurement: DataOpsMeasurement) =>
+  `dataops-cell-${encodeURIComponent(dataOpsKey(measurement))}`;
+
+const TIMER =
+  'The timer covers one call: one statement through the common API, including the adapter’s work. The connection, the storage readings and the warm-up calls are outside the timer.';
+
+/** Why a point has no storage change, or what its storage change covers. */
+const storageScopeText = (point: DataOpsPoint) =>
+  point.storage
+    ? `The ${point.storage.scope}’s storage, read before and after each call, outside the timer. ${count(point.storage.n, 'reading')}.`
+    : point.clients > 1
+      ? 'With several clients, a storage change cannot be attributed to one call.'
+      : 'The engine took no storage reading for this point.';
+
+/** The evidence of one cell: its calls, its timed interval, how it was timed, and the raw record. */
+export function DataOpsEvidencePanel({
+  measurement,
+  statistic,
+  onClose,
+}: {
+  measurement: DataOpsMeasurement;
+  statistic: Statistic;
+  onClose: () => void;
+}) {
+  const { record, point } = measurement,
+    summary = dataLatency(point),
+    latency = latencyParts(statisticOf(summary, statistic));
+  return (
+    <section
+      className="pair ev micro-evidence"
+      aria-labelledby="micro-evidence-title"
+    >
+      <div className="pair-box">
+        <div className="pair-in">
+          <div className="p-top">
+            <span />
+            <button type="button" className="close" onClick={onClose}>
+              <Icon kind="close" />
+              Close
+            </button>
+          </div>
+          <div className="ev-name">
+            <h2 id="micro-evidence-title" tabIndex={-1}>
+              {record.system}
+            </h2>
+            <p>
+              {operationText(point)}: {count(point.clients, 'client')}
+            </p>
+          </div>
+          <div className="reading">
+            <span className="v">
+              {latency && (
+                <>
+                  {latency.value}
+                  <span className="unit">{latency.unit}</span>
+                </>
+              )}
+            </span>
+            <span className="r">
+              {latency
+                ? `${STATISTICS[statistic]} latency of ${count(summary.count, 'successful timed call')} after ${count(record.workload.warmup_calls_per_client, 'warm-up call')} per client.`
+                : summary.count > 0
+                  ? `This record keeps no ${statistic} latency.`
+                  : 'No call succeeded, so there is no latency.'}
+            </span>
+            <span className="n">
+              {isThroughputPoint(point)
+                ? `Throughput: ${throughputText(point.throughput_ops_per_sec)}, successful calls per wall-clock second of the timed interval.`
+                : 'One client issues the calls one after another.'}
+            </span>
+          </div>
+          <MetaGrid
+            className="facts"
+            items={[
+              ['Median latency', latencyText(summary.median)],
+              ['Mean latency', latencyText(summary.mean)],
+              ['Timed calls, successful', fmt(point.successful)],
+              ['Failed calls', fmt(point.failed)],
+              [
+                'Warm-up calls',
+                fmt(record.workload.warmup_calls_per_client * point.clients),
+              ],
+              ['Clients', point.clients],
+              [
+                'Rows per call',
+                point.range_size === null ? '1' : fmt(point.range_size),
+              ],
+              [
+                'Timed interval, wall-clock',
+                point.interval_sec === null
+                  ? 'Not recorded'
+                  : `${number.format(point.interval_sec)} s`,
+              ],
+              ['Throughput', throughputText(point.throughput_ops_per_sec)],
+              [
+                'Summed call latency',
+                `${number.format(point.summed_latency_sec)} s`,
+              ],
+              [
+                'Median storage change per call',
+                storageText(point.storage?.p50),
+              ],
+              ['Storage scope', storageScopeText(point)],
+              ['Table', record.workload.table],
+              ['Version', record.version],
+            ]}
+          />
+          {summary.count > 0 && (
+            <LatencyEvidence
+              summary={summary}
+              timer={TIMER}
+              unit={['call', 'calls']}
+            />
+          )}
+          <p className="ev-prov">
+            Engine {record.engine_commit.slice(0, 7)}. Recorded {record.date}.
+          </p>
+          <div className="record-details">
+            <Disclosure title="Run provenance">
+              <MetaGrid
+                items={[
+                  ['Run ID', record.run_id],
+                  ['Engine commit', record.engine_commit],
+                  ['Source commit', record.commit],
+                  ['Machine', record.machine],
+                  ['Execution profile', record.execution_profile],
+                  ['Dataset', record.workload.dataset],
+                  ['Started', record.started],
+                ]}
+              />
+            </Disclosure>
+          </div>
+          <div className="ev-source">
+            <a
+              className="link"
+              href={record.source}
+              target="_blank"
+              rel="noopener"
+            >
+              Raw record JSON
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PointCell({
+  measurement,
+  statistic,
+  heat,
+  selected,
+  onOpen,
+}: {
+  measurement: DataOpsMeasurement;
+  statistic: Statistic;
+  heat: ReturnType<typeof heatColumn>;
+  selected: boolean;
+  onOpen: (measurement: DataOpsMeasurement, opener: HTMLButtonElement) => void;
+}) {
+  const { record, point } = measurement,
+    value = statisticOf(dataLatency(point), statistic),
+    latency = latencyParts(value),
+    level = heat.level(value);
+  return (
+    <td className={`tile ${level ? `h${level}` : latency ? '' : 'na'}`}>
+      <button
+        type="button"
+        id={cellId(measurement)}
+        className={`micro-cell${value !== null && heat.fastest === value ? ' fast' : ''}${selected ? ' sel' : ''}`}
+        aria-expanded={selected || undefined}
+        onClick={(event) => onOpen(measurement, event.currentTarget)}
+      >
+        {latency ? (
+          <strong>
+            {latency.value} <span>{latency.unit}</span>
+          </strong>
+        ) : (
+          <small>No latency</small>
+        )}
+        <small>
+          {point.failed > 0
+            ? `${fmt(point.failed)} of ${fmt(point.intended)} calls failed`
+            : isThroughputPoint(point)
+              ? throughputText(point.throughput_ops_per_sec)
+              : storageText(point.storage?.p50)}
+        </small>
+        <span className="sr-only">
+          . {record.system}, {operationText(point)},{' '}
+          {count(point.clients, 'client')}. {STATISTICS[statistic]} latency of{' '}
+          {count(point.successful, 'successful call')}.{' '}
+          {count(point.failed, 'failed call')}.
+        </span>
+      </button>
+    </td>
+  );
+}
+
+/** The extension lane beside the paper's branch operations: one column per system, one row per operation and client count. */
+export function DataOperations({
+  records,
+  statistic,
+  selected,
+  onOpen,
+}: {
+  records: readonly DataOpsRecord[];
+  statistic: Statistic;
+  selected: DataOpsMeasurement | null;
+  onOpen: (measurement: DataOpsMeasurement, opener: HTMLButtonElement) => void;
+}) {
+  const columns = dataOpsColumns(records),
+    rows = dataOpsRows(records),
+    shared = columns[0]?.workload;
+  if (!columns.length) return null;
+  return (
+    <section className="micro-heatmap data-operations" id="data-operations">
+      <div className="micro-table-tools">
+        <div>
+          <h2 id="data-operations-title">Point and range data operations</h2>
+          <p className="table-caption">
+            An extension beyond the paper’s branch operations. Each cell shows{' '}
+            {statistic} latency per call. Its second line shows the signed
+            median storage change for one client, or the throughput in
+            successful calls per wall-clock second for several clients.
+          </p>
+          {shared && (
+            <p className="micro-source">
+              Table <code>{shared.table}</code> of the engine’s bundled
+              CH-benCHmark sample. A range call covers {fmt(shared.range_size)}{' '}
+              rows. Each client issues {fmt(shared.calls_per_client)} timed
+              calls after {fmt(shared.warmup_calls_per_client)} warm-up calls.
+            </p>
+          )}
+        </div>
+      </div>
+      <ScrollRegion
+        label={`Point and range data operations: ${statistic} latency`}
+        remember={{ group: 'micro-all', key: 'data-operations' }}
+      >
+        <table
+          className="micro-matrix"
+          aria-labelledby="data-operations-title"
+          style={{ width: `${13 + columns.length * 11}rem` }}
+        >
+          <thead>
+            <tr>
+              <th scope="col">Clients</th>
+              {columns.map((record) => (
+                <th scope="col" key={record.source}>
+                  <span>{record.system}</span>
+                  <small>
+                    v{record.version}
+                    {columns.filter((other) => other.system === record.system)
+                      .length > 1
+                      ? `, ${record.machine}, ${record.date}`
+                      : ''}
+                  </small>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {rows.map(({ operation, clients }) => (
+            <tbody key={operation} aria-label={DATA_OPERATIONS[operation]}>
+              <tr className="micro-operation-row">
+                <th scope="rowgroup" colSpan={columns.length + 1}>
+                  {DATA_OPERATIONS[operation]}
+                </th>
+              </tr>
+              {clients.map((clientCount) => {
+                const points = columns.map((record) =>
+                    pointOf(record, operation, clientCount),
+                  ),
+                  heat = heatColumn(
+                    points.map((point) =>
+                      point ? statisticOf(dataLatency(point), statistic) : null,
+                    ),
+                  );
+                return (
+                  <tr key={clientCount}>
+                    <th scope="row">{count(clientCount, 'client')}</th>
+                    {columns.map((record, index) => {
+                      const point = points[index];
+                      if (!point)
+                        return (
+                          <td key={record.source} className="tile missing">
+                            <span aria-label="Not recorded">—</span>
+                          </td>
+                        );
+                      const measurement = { record, point };
+                      return (
+                        <PointCell
+                          key={record.source}
+                          measurement={measurement}
+                          statistic={statistic}
+                          heat={heat}
+                          selected={
+                            selected !== null &&
+                            dataOpsKey(selected) === dataOpsKey(measurement)
+                          }
+                          onOpen={onOpen}
+                        />
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
+        </table>
+      </ScrollRegion>
+    </section>
+  );
+}

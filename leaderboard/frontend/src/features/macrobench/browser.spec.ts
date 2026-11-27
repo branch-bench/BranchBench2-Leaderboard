@@ -122,7 +122,9 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(reading).toContainText('Timed out');
   await expect(reading).toContainText('Deadline reached');
   await expect(reading).toContainText('No completion time');
-  await expect(panel.locator('.facts')).toContainText('Elapsed, partial');
+  await expect(panel.locator('.facts')).toContainText(
+    'Wall-clock elapsed, partial',
+  );
   await expect(panel.locator('.facts')).toContainText('73.500 s');
   await page.keyboard.press('Escape');
   await expect(panel).not.toHaveClass(/\bev\b/);

@@ -2,6 +2,7 @@ import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import { describe, expect, it } from 'vitest';
 import {
   analysisWorkerTime,
+  branchOperations,
   campaignSlots,
   checkCounts,
   checkSummary,
@@ -9,6 +10,9 @@ import {
   groupStats,
   opCounts,
   outcomeLabel,
+  paperOutcome,
+  retryWaitSeconds,
+  statusKind,
   workCounts,
   workSummary,
 } from './domain';
@@ -166,11 +170,25 @@ describe('raw evidence validation', () => {
       skipped: 2,
     });
     expect(workSummary(entry).sub).toBe('1 failed, 2 skipped, 2 not finished');
-    expect(
-      workCounts({
-        work: { expected: 2, succeeded: 3, failed: 0, skipped: 0 },
-      }),
-    ).toBeNull();
+  });
+  it('shows more completed work than expected as recorded, not as missing', () => {
+    const entry = attempt({
+      evidence: {
+        work: { expected: 16, succeeded: 19, failed: 0, skipped: 0 },
+      },
+    });
+    expect(workCounts(entry.evidence)).toEqual({
+      expected: 16,
+      succeeded: 19,
+      failed: 0,
+      skipped: 0,
+    });
+    expect(workSummary(entry)).toMatchObject({
+      value: '19 / 16',
+      sub: '3 more than expected',
+      total: 19,
+    });
+    expect(workCounts({ work: { expected: 16, succeeded: -1 } })).toBeNull();
   });
   it('rejects check totals that disagree with the detailed check results', () => {
     const invariants = {
@@ -238,6 +256,119 @@ describe('raw evidence validation', () => {
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe('paper correctness and leaderboard verification', () => {
+  const passed = {
+    enabled: true,
+    checked: 7,
+    passed: 7,
+    failed: 0,
+    not_applicable: 0,
+    results: Array.from({ length: 7 }, (_, index) => ({
+      name: `S5.${index}`,
+      passed: true,
+    })),
+  };
+  const rejected = (evidence: Attempt['evidence'], reason: string) =>
+    attempt({
+      outcome: { status: 'failed', reasons: [reason], elapsed_sec: 3 },
+      evidence,
+    });
+  it('keeps a work-count rejection apart from a failed invariant', () => {
+    const overcount = rejected(
+      {
+        status: 'completed',
+        timed_out: false,
+        unsupported_ops: [],
+        invariants: passed,
+        work: { expected: 16, succeeded: 19, failed: 0, skipped: 0 },
+      },
+      '19 work units finished but only 16 were expected',
+    );
+    expect(paperOutcome(overcount)).toBe('met');
+    expect(statusKind(overcount)).toBe('unranked');
+    expect(outcomeLabel(overcount)).toBe('Unranked');
+    expect(completion(campaign('db', overcount), 'ops_agent')).toBeNull();
+
+    const failedCheck = rejected(
+      {
+        status:
+          'invariant_failed: S6.2 batch 1 reset to step 1 restores its rows',
+        timed_out: false,
+        unsupported_ops: [],
+        invariants: {
+          ...passed,
+          checked: 2,
+          passed: 0,
+          failed: 2,
+          results: [
+            { name: 'S6.2 a', passed: false },
+            { name: 'S6.2 b', passed: false },
+          ],
+        },
+      },
+      '2 correctness checks failed',
+    );
+    expect(paperOutcome(failedCheck)).toBe('invariant_failed');
+    expect(statusKind(failedCheck)).toBe('failed');
+  });
+  it('names an unsupported operation, an incomplete attempt and missing evidence', () => {
+    expect(
+      paperOutcome(
+        attempt({
+          evidence: {
+            status: 'unsupported: MERGE',
+            unsupported_ops: ['MERGE: not native'],
+            invariants: passed,
+          },
+        }),
+      ),
+    ).toBe('unsupported');
+    expect(
+      paperOutcome(
+        attempt({ evidence: { status: 'crashed: boom', invariants: passed } }),
+      ),
+    ).toBe('incomplete');
+    expect(
+      paperOutcome(
+        attempt({
+          evidence: {
+            status: 'completed',
+            timed_out: true,
+            invariants: passed,
+          },
+        }),
+      ),
+    ).toBe('incomplete');
+    expect(paperOutcome(attempt({ evidence: null }))).toBe('missing');
+  });
+  it('counts the successful calls of the eight branch operations only', () => {
+    const count = (ok: number, ok_seconds: number) => ({
+      ok,
+      failed: 0,
+      unsupported: 0,
+      ok_seconds,
+    });
+    const entry = attempt({
+      evidence: {
+        op_status_counts: {
+          BRANCH: count(3, 0.3),
+          COMMIT: count(16, 0.4),
+          DELETE: count(3, 0.1),
+          CONNECT: count(3, 9),
+          EXEC: count(75, 20),
+          API_RETRY_WAIT: count(2, 1.5),
+        },
+      },
+    });
+    expect(branchOperations(entry)).toEqual({
+      calls: 22,
+      seconds: expect.closeTo(0.8, 6),
+    });
+    expect(retryWaitSeconds(entry)).toBe(1.5);
+    expect(branchOperations(attempt({ evidence: {} }))).toBeNull();
   });
 });
 

@@ -47,6 +47,36 @@ export function MacroMethodology() {
               </dd>
             </div>
             <div>
+              <dt>Two outcomes</dt>
+              <dd>
+                The paper counts a run as correct when it completes, reports no
+                unsupported operation and passes every invariant check (Table
+                5). The leaderboard also requires agreeing work counts, no
+                unexplained failed operation and readable evidence. An attempt
+                that meets the paper’s criteria and fails the leaderboard’s is
+                Unranked: it has no completion-time rank, and its recorded
+                reason is not a failed invariant.
+              </dd>
+            </div>
+            <div>
+              <dt>Worker time</dt>
+              <dd>
+                Completion time is wall-clock seconds. Branch and data operation
+                times are worker-seconds: the summed latency of the agents’
+                operations across concurrent agents, without spine traffic or
+                retry waits. They can exceed wall-clock seconds.
+              </dd>
+            </div>
+            <div>
+              <dt>Hardware</dt>
+              <dd>
+                The paper ran the driver and each database on separate
+                c8i.4xlarge instances. Results here come from the host named in
+                the hardware selector. They are new measurements with the
+                paper’s metrics, not the paper’s numbers.
+              </dd>
+            </div>
+            <div>
               <dt>Cell shading</dt>
               <dd>
                 Deeper shading is closer to the fastest time in its column. Bold
@@ -63,6 +93,16 @@ export function MacroMethodology() {
                 <dd>{STATUS_RULES[status]}</dd>
               </div>
             ))}
+            <div>
+              <dt>
+                <StatusChip kind="unranked" />
+              </dt>
+              <dd>
+                The attempt met the paper’s correctness criteria. The
+                leaderboard’s stricter verification rejected it, so it has no
+                time.
+              </dd>
+            </div>
           </dl>
           {bootstrap.phase === 'local' && (
             <p className="fine">

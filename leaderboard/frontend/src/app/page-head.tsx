@@ -44,7 +44,7 @@ export function PageHead({ view }: { view: ViewName }) {
     view === 'leaderboard' && state.suite === 'micro'
       ? [
           'Branching operation costs',
-          'We measure each operation’s median latency and storage overhead over 10 runs, varying one condition at a time.',
+          'We measure each operation’s median latency and storage change over repeated timed runs, varying one condition at a time.',
         ]
       : HEADINGS[view];
   return (

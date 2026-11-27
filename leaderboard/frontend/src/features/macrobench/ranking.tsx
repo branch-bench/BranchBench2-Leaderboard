@@ -258,8 +258,8 @@ export function WorkflowRanking() {
                 <th scope="col" className="sys">
                   Completion time
                 </th>
-                <th scope="col">Branch ops</th>
-                <th scope="col">Data ops</th>
+                <th scope="col">Branch ops, worker-s</th>
+                <th scope="col">Data ops, worker-s</th>
               </tr>
             </thead>
             <tbody>
@@ -291,8 +291,10 @@ export function WorkflowRanking() {
             </p>
           )}
           <p>
-            Seconds. Branch ops and data ops are worker time, which sums all
-            agent workers and can exceed wall-clock time.
+            Completion time is wall-clock seconds. Branch ops and data ops are
+            worker-seconds: the summed latency of the agents’ operations across
+            concurrent agents, without spine traffic or retry waits. Worker-
+            seconds can exceed wall-clock seconds.
           </p>
         </div>
         <OperationTable rows={ordered} workflowKey={key} />

@@ -68,6 +68,7 @@ export interface VerbRepetition {
 
 export interface VerbQuantiles {
   readonly n?: number;
+  readonly mean?: number;
   readonly p50?: number;
   readonly p10?: number;
   readonly p90?: number;
@@ -86,6 +87,8 @@ export interface VerbPoint {
   readonly latency?: VerbQuantiles;
   readonly storage?: VerbQuantiles;
   readonly deferred?: VerbQuantiles;
+  /** Timed repetitions that did not succeed. */
+  readonly failed?: number;
 }
 
 export interface VerbRecord extends PublishedRecord {

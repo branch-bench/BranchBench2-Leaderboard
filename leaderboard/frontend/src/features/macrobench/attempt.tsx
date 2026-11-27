@@ -2,14 +2,18 @@ import type { ReactNode } from 'react';
 import { MetaGrid } from '../../components/meta';
 import { DetailTable } from '../../components/detail-table';
 import { StatusChip } from '../../components/status';
-import { gib, seconds } from '../../domain/format';
+import { fixed, fmt, gib, seconds } from '../../domain/format';
 import {
+  branchOperations,
   checkCounts,
   checkResults,
   checkSummary,
   duration,
   ENDINGS,
+  PAPER_OUTCOMES,
+  paperOutcome,
   record,
+  retryWaitSeconds,
   STATEMENT_ROWS,
   statusKind,
   unsupportedOps,
@@ -27,6 +31,8 @@ const scalar = (value: unknown): string =>
       : String(value);
 const timeOf = (value: unknown) =>
   duration(value) ? seconds(value) : 'Not recorded';
+const workerTimeOf = (value: unknown) =>
+  duration(value) ? `${fixed(value)} worker-s` : 'Not recorded';
 const bytes = (value: unknown, digits: number) =>
   typeof value === 'number' ? gib(value, digits) : null;
 const tallyOf = (value: unknown) =>
@@ -278,23 +284,41 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
         )}
         {evidence.worker_time !== null &&
           typeof evidence.worker_time === 'object' && (
-            <Meta
-              items={[
-                [
-                  'Branch operation worker time (includes connection switches)',
-                  timeOf(worker.branch_sec),
-                ],
-                [
-                  'Data operation worker time (SQL statements)',
-                  timeOf(worker.data_sec),
-                ],
-                ['Total worker time', timeOf(worker.total_sec)],
-                [
-                  'Spine time (not in worker time)',
-                  duration(worker.spine_sec) ? seconds(worker.spine_sec) : null,
-                ],
-              ]}
-            />
+            <>
+              <Meta
+                items={[
+                  [
+                    'Branch operation worker time (includes connection switches)',
+                    workerTimeOf(worker.branch_sec),
+                  ],
+                  [
+                    'Data operation worker time (SQL statements)',
+                    workerTimeOf(worker.data_sec),
+                  ],
+                  ['Total worker time', workerTimeOf(worker.total_sec)],
+                  [
+                    'Spine time (not in worker time)',
+                    duration(worker.spine_sec)
+                      ? workerTimeOf(worker.spine_sec)
+                      : null,
+                  ],
+                  [
+                    'Retry waits (not in worker time)',
+                    duration(retryWaitSeconds(attempt))
+                      ? workerTimeOf(retryWaitSeconds(attempt))
+                      : null,
+                  ],
+                ]}
+              />
+              <p className="fine">
+                Worker time sums the latency of the agents’ branch and data
+                operations across concurrent agents, so it can exceed the
+                wall-clock elapsed time. It leaves out background spine traffic
+                and retry waits (§5.4). The paper’s Figure 5 plot counts retry
+                waits as data operations and adds spine traffic to the S5 data
+                bar, so these values are not that plot’s values.
+              </p>
+            </>
           )}
         {evidence.storage !== null && typeof evidence.storage === 'object' && (
           <Meta
@@ -373,12 +397,25 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
       ? evidence.worker_errors
       : null;
   const unsupported = unsupportedOps(evidence),
-    status = attempt.outcome.status;
+    status = attempt.outcome.status,
+    branch = branchOperations(attempt);
   const facts: readonly (readonly [string, ReactNode, string])[] = [
     [
       'Status',
       <StatusChip kind={statusKind(attempt)} />,
       status === 'verified' ? 'All required work verified' : '',
+    ],
+    [
+      'Paper correctness',
+      PAPER_OUTCOMES[paperOutcome(attempt)],
+      'Table 5 criteria: the run completed, reported no unsupported operation and passed every invariant check',
+    ],
+    [
+      'Leaderboard verification',
+      status === 'verified' ? 'Verified' : 'Not verified',
+      status === 'verified'
+        ? 'Also requires agreeing work counts, no unexplained failed operation and readable evidence'
+        : (attempt.outcome.reasons[0] ?? ''),
     ],
     [
       'Completion time',
@@ -430,18 +467,35 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
       )}
       <div className="stacks">
         <div>
-          <h4>Work units</h4>
-          <StackBar summary={workSummary(attempt)} what="Work units" />
+          <h4>Branch operations measured</h4>
+          <StackBar
+            summary={
+              branch
+                ? {
+                    value: fmt(branch.calls),
+                    sub: `successful calls, ${fixed(branch.seconds)} worker-s`,
+                  }
+                : {
+                    value: 'Not recorded',
+                    absent: true,
+                    sub: 'no operation counts',
+                  }
+            }
+            what="Branch operations measured"
+          />
         </div>
         <div>
-          <h4>Correctness checks</h4>
-          <StackBar summary={checkSummary(attempt)} what="Correctness checks" />
+          <h4>Logical work</h4>
+          <StackBar summary={workSummary(attempt)} what="Logical work" />
+        </div>
+        <div>
+          <h4>Invariant checks</h4>
+          <StackBar summary={checkSummary(attempt)} what="Invariant checks" />
         </div>
       </div>
       {evidence.work != null && !workCounts(evidence) && (
         <p className="notice">
-          Work counters are malformed or disagree with each other; shown as
-          recorded.
+          Work counters are malformed; shown as recorded.
         </p>
       )}
       <Disclosure title="Execution diagnostics">

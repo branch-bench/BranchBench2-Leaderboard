@@ -93,6 +93,8 @@ const bootstrap: Bootstrap = {
   verbs: [alpha, beta],
   verbsGrid: [],
   verbsExcluded: [],
+  dataOps: [],
+  dataOpsExcluded: [],
   macroSuite: {
     scenarios: Object.fromEntries(workflows.map((key) => [key, key])),
   },

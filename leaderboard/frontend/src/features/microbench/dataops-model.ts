@@ -1,0 +1,101 @@
+import type { PublishedRecord } from '../../data/types';
+import type { VerbQuantiles } from '../macrobench/types';
+import { latencySummary, type LatencySummary } from './stats';
+
+/** The point and range data operations of the extension lane, in the order the table lists them. */
+export const DATA_OPERATIONS = {
+  point_read: 'Point read',
+  range_read: 'Range read',
+  point_update: 'Point update',
+  range_update: 'Range update',
+} as const;
+export type DataOperation = keyof typeof DATA_OPERATIONS;
+export const isDataOperation = (value: string): value is DataOperation =>
+  value in DATA_OPERATIONS;
+
+/** One operation at one client count: its calls, its timed wall-clock interval and what follows from them. */
+export interface DataOpsPoint {
+  readonly id: string;
+  readonly operation: string;
+  readonly clients: number;
+  readonly range_size: number | null;
+  readonly intended: number;
+  readonly successful: number;
+  readonly failed: number;
+  readonly interval_sec: number | null;
+  readonly throughput_ops_per_sec: number | null;
+  readonly latency: VerbQuantiles;
+  /** The latency of every successful timed call, in seconds. */
+  readonly samples_sec?: readonly number[];
+  readonly summed_latency_sec: number;
+  /** The signed storage change per call, or null when it was not measured or cannot be attributed to one call. */
+  readonly storage?: {
+    readonly scope: string;
+    readonly n: number;
+    readonly p50: number;
+    readonly min: number;
+    readonly max: number;
+  } | null;
+}
+
+export interface DataOpsRecord extends PublishedRecord {
+  readonly run_id: string;
+  readonly date: string;
+  readonly started: string;
+  readonly commit: string;
+  readonly engine_commit: string;
+  readonly workload: {
+    readonly dataset: string;
+    readonly table: string;
+    readonly operations: readonly string[];
+    readonly clients: readonly number[];
+    readonly range_size: number;
+    readonly calls_per_client: number;
+    readonly warmup_calls_per_client: number;
+  };
+  readonly points: readonly DataOpsPoint[];
+}
+
+export interface DataOpsMeasurement {
+  readonly record: DataOpsRecord;
+  readonly point: DataOpsPoint;
+}
+
+export const dataOpsKey = (measurement: DataOpsMeasurement) =>
+  `${measurement.record.source}\u0000${measurement.point.id}`;
+
+export const dataLatency = (point: DataOpsPoint): LatencySummary =>
+  latencySummary(point.samples_sec ?? null, point.latency);
+
+/** One client measures latency. Several clients measure throughput. */
+export const isThroughputPoint = (point: DataOpsPoint) => point.clients > 1;
+
+/** The rows of the table: every operation at every client count that some record measured. */
+export function dataOpsRows(records: readonly DataOpsRecord[]) {
+  const clients = [
+    ...new Set(records.flatMap((record) => record.workload.clients)),
+  ].sort((a, b) => a - b);
+  return (Object.keys(DATA_OPERATIONS) as DataOperation[])
+    .filter((operation) =>
+      records.some((record) => record.workload.operations.includes(operation)),
+    )
+    .map((operation) => ({ operation, clients }));
+}
+
+/** The records as table columns, by system and then machine. */
+export const dataOpsColumns = (records: readonly DataOpsRecord[]) =>
+  [...records].sort(
+    (left, right) =>
+      left.system.localeCompare(right.system) ||
+      left.machine.localeCompare(right.machine) ||
+      left.started.localeCompare(right.started),
+  );
+
+export const pointOf = (
+  record: DataOpsRecord,
+  operation: DataOperation,
+  clients: number,
+) =>
+  record.points.find(
+    (point) => point.operation === operation && point.clients === clients,
+  );

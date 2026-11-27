@@ -12,6 +12,8 @@ declare const site: { phase: Bootstrap['phase'] };
 declare const verbs: readonly RawRecord<Bootstrap['verbs'][number]>[];
 declare const verbsGrid: Bootstrap['verbsGrid'];
 declare const verbsExcluded: Bootstrap['verbsExcluded'];
+declare const dataOps: Bootstrap['dataOps'];
+declare const dataOpsExcluded: Bootstrap['dataOpsExcluded'];
 declare const macroSuite: Bootstrap['macroSuite'];
 declare const macroCampaigns: readonly RawRecord<
   Bootstrap['macroCampaigns'][number]
@@ -35,6 +37,9 @@ else {
     ),
     verbsGrid: typeof verbsGrid === 'undefined' ? [] : verbsGrid,
     verbsExcluded: typeof verbsExcluded === 'undefined' ? [] : verbsExcluded,
+    dataOps: typeof dataOps === 'undefined' ? [] : dataOps,
+    dataOpsExcluded:
+      typeof dataOpsExcluded === 'undefined' ? [] : dataOpsExcluded,
     macroSuite:
       typeof macroSuite === 'undefined' ? { scenarios: SCENARIOS } : macroSuite,
     macroCampaigns: normalizeRecords(

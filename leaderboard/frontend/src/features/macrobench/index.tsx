@@ -21,7 +21,13 @@ export { MacroMethodology } from './methodology';
 export { WorkflowExplorer } from './explorer';
 export { WorkflowRanking } from './ranking';
 
-const NO_TIME = ['failed', 'timed_out', 'incomplete', 'unsupported'] as const;
+const NO_TIME = [
+  'failed',
+  'timed_out',
+  'incomplete',
+  'unsupported',
+  'unranked',
+] as const;
 
 /** The Macrobench leaderboard: the timetable with its paired panel, the key, and who leads where below. */
 export function MacrobenchView() {

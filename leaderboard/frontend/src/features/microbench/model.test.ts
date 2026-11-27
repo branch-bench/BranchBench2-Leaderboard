@@ -55,15 +55,21 @@ const record = (changes: Partial<VerbRecord> = {}): VerbRecord => ({
 });
 
 describe('engine-backed microbenchmark measurements', () => {
-  it('accepts only the engine grid and the paper ten-run record', () => {
+  it('accepts only the engine grid and keeps other sampling in its own column', () => {
+    const three = record({
+      source: 'three-runs.json',
+      run_id: 'bb_00000002',
+      reps: 3,
+      warmup: 1,
+    });
+    expect(
+      columnsFor(measurementsFor([record(), three], grid)).map(
+        (column) => column.record.reps,
+      ),
+    ).toEqual([10, 3]);
     const measurements = measurementsFor(
       [
         record(),
-        record({
-          source: 'wrong-reps.json',
-          run_id: 'bb_00000002',
-          reps: 3,
-        }),
         record({
           source: 'rogue.json',
           run_id: 'bb_00000003',

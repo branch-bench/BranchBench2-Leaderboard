@@ -4,6 +4,7 @@ const STATUS_GLYPHS: Readonly<Record<StatusKind, readonly string[]>> = {
   verified: ['m3.5 8.5 3 3 6-7'],
   incomplete: [],
   unsupported: ['m3.8 12.2 8.4-8.4'],
+  unranked: ['m5.2 8.3 2 2 3.6-4.4'],
   failed: ['m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4'],
   timed_out: ['M8 4.8V8l2.2 1.6'],
   not_applicable: ['M5.2 8h5.6'],

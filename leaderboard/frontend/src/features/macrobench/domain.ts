@@ -17,7 +17,8 @@ export const STATUS_RULES = {
     'Every planned work unit succeeded, every applicable check passed, nothing was skipped or unsupported. Only this state has a time.',
   incomplete:
     'Work was skipped or degraded. A workflow that reports an unsupported operation is labeled Unsupported, as in the paper.',
-  failed: 'Setup, a worker, an operation or a correctness check failed.',
+  failed:
+    'Setup, a worker, an operation or a correctness check failed, and the attempt did not meet the paper’s correctness criteria.',
   timed_out:
     'The deadline ended the attempt; its partial time is in the details only.',
 } as const;
@@ -80,22 +81,12 @@ export const unsupportedOps = (evidence: Attempt['evidence']): string[] =>
         ),
       ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     : [];
-export const statusKind = (attempt: Attempt): StatusKind =>
-  attempt.outcome.status === 'incomplete' &&
-  unsupportedOps(attempt.evidence).length
-    ? 'unsupported'
-    : attempt.outcome.status;
-export const outcomeLabel = (attempt: Attempt) =>
-  STATUS_LABELS[statusKind(attempt)];
-
-const work = z
-  .object({
-    expected: counter.positive(),
-    succeeded: counter,
-    failed: counter,
-    skipped: counter,
-  })
-  .refine((w) => w.succeeded + w.failed + w.skipped <= w.expected);
+const work = z.object({
+  expected: counter.positive(),
+  succeeded: counter,
+  failed: counter,
+  skipped: counter,
+});
 const checkResult = z.object({
   name: z.string(),
   passed: z.boolean().nullable(),
@@ -139,6 +130,7 @@ const workerTime = z.object({
   branch_sec: seconds,
   data_sec: seconds,
   total_sec: seconds,
+  spine_sec: seconds.optional(),
 });
 
 export const workCounts = (evidence: Attempt['evidence']) =>
@@ -157,12 +149,14 @@ export function workSummary(attempt: Attempt): StackSummary {
       absent: true,
       sub: !attempt.evidence ? 'no evidence' : 'work counters malformed',
     };
-  const unfinished =
-    work.expected - work.succeeded - work.failed - work.skipped;
+  const completed = work.succeeded + work.failed + work.skipped,
+    unfinished = Math.max(0, work.expected - completed),
+    beyond = Math.max(0, completed - work.expected);
   const notes = [
     work.failed ? `${work.failed} failed` : '',
     work.skipped ? `${work.skipped} skipped` : '',
     unfinished ? `${unfinished} not finished` : '',
+    beyond ? `${beyond} more than expected` : '',
   ].filter(Boolean);
   return {
     value: `${work.succeeded} / ${work.expected}`,
@@ -173,7 +167,7 @@ export function workSummary(attempt: Attempt): StackSummary {
       ['warn', work.skipped, 'skipped'],
       ['none', unfinished, 'not finished'],
     ],
-    total: work.expected,
+    total: Math.max(work.expected, completed),
   };
 }
 
@@ -207,6 +201,65 @@ export function checkSummary(attempt: Attempt): StackSummary {
 
 export const opCounts = (attempt: Attempt) =>
   opStatusCounts.safeParse(attempt.evidence?.op_status_counts).data ?? null;
+
+/** The successful calls of the paper's eight branch operations that the attempt measured, and their summed latency. */
+export function branchOperations(attempt: Attempt) {
+  const counts = opCounts(attempt);
+  if (!counts) return null;
+  const measured = VERBS.map((verb) => counts[verb.toUpperCase()]).filter(
+    (count) => count !== undefined,
+  );
+  return {
+    calls: measured.reduce((sum, count) => sum + count.ok, 0),
+    seconds: measured.reduce((sum, count) => sum + count.ok_seconds, 0),
+  };
+}
+
+/** Time spent waiting before a retried call. Worker time leaves it out. */
+export const retryWaitSeconds = (attempt: Attempt) =>
+  opCounts(attempt)?.API_RETRY_WAIT?.ok_seconds ?? null;
+
+export const PAPER_OUTCOMES = {
+  met: 'Met',
+  invariant_failed: 'Failed invariant',
+  unsupported: 'Unsupported operation',
+  incomplete: 'Incomplete',
+  missing: 'No evidence',
+} as const;
+export type PaperOutcome = keyof typeof PAPER_OUTCOMES;
+
+/**
+ * The paper's correctness outcome (Table 5): a run is correct if it completes, reports no unsupported operation and
+ * passes every invariant check. The leaderboard's verification is stricter and is reported separately.
+ */
+export function paperOutcome(attempt: Attempt): PaperOutcome {
+  const evidence = attempt.evidence;
+  if (!evidence) return 'missing';
+  const checks = checkCounts(evidence),
+    status = typeof evidence.status === 'string' ? evidence.status : '';
+  if (checks?.failed) return 'invariant_failed';
+  if (unsupportedOps(evidence).length || status.startsWith('unsupported:'))
+    return 'unsupported';
+  return status === 'completed' &&
+    evidence.timed_out !== true &&
+    checks?.enabled &&
+    checks.checked > 0
+    ? 'met'
+    : 'incomplete';
+}
+
+export const statusKind = (attempt: Attempt): StatusKind => {
+  const status = attempt.outcome.status;
+  if (status === 'incomplete' && unsupportedOps(attempt.evidence).length)
+    return 'unsupported';
+  // A rejection by the leaderboard's own checks is not a database failure.
+  return (status === 'failed' || status === 'incomplete') &&
+    paperOutcome(attempt) === 'met'
+    ? 'unranked'
+    : status;
+};
+export const outcomeLabel = (attempt: Attempt) =>
+  STATUS_LABELS[statusKind(attempt)];
 
 export const analysisWorkerTime = (campaign: MacroRecord, key: WorkflowKey) =>
   workerTime.safeParse(campaign.attempts[key].evidence?.worker_time).data ??

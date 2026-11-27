@@ -3,11 +3,14 @@ import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
 import { StatusChip } from '../../components/status';
 import { Stepper } from '../../components/stepper';
-import { capitalize, fixed, ordinal } from '../../domain/format';
+import { capitalize, fixed, fmt, ordinal } from '../../domain/format';
 import {
   analysisWorkerTime,
+  branchOperations,
   checkCounts,
   completion,
+  PAPER_OUTCOMES,
+  paperOutcome,
   statusKind,
   workCounts,
 } from './domain';
@@ -149,10 +152,11 @@ function WorkflowPanel({
   );
 }
 
-const ofTotal = (n: number | undefined, total: number | undefined) =>
-  n === undefined || total === undefined ? 'Not recorded' : `${n} of ${total}`;
 const secondsOrMissing = (value: number | null | undefined) =>
   typeof value === 'number' ? `${fixed(value)} s` : 'Not recorded';
+/** Worker-seconds sum concurrent agents, so they are never printed as plain seconds. */
+const workerSecondsOrMissing = (value: number | null | undefined) =>
+  typeof value === 'number' ? `${fixed(value)} worker-s` : 'Not recorded';
 
 /** One result first, then six facts, then the full record one action away. */
 function EvidencePanel({
@@ -179,6 +183,8 @@ function EvidencePanel({
     work = workCounts(attempt.evidence),
     checks = checkCounts(attempt.evidence),
     worker = analysisWorkerTime(row, workflowKey),
+    branch = branchOperations(attempt),
+    kind = statusKind(attempt),
     rank = stats.rank.get(row),
     of = stats.timed.length,
     best = stats.timed[0];
@@ -230,46 +236,63 @@ function EvidencePanel({
       ) : (
         <div className="reading">
           <span className="v">
-            <StatusChip kind={statusKind(attempt)} />
+            <StatusChip kind={kind} />
           </span>
           {attempt.outcome.reasons[0] && (
             <span className="r">{attempt.outcome.reasons[0]}</span>
           )}
           <span className="n">
-            No completion time. Only a verified attempt receives one.
+            {kind === 'unranked'
+              ? 'No completion-time rank. The attempt met the paper’s correctness criteria. The leaderboard’s stricter verification rejected it for the reason above.'
+              : 'No completion time. Only a verified attempt receives one.'}
           </span>
         </div>
       )}
       <MetaGrid
         className="facts"
         items={[
-          ...(time !== null
+          [
+            'Paper correctness (Table 5)',
+            PAPER_OUTCOMES[paperOutcome(attempt)],
+          ],
+          [
+            'Leaderboard verification',
+            time !== null ? 'Verified' : 'Not verified',
+          ],
+          time !== null
+            ? ['Wall-clock elapsed', secondsOrMissing(time)]
+            : [
+                'Wall-clock elapsed, partial',
+                secondsOrMissing(attempt.outcome.elapsed_sec),
+              ],
+          ['Setup time', secondsOrMissing(attempt.outcome.setup_sec)],
+          [
+            'Branch operations measured',
+            branch ? `${fmt(branch.calls)} successful calls` : 'Not recorded',
+          ],
+          [
+            'Logical work',
+            work
+              ? `${fmt(work.succeeded)} completed, ${fmt(work.expected)} expected`
+              : 'Not recorded',
+          ],
+          ['Invariant checks', checkText],
+          [
+            'Branch operations, worker time',
+            workerSecondsOrMissing(worker?.branch_sec),
+          ],
+          [
+            'Data operations, worker time',
+            workerSecondsOrMissing(worker?.data_sec),
+          ],
+          ...(time === null
             ? ([
-                ['Status', <StatusChip kind="verified" />],
-                ['Setup time', secondsOrMissing(attempt.outcome.setup_sec)],
-              ] as const)
-            : ([
-                [
-                  'Elapsed, partial',
-                  secondsOrMissing(attempt.outcome.elapsed_sec),
-                ],
-              ] as const)),
-          ['Work units', ofTotal(work?.succeeded, work?.expected)],
-          ['Correctness checks', checkText],
-          ...(time !== null
-            ? ([
-                [
-                  'Branch ops, worker time',
-                  secondsOrMissing(worker?.branch_sec),
-                ],
-                ['Data ops, worker time', secondsOrMissing(worker?.data_sec)],
-              ] as const)
-            : ([
                 [
                   'Verified workflows',
                   `${keys.filter((key) => row.attempts[key].outcome.status === 'verified').length} of ${count(keys.length)}`,
                 ],
-              ] as const)),
+              ] as const)
+            : []),
         ]}
       />
       <p className="ev-prov">

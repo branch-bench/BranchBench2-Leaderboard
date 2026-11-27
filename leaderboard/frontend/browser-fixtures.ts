@@ -7,6 +7,10 @@ import type {
   VerbRecord,
   WorkflowKey,
 } from './src/features/macrobench/types';
+import type {
+  DataOpsPoint,
+  DataOpsRecord,
+} from './src/features/microbench/dataops-model';
 
 const WORKFLOWS = [
   'rl_env',
@@ -309,6 +313,18 @@ const timedRuns = Array.from({ length: 10 }, (_, index) => ({
   storage_delta: 4096,
 }));
 
+const skewedRuns = Array.from({ length: 10 }, (_, index) => ({
+  status: 'OK',
+  latency: index < 9 ? 0.01 : 0.11,
+}));
+
+const batchRuns = Array.from({ length: 10 }, () => ({
+  status: 'OK',
+  latency: 0.12,
+  storage_delta: -8192,
+  per_delete: [0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.11, 0.12],
+}));
+
 function verbRecord(
   cpus: number,
   system: string,
@@ -389,6 +405,25 @@ function hostVerbRecords(cpus: number): readonly VerbRecord[] {
           status: 'unsupported',
           unsupported: 'merge is unsupported by this implementation',
         },
+        // Nine fast runs and one slow run: the median stays at 10 ms and the mean is 20 ms.
+        {
+          id: 'commit:rows=1',
+          verb: 'commit',
+          status: 'ok',
+          failed: 0,
+          latency: { n: 10, p50: 0.01 },
+          reps: skewedRuns,
+        },
+        // Eight branches deleted at once: one batch is one latency sample.
+        {
+          id: 'delete:parallel=8',
+          verb: 'delete',
+          status: 'ok',
+          failed: 0,
+          latency: { n: 10, p50: 0.12 },
+          storage: { n: 10, p50: -8192 },
+          reps: batchRuns,
+        },
       ],
     }),
     verbRecord(cpus, 'Dolt', `test-fixtures/dolt-w2-${cpus}.json`, {
@@ -455,6 +490,7 @@ function hostVerbRecords(cpus: number): readonly VerbRecord[] {
 export const verbFixture = [
   ...hostVerbRecords(8),
   ...hostVerbRecords(16),
+  // A summary without individual latencies: a median, no mean, and no curve.
   verbRecord(8, 'Three-run DB', 'test-fixtures/three-run.json', {
     run_id: 'bb_00000005',
     reps: 3,
@@ -467,7 +503,105 @@ export const verbFixture = [
       },
     ],
   }),
+  verbRecord(8, 'Nine-run DB', 'test-fixtures/nine-run.json', {
+    run_id: 'bb_00000006',
+    reps: 9,
+    points: [
+      {
+        id: 'branch:live=1',
+        verb: 'branch',
+        status: 'ok',
+        latency: { n: 9, p50: 0.012 },
+        reps: timedRuns.slice(0, 9),
+      },
+    ],
+  }),
 ] as const;
+
+const dataPoint = (
+  operation: string,
+  clients: number,
+  samples: readonly number[],
+  patch: Partial<DataOpsPoint> = {},
+): DataOpsPoint => {
+  const ordered = [...samples].sort((a, b) => a - b),
+    summed = samples.reduce((sum, sample) => sum + sample, 0),
+    interval = summed / clients + 0.01;
+  return {
+    id: `${operation}:clients=${clients}`,
+    operation,
+    clients,
+    range_size: operation.startsWith('range') ? 100 : null,
+    intended: samples.length,
+    successful: samples.length,
+    failed: 0,
+    interval_sec: interval,
+    throughput_ops_per_sec: samples.length / interval,
+    latency: {
+      n: samples.length,
+      mean: summed / samples.length,
+      p50: ordered[Math.floor(ordered.length / 2)],
+      p10: ordered[0],
+      p90: ordered[ordered.length - 1],
+      min: ordered[0],
+      max: ordered[ordered.length - 1],
+    },
+    samples_sec: samples,
+    summed_latency_sec: summed,
+    storage: null,
+    ...patch,
+  };
+};
+
+const callSamples = (count: number) =>
+  Array.from({ length: count }, (_, index) => 0.002 + (index % 50) / 100000);
+
+/** Sample counts on both sides of the distribution cutoff, measured-zero and missing storage, and failed calls. */
+export const dataOpsFixture: readonly DataOpsRecord[] = [
+  {
+    system: 'Dolt',
+    machine: 'test-m7a-8',
+    source: 'test-fixtures/dolt-dataops-8.json',
+    version: '1.0',
+    hosted: 'no',
+    tags: ['branching'],
+    environment: { cpu: 'AMD EPYC', cpus: 8, memory_bytes: 32 * 2 ** 30 },
+    execution_profile: 'local_single_host',
+    run_id: 'bb_d0000001',
+    date: '2026-11-25',
+    started: '2026-11-25T11:00:00+00:00',
+    commit: '2'.repeat(40),
+    engine_commit: '1'.repeat(40),
+    workload: {
+      dataset: 'db_setup/ch_benchmark_seed.sql',
+      table: 'item',
+      operations: ['point_read', 'range_read', 'point_update', 'range_update'],
+      clients: [1, 4],
+      range_size: 100,
+      calls_per_client: 101,
+      warmup_calls_per_client: 20,
+    },
+    points: [
+      dataPoint('point_read', 1, callSamples(100), {
+        storage: { scope: 'database', n: 100, p50: 0, min: 0, max: 0 },
+      }),
+      dataPoint('point_read', 4, callSamples(404)),
+      dataPoint('range_read', 1, callSamples(101), {
+        storage: { scope: 'database', n: 101, p50: 0, min: 0, max: 4096 },
+      }),
+      dataPoint('range_read', 4, callSamples(400), {
+        intended: 404,
+        failed: 4,
+      }),
+      dataPoint('point_update', 1, [...callSamples(100), 0.202], {
+        storage: { scope: 'database', n: 101, p50: 4096, min: 0, max: 8192 },
+      }),
+      dataPoint('point_update', 4, callSamples(404)),
+      dataPoint('range_update', 1, callSamples(101)),
+      dataPoint('range_update', 4, callSamples(404)),
+    ],
+  },
+];
 
 const declarations = (fixture: MacroFixture) =>
   Object.entries(fixture)
@@ -496,7 +630,7 @@ export async function installVerbFixture(page: Page | BrowserContext) {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      body: `${await response.text()}\nverbs.push(...${JSON.stringify(verbFixture)});`,
+      body: `${await response.text()}\nverbs.push(...${JSON.stringify(verbFixture)});\ndataOps.push(...${JSON.stringify(dataOpsFixture)});`,
     });
   });
 }
