@@ -29,6 +29,7 @@ CODE_PATHS = [
     "uv.lock",
     ":!leaderboard/*/macro/*",
     ":!leaderboard/*/verbs/*",
+    ":!leaderboard/*/dataops/*",
     ":!leaderboard/.site/*",
     ":!leaderboard/publish.json",
     ":!leaderboard/data.js",

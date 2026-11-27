@@ -14,6 +14,8 @@ prod carries only the paper microbenchmark records and Full campaigns named in
 alpha carries every validated paper microbenchmark record and macro campaign on
       disk, including mini smoke campaigns.
 local carries the same validated records plus the launcher and architecture page.
+alpha and local also carry the validated data-operation records, an extension
+lane that publish.json does not name, so prod carries none of them.
 
 All phases use the same page and the same ingestion; this module only selects and
 copies. Output goes only to <board>/.site/<phase>: it is prepared in a staging
@@ -33,7 +35,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from leaderboard import build_macro, verbs as verbs_lane
+from leaderboard import build_macro, dataops as dataops_lane, verbs as verbs_lane
 from leaderboard.connector import system_catalog
 from leaderboard.validation import BOARD
 from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
@@ -181,16 +183,19 @@ def raw_files(
     phase: str,
     verbs_entries: list[dict] = (),
     verbs_excluded: list[dict] = (),
+    dataops_entries: list[dict] = (),
+    dataops_excluded: list[dict] = (),
 ) -> set[str]:
     """The record files the page links to: in prod only validated records and error
     records, in alpha and local every file the builders saw."""
     files = (
         {c["source"] for c in campaigns}
         | {v["source"] for v in verbs_entries}
+        | {d["source"] for d in dataops_entries}
     )
     files |= {a["source"] for c in campaigns for a in c["attempts"].values()}
     if phase != "prod":
-        files |= {x["source"] for x in macro_excluded} | {x["source"] for x in verbs_excluded}
+        files |= {x["source"] for x in [*macro_excluded, *verbs_excluded, *dataops_excluded]}
     return files
 
 
@@ -222,9 +227,11 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         manifest = read_manifest(board)
         campaigns, macro_excluded = published_macro(board, manifest)
         verbs_entries, verbs_excluded = published_verbs(board, manifest)
+        dataops_entries, dataops_excluded = [], []
     else:
         campaigns, macro_excluded = build_macro.build(board)
         verbs_entries, verbs_excluded = verbs_lane.build_verbs(board)
+        dataops_entries, dataops_excluded = dataops_lane.build_dataops(board)
     target.parent.mkdir(exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{phase}-", dir=target.parent))
     try:
@@ -237,10 +244,13 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
                 ("verbs", verbs_entries),
                 ("verbsGrid", verbs_grid()),
                 ("verbsExcluded", verbs_excluded),
+                ("dataOps", dataops_entries),
+                ("dataOpsExcluded", dataops_excluded),
             ))
         )
         (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns), ("macroExcluded", macro_excluded))))
-        for rel in [*PAGES[phase], *sorted(raw_files(campaigns, macro_excluded, phase, verbs_entries, verbs_excluded))]:
+        records = raw_files(campaigns, macro_excluded, phase, verbs_entries, verbs_excluded, dataops_entries, dataops_excluded)
+        for rel in [*PAGES[phase], *sorted(records)]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):
                 (staging / rel).write_text(stamped(board, plain_file(board, rel).read_text()))

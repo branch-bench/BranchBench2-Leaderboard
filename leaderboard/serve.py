@@ -110,7 +110,7 @@ class Handler(SimpleHTTPRequestHandler):
             and parts[2].isdigit()
             and parts[3].endswith(".json")
             and (
-                (parts[1] == "verbs" and ATTEMPT_RE.fullmatch(parts[3].removesuffix(".json")))
+                (parts[1] in ("verbs", "dataops") and ATTEMPT_RE.fullmatch(parts[3].removesuffix(".json")))
                 or (
                     parts[1] == "macro"
                     and any(
