@@ -9,7 +9,7 @@ import {
   figure5Panels,
   formatAxisTick,
   orderFigure5Systems,
-} from './figure5';
+} from './figure5-model';
 import type {
   ArchiveRow,
   ArchiveRun,
