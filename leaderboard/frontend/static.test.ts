@@ -162,9 +162,7 @@ describe('architecture and hardware documentation', () => {
   });
 
   it('documents the same two phases and default workload as the specification', () => {
-    expect(read('../requirements/README.md')).toContain(
-      'There are two phases: **Local**',
-    );
+    expect(read('../PRODUCT.md')).toContain('There are two phases: **Local**');
     expect(architecture).toContain('5 stages in 2 phases');
     expect(architecture).not.toMatch(
       /path-alpha|AWS Alpha|m7a\.2xlarge|publish\.json/,
