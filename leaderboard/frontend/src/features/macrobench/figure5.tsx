@@ -7,17 +7,16 @@ import { hostKey } from '../../domain/host';
 import { orderBy, tableRowId, type Stats } from './board';
 import {
   evidenceWorkerTime,
+  macroEngineCommit,
+  scenarioDataWorkerSec,
+  SPINE_IN_DATA,
   timetableSeconds,
   timetableStatus,
 } from './domain';
 import { useCatalog } from './hooks';
-import type {
-  MacroRecord,
-  TimetableRow,
-  VerbPoint,
-  VerbRecord,
-  WorkflowKey,
-} from './types';
+import type { TimetableRow, VerbPoint, VerbRecord, WorkflowKey } from './types';
+
+export { SPINE_IN_DATA };
 
 export interface Figure5Scenario {
   readonly key: WorkflowKey;
@@ -55,15 +54,12 @@ export const FIGURE5_SCENARIOS: readonly Figure5Scenario[] =
   FIGURE5_GROUPS.flatMap((group) => group.scenarios);
 
 export const FIGURE5_ROWS = [
-  { key: 'branch_sec', label: 'branch ops (worker-sec)', unit: 'worker-s' },
-  { key: 'data_sec', label: 'data ops (worker-sec)', unit: 'worker-s' },
+  { key: 'branch_sec', label: 'branch ops (worker-sec)', unit: 'worker-sec' },
+  { key: 'data_sec', label: 'data ops (worker-sec)', unit: 'worker-sec' },
   { key: 'elapsed_sec', label: 'elapsed (wall-clock s)', unit: 's' },
 ] as const;
 
 export type Figure5Metric = (typeof FIGURE5_ROWS)[number]['key'];
-
-/** Matches plot_macro_cost.py SPINE_IN_DATA: S5 production spine traffic counts in S5 data ops. */
-export const SPINE_IN_DATA: ReadonlySet<WorkflowKey> = new Set(['ops_agent']);
 
 export type Figure5Cell =
   | { readonly kind: 'value'; readonly value: number }
@@ -113,11 +109,6 @@ function pointMedianSeconds(point: VerbPoint): number | null {
     .map((rep) => rep.latency!);
   return medianOf(samples);
 }
-
-const macroEngineCommit = (row: MacroRecord): string | null => {
-  const commit = row.engine_commit ?? row.engine?.commit;
-  return typeof commit === 'string' && commit.trim() ? commit.trim() : null;
-};
 
 /**
  * Median branch:live=1 latency (ms) at W = 1 from a compatible Microbenchmark record matching
@@ -204,8 +195,7 @@ export function figure5Cell(
   if (!worker) return { kind: 'unrecorded' };
   if (metric === 'branch_sec')
     return { kind: 'value', value: worker.branch_sec };
-  const spine = SPINE_IN_DATA.has(scenario) ? (worker.spine_sec ?? 0) : 0;
-  return { kind: 'value', value: worker.data_sec + spine };
+  return { kind: 'value', value: scenarioDataWorkerSec(worker, scenario) };
 }
 
 /** Rounds an upper bound to a clean linear axis maximum (starting at 0). */
@@ -324,8 +314,8 @@ export function Figure5Chart<Row extends TimetableRow>({
   const togglePin = (id: string) => onPin(pin === id ? null : id);
   const orderSummary =
     ordering.mode === 'branch_live'
-      ? 'Systems ordered by median branch:live=1 latency (W = 1, matching cohort and engine commit); systems without a matching reading appear last.'
-      : `Systems ordered by elapsed time in ${workflow(sorted).name} (no matching W = 1 branch:live=1 microbenchmark cohort).`;
+      ? 'Ordered by single-branch creation latency (Figure 3a, W = 1).'
+      : `Ordered by elapsed time in ${workflow(sorted).name}.`;
 
   return (
     <section
@@ -403,6 +393,11 @@ export function Figure5Chart<Row extends TimetableRow>({
                         <button
                           type="button"
                           className="fig5-sys-btn"
+                          aria-label={
+                            ordering.mode === 'branch_live' && ms !== null
+                              ? `Highlight ${row.system} (${formatLiveMs(ms)}) in ${metricRow.label}`
+                              : `Highlight ${row.system} in ${metricRow.label}`
+                          }
                           aria-pressed={pin === id}
                           onPointerEnter={() => onHover(id)}
                           onFocus={() => onHover(id)}
@@ -561,9 +556,8 @@ export function Figure5Chart<Row extends TimetableRow>({
           Failed, unsupported, or timed-out run (no bar)
         </p>
         <p>
-          Each of the 18 panels uses its own zero-based linear horizontal axis.
-          S5 data ops include S5 spine production statements; S3, S4, and S6
-          exclude background spine traffic.
+          Independent zero-based linear axes. S5 data ops include spine traffic.
+          S3, S4, and S6 exclude spine traffic.
         </p>
       </div>
     </section>

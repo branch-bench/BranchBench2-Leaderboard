@@ -167,11 +167,11 @@ function MacroBoard() {
       >
         <div className="t-head">
           <div>
-            <h2 id="macro-title">Agent workflows</h2>
+            <h2 id="macro-title">Agent scenarios</h2>
             <p>
               {preview
                 ? 'BB2 archive preview · Hardware not recorded'
-                : 'Each workflow ranks on its own, so there is no overall score.'}
+                : 'Each scenario ranks on its own, so there is no overall score.'}
             </p>
           </div>
           <p className="prov" id="macro-meta">
@@ -207,10 +207,8 @@ function MacroBoard() {
           <div className="table-tools">
             <p className="table-caption">
               {preview
-                ? 'Recorded wall-clock seconds from one archived run per system and workflow. Only completed runs with passing recorded checks receive a time.'
-                : 'Wall-clock completion time in seconds. One run per system and workflow, from the latest matching campaign by default. Only verified results receive a time.'}
-              {preview?.simulated &&
-                ' Simulation enabled allows the adapter to supply missing or semantically different branch operations over the system’s own versioned read, snapshot, or clone without copying rows or state outside the database (§4.4, Table 4).'}
+                ? 'Recorded wall-clock elapsed time in seconds from one archived run per system and scenario. Only correct (✓) runs receive a time.'
+                : 'Wall-clock elapsed time in seconds. One run per system and scenario, from the latest matching campaign by default. Only correct (✓) runs receive a time.'}
             </p>
             <BoardControls showFilters={!preview} />
           </div>
@@ -225,7 +223,7 @@ function MacroBoard() {
             </p>
           )}
           <ScrollRegion
-            label="Agent workflows: completion time per system and workflow"
+            label="Agent scenarios: wall-clock elapsed time per system and scenario"
             remember={{ group: 'macro', key: 'timetable' }}
           >
             <Timetable
@@ -283,8 +281,8 @@ function MacroBoard() {
             <div className="key" aria-label="Key">
               <p>
                 <Ramp />
-                Wall-clock time (s). Each workflow has its own color scale.
-                Darker cells are faster within that workflow.
+                Wall-clock time (s). Each scenario has its own color scale.
+                Darker cells are faster within that scenario.
               </p>
               <p>
                 <span className="plate-chip" aria-hidden="true" />
@@ -299,7 +297,7 @@ function MacroBoard() {
                   </p>
                 )}
               {rows.some((row) => !tableStats[rank].rank.has(row)) && (
-                <p>— means no rank in the sorted workflow.</p>
+                <p>— means no rank in the sorted scenario.</p>
               )}
               {missing.length > 0 && (
                 <p className="st-key">

@@ -17,9 +17,11 @@ import {
   branchOperations,
   checkCounts,
   completion,
+  macroEngineCommit,
   macroStorageEvidence,
   paperOutcome,
   paperOutcomeText,
+  scenarioDataWorkerSec,
   statusKind,
   table4VerbSupport,
   workCounts,
@@ -111,18 +113,14 @@ function WorkflowPanel({
                   id="workflow-leading-evidence"
                   onClick={(event) => best.open(event.currentTarget)}
                 >
-                  View invariant-check results
+                  View evidence
                 </button>
-                <p className="best-note">
-                  Invariant checks ensure the operation’s resulting database
-                  state is correct.
-                </p>
               </>
             ) : (
               <p className="best-empty">
                 {preview
-                  ? 'No system on screen has a preview time for this workflow.'
-                  : 'No system on screen has a verified attempt at this workflow.'}
+                  ? 'No system on screen has a preview time for this scenario.'
+                  : 'No system on screen has a correct (✓) run for this scenario.'}
               </p>
             )}
           </div>
@@ -182,7 +180,7 @@ const secondsOrMissing = (value: number | null | undefined) =>
   typeof value === 'number' ? `${fixed(value)} s` : 'Not recorded';
 /** Worker-seconds sum concurrent agents, so they are never printed as plain seconds. */
 const workerSecondsOrMissing = (value: number | null | undefined) =>
-  typeof value === 'number' ? `${fixed(value)} worker-s` : 'Not recorded';
+  typeof value === 'number' ? `${fixed(value)} worker-sec` : 'Not recorded';
 
 function summarizeTable4(entries: readonly Table4VerbEntry[]): string {
   const native = entries.filter((entry) => entry.code === 'N').length;
@@ -241,7 +239,8 @@ function EvidencePanel({
     kind = statusKind(attempt),
     rank = stats.rank.get(row),
     of = stats.timed.length,
-    best = stats.timed[0];
+    best = stats.timed[0],
+    engineCommit = macroEngineCommit(row);
   const checkText = !checks
     ? 'Not recorded'
     : !checks.enabled
@@ -280,13 +279,12 @@ function EvidencePanel({
           <span className="r">
             {rank === 1
               ? of > 1
-                ? `Fastest of ${of} on this workflow.`
-                : 'The only verified time on this workflow.'
+                ? `Fastest of ${of} on this scenario.`
+                : 'The only correct (✓) time on this scenario.'
               : `${capitalize(ordinal(rank ?? 0))} of ${of}, ${fixed(time - (best?.time ?? time))} s behind ${best?.campaign.system ?? ''}.`}
           </span>
           <span className="n">
             Wall-clock elapsed time. Includes stopping background traffic.
-            Seed-data setup is neither timed nor reported (§4.1).
           </span>
         </div>
       ) : (
@@ -300,11 +298,9 @@ function EvidencePanel({
           {attempt.outcome.reasons[0] && (
             <span className="r">{attempt.outcome.reasons[0]}</span>
           )}
-          <span className="n">
-            {kind === 'unranked'
-              ? 'No completion-time rank. The attempt met the paper’s correctness criteria. The leaderboard’s stricter verification rejected it for the reason above.'
-              : 'No completion time. Only a correct verified attempt receives one.'}
-          </span>
+          {kind === 'unranked' && (
+            <span className="n">Unranked: failed runner verification.</span>
+          )}
         </div>
       )}
       <MetaGrid
@@ -346,7 +342,9 @@ function EvidencePanel({
           ],
           [
             'Data operations, worker time',
-            workerSecondsOrMissing(worker?.data_sec),
+            workerSecondsOrMissing(
+              worker ? scenarioDataWorkerSec(worker, workflowKey) : null,
+            ),
           ],
           ...(storage.measured
             ? ([
@@ -377,7 +375,7 @@ function EvidencePanel({
           ...(time === null
             ? ([
                 [
-                  'Verified workflows',
+                  'Correct scenarios',
                   `${keys.filter((key) => row.attempts[key].outcome.status === 'verified').length} of ${count(keys.length)}`,
                 ],
               ] as const)
@@ -386,6 +384,7 @@ function EvidencePanel({
       />
       <p className="ev-prov">
         v{row.version}.{row.tags.length ? ` ${row.tags.join(', ')}.` : ''}{' '}
+        {engineCommit ? `Engine ${engineCommit.slice(0, 7)}. ` : ''}
         Leaderboard source {row.commit.slice(0, 7)}. Recorded{' '}
         {row.started.slice(0, 10)}.
       </p>

@@ -71,7 +71,7 @@ function ExternalIcon() {
 export function Intro({ settings }: { settings: Settings }) {
   const macro = settings.suite === 'macro';
   const dataset = macro
-    ? `${presetName(settings.preset)} workloads use the CH-benCHmark schema. The runner creates, seeds, and deletes a separate database for each of the six workflows.`
+    ? `${presetName(settings.preset)} workloads use the CH-benCHmark schema. The runner creates, seeds, and deletes a separate database for each of the six scenarios.`
     : 'The script measures branch operations at 1, 2, 4, and 8 CH-benCHmark warehouses. Each condition uses 3 untimed warm-ups and 10 timed repetitions.';
   return (
     <header className="wizard-intro">
@@ -92,7 +92,7 @@ export function Intro({ settings }: { settings: Settings }) {
           id="run-dataset-link"
           href={macro ? 'index.html#workflows' : 'index.html#methodology'}
         >
-          {macro ? 'Workflow definitions' : 'Microbenchmark methodology'}
+          {macro ? 'Scenario definitions' : 'Microbenchmark methodology'}
         </a>
         ,{' '}
         <a className="text-link" href="architecture.html">
@@ -106,9 +106,9 @@ export function Intro({ settings }: { settings: Settings }) {
 export function ModeSection({ settings, onChange }: SectionProps) {
   return (
     <section className="wizard-section" aria-labelledby="mode-title">
-      <h2 id="mode-title">Workflow</h2>
+      <h2 id="mode-title">Action</h2>
       <Choice
-        legend="Workflow"
+        legend="Action"
         name="wizard-mode"
         value={settings.mode}
         onChange={(mode) => onChange({ mode })}
@@ -145,7 +145,7 @@ export function SuiteSection({ settings, onChange }: SectionProps) {
             value: 'macro',
             id: 'suite-macro',
             title: 'Macrobenchmark',
-            text: '6 agent workflows on generated data, one attempt each.',
+            text: '6 agent scenarios on generated data, one attempt each.',
           },
           {
             value: 'micro',
@@ -237,7 +237,7 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
         one engine pull request. The Prod workflow checks engine main every five
         minutes. After merge, it benchmarks changed self-hosted systems when the
         controller is online. It runs the full Micro grid and all six Macro
-        workflows at Table 3 full configuration in both Native only and
+        scenarios at Table 3 full configuration in both Native only and
         Simulation enabled modes. Hosted services need a separately configured
         run. Do not submit local timing records.
       </p>
@@ -313,8 +313,9 @@ export function PresetSection({ settings, onChange }: SectionProps) {
     >
       <h2 id="macro-title">Workload size</h2>
       <p className="wizard-description">
-        Each preset covers all six workflows and starts from committed sources.
-        The automatic Prod workflow uses Quick (<code>mini</code>).
+        Each preset covers all six scenarios and starts from committed sources.
+        Use Quick (<code>mini</code>) for local smoke tests. Ranked Prod
+        campaigns run Full.
       </p>
       <Choice
         legend="Workload size"
@@ -339,7 +340,7 @@ export function PresetSection({ settings, onChange }: SectionProps) {
       />
       <p id="macro-selection" className="database-selection" role="status">
         {macro
-          ? `All ${KNOWN_WORKFLOW_KEYS.length} workflows, ${presetName(preset)} workloads`
+          ? `All ${KNOWN_WORKFLOW_KEYS.length} scenarios, ${presetName(preset)} workloads`
           : ''}
       </p>
     </section>
@@ -560,21 +561,21 @@ export function RunSteps({ macro }: { macro: boolean }) {
       <h2 id="workflow-title">How a run works</h2>
       <p className="wizard-description" id="run-shape">
         {macro
-          ? `The selected database runs all ${KNOWN_WORKFLOW_KEYS.length} workflows, one attempt each, in an isolated run.`
+          ? `The selected database runs all ${KNOWN_WORKFLOW_KEYS.length} scenarios, one attempt each, in an isolated run.`
           : 'The microbenchmark measures each branch operation under controlled conditions.'}
       </p>
       <ol className="run-steps" id="steps-macro" hidden={!macro}>
         <li>
           <strong>Validate.</strong> Check for committed sources, all six
-          workflows, a runnable system and a free port. Nothing runs if a check
+          scenarios, a runnable system and a free port. Nothing runs if a check
           fails.
         </li>
         <li>
-          <strong>Run each workflow.</strong> Seed the workflow’s own database,
-          run its steps and record the completion time.
+          <strong>Run each scenario.</strong> Seed the scenario’s own database,
+          run its steps and record the wall-clock elapsed time.
         </li>
         <li>
-          <strong>Verify and clean up.</strong> Check the workflow’s results,
+          <strong>Verify and clean up.</strong> Check the scenario’s results,
           delete its database and save the attempt’s evidence as JSON.
         </li>
         <li>

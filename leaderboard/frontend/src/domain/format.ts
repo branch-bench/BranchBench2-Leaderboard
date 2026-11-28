@@ -31,9 +31,9 @@ export function formatBytes(bytes: number | null | undefined): string | null {
   const sign = bytes < 0 ? '−' : '';
   const abs = Math.abs(bytes);
   if (abs < 1024) return `${sign}${Math.round(abs)} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'] as const;
+  const units = ['KB', 'MB', 'GB', 'TB'] as const;
   let value = abs;
-  let unit: (typeof units)[number] = 'KiB';
+  let unit: (typeof units)[number] = 'KB';
   for (const next of units) {
     value /= 1024;
     unit = next;

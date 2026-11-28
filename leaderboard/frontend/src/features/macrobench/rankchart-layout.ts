@@ -1,5 +1,4 @@
-import { ordinal } from '../../domain/format';
-import { count, spoken, type Stats } from './board';
+import type { Stats } from './board';
 import { timetableSeconds } from './domain';
 import type { TimetableRow, WorkflowKey } from './types';
 
@@ -81,45 +80,22 @@ export function endLabels<Row extends TimetableRow>(
   return placed;
 }
 
-/** One sentence that reads the followed system's rank or gap in every workflow. */
+/** Short status line naming the system currently followed in the chart. */
 export function storyText<Row extends TimetableRow>({
   focus,
   leader,
-  keys,
-  lows,
-  stats,
-  mode,
   sortedName,
   preview = false,
 }: {
   focus: Row | null;
-  /** The sorted workflow's fastest system while nothing is followed, which the story introduces. */
+  /** The sorted scenario's fastest system while nothing is followed. */
   leader: Row | null;
-  keys: readonly WorkflowKey[];
-  lows: readonly (number | null)[];
-  stats: Readonly<Record<WorkflowKey, Stats<Row>>>;
-  mode: Mode;
   sortedName: string;
   preview?: boolean;
 }) {
   if (!focus)
     return preview
       ? 'No system has an archive time to compare.'
-      : 'No system has a verified attempt to compare.';
-  const each = keys.map((key, c) => {
-    const time = timetableSeconds(focus, key),
-      low = lows[c];
-    return time === null || !low
-      ? preview
-        ? 'no preview time'
-        : 'no verified time'
-      : mode === 'rank'
-        ? ordinal(stats[key].rank.get(focus) ?? 0)
-        : `×${(time / low).toFixed(2)}`;
-  });
-  const intro =
-    focus === leader ? `${focus.system} is fastest on ${sortedName}. ` : '';
-  return mode === 'rank'
-    ? `${intro}${intro ? 'It' : focus.system} ranks ${spoken(each)} across the ${count(keys.length)} workflows.`
-    : `${intro}${intro ? 'Its' : `${focus.system}'s`} times are ${spoken(each)} the fastest, workflow by workflow.`;
+      : 'No system has a correct (✓) run to compare.';
+  return `Following ${focus.system}${focus === leader ? ` (fastest on ${sortedName})` : ''}.`;
 }

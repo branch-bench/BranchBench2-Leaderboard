@@ -76,7 +76,3 @@ const WORDS = [
 ];
 /** Small counts as words, larger ones as figures. */
 export const count = (n: number) => WORDS[n] ?? String(n);
-
-const LIST = new Intl.ListFormat('en-GB', { type: 'conjunction' });
-/** A list read aloud: a, b and c. */
-export const spoken = (items: readonly string[]) => LIST.format(items);

@@ -34,7 +34,7 @@ const scalar = (value: unknown): string =>
 const timeOf = (value: unknown) =>
   duration(value) ? seconds(value) : 'Not recorded';
 const workerTimeOf = (value: unknown) =>
-  duration(value) ? `${fixed(value)} worker-s` : 'Not recorded';
+  duration(value) ? `${fixed(value)} worker-sec` : 'Not recorded';
 const tallyOf = (value: unknown) =>
   value && typeof value === 'object'
     ? Object.entries(value)
@@ -212,8 +212,11 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
         </p>
       )}
       <Disclosure title="Operations, SQL breakdown and metrics">
+        {table4 && (
+          <p className="fine">Table 4 support: N = Native, S = Simulated.</p>
+        )}
         <DetailTable
-          label="Branch operations (Table 4): declared implementation and observed outcomes"
+          label="Branch operations (Table 4, N = Native, S = Simulated): declared implementation and observed outcomes"
           className="ops-table"
           head={['Operation', 'Support (Table 4)', 'Observed', 'OK time']}
         >
@@ -222,7 +225,7 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
               entry = table4?.find((item) => item.verb === verb),
               declared = entry
                 ? entry.code === 'N' || entry.code === 'S'
-                  ? `${entry.code} (${entry.label})`
+                  ? entry.code
                   : entry.label
                 : verb in capabilities
                   ? capabilities[verb]
@@ -305,11 +308,11 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
                 ]}
               />
               <p className="fine">
-                Worker time sums non-EXEC, non-invariant, non-retry-wait
-                operation latencies across concurrent workers, so it can exceed
-                wall-clock elapsed time. Background spine traffic is excluded in
-                S3, S4, and S6; Figure 5 adds S5 spine production statement
-                latencies to S5 data ops.
+                Worker-seconds sum branch and data operation latencies across
+                concurrent workers (excluding retry waits and S3/S4/S6
+                background spine traffic), so they can exceed wall-clock elapsed
+                time. Figure 5 and scenario rankings add S5 spine traffic to S5
+                data ops.
               </p>
             </>
           )}
@@ -417,7 +420,7 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
     [
       'Paper correctness',
       paperOutcomeText(paperOutcome(attempt)),
-      'Table 5 criteria: the run completed, reported no unsupported operation, and passed every evaluated invariant check (failed === 0)',
+      'Table 5 criteria: completed with no unsupported operations and zero failed invariant checks',
     ],
     [
       'Leaderboard verification',
@@ -427,22 +430,22 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
         : (attempt.outcome.reasons[0] ?? ''),
     ],
     [
-      'Completion time',
+      'Wall-clock elapsed time',
       status === 'verified' ? timeOf(attempt.outcome.completion_sec) : '—',
       status === 'verified'
-        ? 'Wall-clock elapsed time. Includes stopping background traffic. Seed-data setup is neither timed nor reported (§4.1).'
+        ? 'Wall-clock elapsed time. Includes stopping background traffic.'
         : typeof attempt.outcome.elapsed_sec !== 'number'
           ? 'No elapsed time recorded'
           : statusKind(attempt) === 'unranked'
             ? `The run completed in ${seconds(attempt.outcome.elapsed_sec)}. Without leaderboard verification it has no rank`
-            : `Partial elapsed ${seconds(attempt.outcome.elapsed_sec)}, not a completion time`,
+            : `Partial elapsed ${seconds(attempt.outcome.elapsed_sec)}, not a full run`,
     ],
     ...(unsupported.length
       ? [
           [
             'Unsupported operations',
             unsupported.join(', '),
-            'Recorded by this workflow attempt',
+            'Recorded by this scenario attempt',
           ] as const,
         ]
       : []),
@@ -479,7 +482,7 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
               branch
                 ? {
                     value: fmt(branch.calls),
-                    sub: `successful calls, ${fixed(branch.seconds)} worker-s`,
+                    sub: `successful calls, ${fixed(branch.seconds)} worker-sec`,
                   }
                 : {
                     value: 'Not recorded',

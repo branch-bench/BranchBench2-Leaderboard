@@ -11,12 +11,14 @@ import {
   completion,
   evidenceOutcome,
   groupStats,
+  macroEngineCommit,
   macroStorageEvidence,
   opCounts,
   outcomeLabel,
   paperOutcome,
   paperOutcomeText,
   retryWaitSeconds,
+  scenarioDataWorkerSec,
   statusKind,
   table4VerbSupport,
   VERBS,
@@ -368,7 +370,7 @@ describe('paper correctness and leaderboard verification', () => {
     ).toBe('timed_out');
     expect(paperOutcome(attempt({ evidence: null }))).toBe('missing');
   });
-  it('treats completed runs with failed === 0 and not_applicable > 0 as Table 5 correct', () => {
+  it('treats completed runs with checked > 0, failed === 0, and not_applicable > 0 as Table 5 correct, and rejects zero-check runs', () => {
     const withNa = {
       status: 'completed',
       timed_out: false,
@@ -389,6 +391,19 @@ describe('paper correctness and leaderboard verification', () => {
     expect(evidenceOutcome(withNa)).toBe('met');
     expect(paperOutcomeText('met')).toBe('✓ Correct');
 
+    const zeroChecked = {
+      ...withNa,
+      invariants: {
+        enabled: true,
+        checked: 0,
+        passed: 0,
+        failed: 0,
+        not_applicable: 1,
+        results: [{ name: 'check 1', passed: null }],
+      },
+    };
+    expect(evidenceOutcome(zeroChecked)).toBe('incomplete');
+
     const onlyNa = {
       ...withNa,
       invariants: {
@@ -403,12 +418,12 @@ describe('paper correctness and leaderboard verification', () => {
         ],
       },
     };
-    expect(evidenceOutcome(onlyNa)).toBe('met');
+    expect(evidenceOutcome(onlyNa)).toBe('incomplete');
 
     expect(evidenceOutcome({ ...withNa, workflow_supported: false })).toBe(
       'unsupported',
     );
-    expect(paperOutcomeText('invariant_failed')).toBe('✗ Failed invariant');
+    expect(paperOutcomeText('invariant_failed')).toBe('✗ Failed');
     expect(paperOutcomeText('unsupported')).toBe('✗ Unsupported');
     expect(paperOutcomeText('timed_out')).toBe('✗ Timed out');
     expect(paperOutcomeText('missing')).toBe('Missing');
@@ -531,6 +546,29 @@ describe('worker time', () => {
       ),
     ).toBeNull();
   });
+
+  it('adds spine_sec to scenarioDataWorkerSec only for S5 (ops_agent)', () => {
+    const worker = { data_sec: 6, spine_sec: 12 };
+    expect(scenarioDataWorkerSec(worker, 'ops_agent')).toBe(18);
+    expect(scenarioDataWorkerSec(worker, 'dev_agent')).toBe(6);
+    expect(scenarioDataWorkerSec(worker, 'multi_agent')).toBe(6);
+    expect(scenarioDataWorkerSec(worker, 'data_agent')).toBe(6);
+    expect(scenarioDataWorkerSec({ data_sec: 6 }, 'ops_agent')).toBe(6);
+  });
+
+  it('extracts recorded engine commits from engine_commit or engine.commit', () => {
+    expect(
+      macroEngineCommit(
+        campaign('db', undefined, { engine_commit: 'abc1234' }),
+      ),
+    ).toBe('abc1234');
+    expect(
+      macroEngineCommit(
+        campaign('db', undefined, { engine: { commit: 'def5678' } }),
+      ),
+    ).toBe('def5678');
+    expect(macroEngineCommit(campaign('db'))).toBeNull();
+  });
 });
 
 describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', () => {
@@ -609,7 +647,9 @@ describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', (
       gcStatus: 'OK',
     });
     expect('afterCleanup' in measured).toBe(false);
-    expect(formatBytes(118784)).toBe('116 KiB');
+    expect(formatBytes(118784)).toBe('116 KB');
+    expect(formatBytes(4 * 2 ** 20)).toBe('4.00 MB');
+    expect(formatBytes(2 * 2 ** 30)).toBe('2.00 GB');
 
     const gcUnsupported = macroStorageEvidence({
       storage: {

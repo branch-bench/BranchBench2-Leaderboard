@@ -25,7 +25,7 @@ export function WorkflowExplorer() {
     >
       <div className="section-head">
         <h2 id="workflows-title" tabIndex={-1}>
-          The workflows
+          The scenarios
         </h2>
         <p>
           Seeded drivers replay each agent scenario against a branching
@@ -147,13 +147,13 @@ export function WorkflowExplorer() {
               </ul>
             </div>
             <div>
-              <h3>Completion time</h3>
+              <h3>Wall-clock elapsed time</h3>
               <div id="workflow-results">
                 {group ? (
                   <div className="duration-comparison">
                     <ol
                       className="result-bars"
-                      aria-label={`${current.name}: completion time per system. Shorter duration is faster.`}
+                      aria-label={`${current.name}: wall-clock elapsed time per system. Shorter duration is faster.`}
                     >
                       {timed.map(({ campaign, time }) => (
                         <li key={campaign.campaign_id}>
@@ -184,7 +184,13 @@ export function WorkflowExplorer() {
                               {campaign.system}
                             </span>
                             <span />
-                            <span className="cell-missing">
+                            <span className="cell-missing rank-status">
+                              <span
+                                className="outcome-mark outcome-fail"
+                                aria-hidden="true"
+                              >
+                                ✗
+                              </span>{' '}
                               {outcomeLabel(campaign.attempts[key])}
                             </span>
                           </li>

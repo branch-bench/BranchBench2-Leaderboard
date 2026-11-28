@@ -123,7 +123,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   const reading = panel.locator('.reading');
   await expect(reading).toContainText('Timed out');
   await expect(reading).toContainText('Deadline reached');
-  await expect(reading).toContainText('No completion time');
+  await expect(reading).toContainText('✗');
   await expect(panel.locator('.facts')).toContainText(
     'Wall-clock elapsed, partial',
   );
@@ -136,9 +136,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   const result = panel.locator('.compact-result');
   await expect(result).toContainText('Not ranked');
   await expect(result).toContainText('Deadline reached');
-  await expect(result).toContainText(
-    'Partial elapsed 73.500s, not a completion time',
-  );
+  await expect(result).toContainText('Partial elapsed 73.500s, not a full run');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expect(cell).toBeFocused();
@@ -189,11 +187,9 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(panel.locator('.workflow-steps > li')).toHaveCount(0);
   await expect(panel.locator('.best-rank')).toHaveText('1st place');
   await expect(
-    panel.getByRole('button', { name: 'View invariant-check results' }),
+    panel.getByRole('button', { name: 'View evidence' }),
   ).toBeVisible();
-  await expect(panel.locator('.best-note')).toHaveText(
-    'Invariant checks ensure the operation’s resulting database state is correct.',
-  );
+  await expect(panel.locator('.best-note')).toHaveCount(0);
   await expect(diagram.locator('.node-read')).toHaveCount(3);
   await expect(diagram.locator('.deleted')).toHaveCount(1);
   await expect(diagram.locator('.seg').first()).toHaveAttribute(
@@ -281,8 +277,14 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
   await expect(diagram.locator('.diagram-legend')).toContainText(
     'starting state',
   );
-  await expect(diagram.locator('.diagram-legend')).toContainText('! conflict');
-  await expect(diagram.locator('.diagram-legend')).toContainText('× deleted');
+  await expect(diagram.locator('.diagram-legend')).toContainText('conflict');
+  await expect(diagram.locator('.diagram-legend')).toContainText('deleted');
+  await expect(diagram.locator('.diagram-legend')).not.toContainText(
+    '! conflict',
+  );
+  await expect(diagram.locator('.diagram-legend')).not.toContainText(
+    '× deleted',
+  );
   await expect(stage.getByRole('heading', { name: 'Example' })).toBeVisible();
   await expect(stage.locator('.stage-explanation')).toContainText(
     'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
@@ -340,7 +342,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
   await expect(table.locator('#matrix-search')).toHaveCount(1);
   await expect(table.locator('#matrix-filter-toggle')).toHaveCount(1);
   await expect(table.locator('.table-caption')).toHaveText(
-    'Wall-clock completion time in seconds. One run per system and workflow, from the latest matching campaign by default. Only verified results receive a time.',
+    'Wall-clock elapsed time in seconds. One run per system and scenario, from the latest matching campaign by default. Only correct (✓) runs receive a time.',
   );
   const bounds = async () => {
     const [head, pair, tbl] = await Promise.all([
@@ -785,7 +787,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   );
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
-    .getByRole('link', { name: 'Agent workflows' })
+    .getByRole('link', { name: 'Agent scenarios' })
     .click();
   await expect(search).toHaveValue('machine-only-marker');
   await expect(rows).toHaveCount(1);
@@ -892,7 +894,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   for (const [share, seconds] of bars)
     expect(share).toBeCloseTo(seconds / slowest, 2);
   await expect(table.locator('.rest-head')).toHaveText(
-    'Not ranked: no verified attempt',
+    'Not ranked: unsuccessful or not run',
   );
   const unranked = table.locator('.rest-head ~ tr');
   await expect(unranked).toHaveCount(1);
@@ -905,7 +907,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(table).not.toContainText('Chronos');
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
-    .getByRole('link', { name: 'Agent workflows' })
+    .getByRole('link', { name: 'Agent scenarios' })
     .click();
   await expect(page.locator('#macro-table th.plate')).toContainText(
     'Data agent',
@@ -927,7 +929,7 @@ test('moving between the board and the ranking view focuses the page heading', a
   await expect(heading).toBeFocused();
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
-    .getByRole('link', { name: 'Agent workflows' })
+    .getByRole('link', { name: 'Agent scenarios' })
     .click();
   await expect(page.locator('#macro-table')).toBeVisible();
   await expect(heading).toBeFocused();
@@ -950,7 +952,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     }),
   ).toBeVisible();
   await expect(page.locator('#macro-view .table-caption')).toContainText(
-    'one archived run per system and workflow',
+    'one archived run per system and scenario',
   );
   await expect(table.getByRole('rowheader')).toHaveCount(3);
   await expect(
@@ -982,7 +984,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     name: /Doltgres, Operations agent: 310\.250 seconds/,
   });
   const failed = table.getByRole('button', {
-    name: /Neon, Operations agent: Failed invariant/,
+    name: /Neon, Operations agent: Failed/,
   });
   await expect(dolt.locator('..')).toHaveClass(/\bh1\b/);
   await expect(doltgres.locator('..')).toHaveClass(/\bh5\b/);
@@ -993,7 +995,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   ).toHaveText('—');
   await expect(
     table.getByRole('row', { name: /Neon/ }).locator('td.rank'),
-  ).toHaveAccessibleName('Not ranked: Failed invariant');
+  ).toHaveAccessibleName('Not ranked: Failed');
   await expect(
     table.getByRole('row', { name: /Neon/ }).locator('td.na'),
   ).toHaveCount(6);
@@ -1002,7 +1004,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('Recorded wall-clock elapsed time');
   await expect(sidebar).toContainText('Invariant checks10 of 10 passed');
-  await expect(sidebar).toContainText('ModeSimulation enabled');
+  await expect(sidebar).toContainText('Execution modeSimulation enabled');
   await expect(sidebar).not.toContainText('Setup time');
   await expect(page.locator('#figure-5')).toBeVisible();
   await expect(page.locator('#figure-5')).toContainText(

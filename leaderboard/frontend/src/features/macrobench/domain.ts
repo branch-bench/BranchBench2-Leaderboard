@@ -11,6 +11,7 @@ import type {
   StackSummary,
   StorageScope,
   TimetableRow,
+  WorkerTimeEvidence,
   WorkflowKey,
 } from './types';
 
@@ -18,7 +19,7 @@ export const STATUS_RULES = {
   verified:
     'The scenario completed, reported no unsupported operation, and passed every evaluated invariant check (Table 5 ✓). Only this state receives a time.',
   incomplete:
-    'Work was skipped or did not finish. A workflow that reports an unsupported operation is labeled Unsupported, as in the paper.',
+    'Work was skipped or did not finish. A scenario that reports an unsupported operation is labeled Unsupported, as in the paper.',
   failed:
     'Setup, a worker, an operation, or an invariant check failed, so the attempt did not meet Table 5 correctness.',
   timed_out:
@@ -72,7 +73,7 @@ export const coverageText = (
   campaign: MacroRecord,
   keys: readonly WorkflowKey[] = KNOWN_WORKFLOW_KEYS,
 ) =>
-  `${keys.filter((key) => statusOf(campaign, key) === 'verified').length} of ${keys.length} workflows correct`;
+  `${keys.filter((key) => statusOf(campaign, key) === 'verified').length} of ${keys.length} scenarios correct`;
 export const unsupportedOps = (evidence: Attempt['evidence']): string[] =>
   Array.isArray(evidence?.unsupported_ops)
     ? [
@@ -238,7 +239,7 @@ export const retryWaitSeconds = (attempt: Attempt) =>
 
 export const PAPER_OUTCOMES = {
   met: 'Correct',
-  invariant_failed: 'Failed invariant',
+  invariant_failed: 'Failed',
   unsupported: 'Unsupported',
   timed_out: 'Timed out',
   incomplete: 'Incomplete',
@@ -255,8 +256,8 @@ export function paperOutcomeText(outcome: PaperOutcome): string {
 
 /**
  * The paper's correctness outcome (Table 5): a run is correct (✓) if it completes (status === 'completed'),
- * reports no unsupported operation, and passes every evaluated invariant check (failed === 0, including runs
- * where some invariants are recorded as not_applicable).
+ * reports no unsupported operation, evaluates at least one invariant check (checked > 0), and passes every
+ * evaluated check (failed === 0, including runs where some invariants are recorded as not_applicable).
  */
 export const paperOutcome = (attempt: Attempt): PaperOutcome =>
   evidenceOutcome(attempt.evidence);
@@ -274,7 +275,10 @@ export function evidenceOutcome(evidence: Attempt['evidence']): PaperOutcome {
   )
     return 'unsupported';
   if (evidence.timed_out === true) return 'timed_out';
-  return status === 'completed' && checks?.enabled && checks.failed === 0
+  return status === 'completed' &&
+    checks?.enabled &&
+    checks.checked > 0 &&
+    checks.failed === 0
     ? 'met'
     : 'incomplete';
 }
@@ -332,6 +336,22 @@ export const evidenceWorkerTime = (evidence: Attempt['evidence']) =>
 
 export const analysisWorkerTime = (campaign: MacroRecord, key: WorkflowKey) =>
   evidenceWorkerTime(campaign.attempts[key].evidence);
+
+/** Matches plot_macro_cost.py SPINE_IN_DATA: S5 production spine traffic counts in S5 data ops. */
+export const SPINE_IN_DATA: ReadonlySet<WorkflowKey> = new Set(['ops_agent']);
+
+/** Scenario data-operation worker-seconds: includes spine traffic in S5 (ops_agent) only. */
+export const scenarioDataWorkerSec = (
+  worker: Pick<WorkerTimeEvidence, 'data_sec' | 'spine_sec'>,
+  scenario: WorkflowKey,
+): number =>
+  worker.data_sec + (scenario === 'ops_agent' ? (worker.spine_sec ?? 0) : 0);
+
+/** Recorded engine commit hash on a Macrobenchmark campaign, if present. */
+export const macroEngineCommit = (row: MacroRecord): string | null => {
+  const commit = row.engine_commit ?? row.engine?.commit;
+  return typeof commit === 'string' && commit.trim() ? commit.trim() : null;
+};
 
 export type Table4Code = 'N' | 'S' | '—' | '?';
 export interface Table4VerbEntry {

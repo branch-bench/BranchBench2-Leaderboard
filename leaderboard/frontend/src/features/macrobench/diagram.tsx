@@ -142,13 +142,13 @@ function Figure1Legend() {
             !
           </text>
         </svg>
-        <span>! conflict</span>
+        <span>conflict</span>
       </li>
       <li>
         <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
           <path className="legend-deleted" d="M5 3L13 11M13 3L5 11" />
         </svg>
-        <span>× deleted</span>
+        <span>deleted</span>
       </li>
       <li>
         <svg className="legend-swatch" viewBox="0 0 22 14" aria-hidden="true">

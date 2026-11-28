@@ -101,20 +101,14 @@ describe('rank chart layout', () => {
       storyText({
         focus,
         leader,
-        keys,
-        lows: scale.lows,
-        stats,
-        mode: 'rank',
         sortedName: 'Agentic RL environment',
       });
     expect(story(fast, fast)).toBe(
-      'Fast is fastest on Agentic RL environment. It ranks 1st and 2nd across the two workflows.',
+      'Following Fast (fastest on Agentic RL environment).',
     );
-    expect(story(slow, null)).toBe(
-      'Slow ranks 3rd and no verified time across the two workflows.',
-    );
+    expect(story(slow, null)).toBe('Following Slow.');
     expect(story(null, null)).toBe(
-      'No system has a verified attempt to compare.',
+      'No system has a correct (✓) run to compare.',
     );
   });
 });

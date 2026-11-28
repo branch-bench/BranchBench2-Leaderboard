@@ -14,6 +14,7 @@ import { useTip } from '../../components/tip';
 import { capitalize, fixed, ordinal } from '../../domain/format';
 import {
   analysisWorkerTime,
+  scenarioDataWorkerSec,
   timetableSeconds,
   timetableStatus,
 } from './domain';
@@ -205,7 +206,8 @@ function DotTip<Row extends TimetableRow>({
   }
   const worker =
       'attempts' in row ? analysisWorkerTime(row, workflowKey) : null,
-    total = worker ? worker.branch_sec + worker.data_sec : 0;
+    dataSec = worker ? scenarioDataWorkerSec(worker, workflowKey) : 0,
+    total = worker ? worker.branch_sec + dataSec : 0;
   return (
     <>
       <b>
@@ -226,14 +228,14 @@ function DotTip<Row extends TimetableRow>({
             <i
               style={
                 {
-                  '--w': `${((worker.data_sec / total) * 100).toFixed(1)}%`,
+                  '--w': `${((dataSec / total) * 100).toFixed(1)}%`,
                 } as CSSProperties
               }
             />
           </span>
           <span className="tleg">
-            <span>Branch ops {fixed(worker.branch_sec)} worker-s</span>
-            <span>Data ops {fixed(worker.data_sec)} worker-s</span>
+            <span>Branch ops {fixed(worker.branch_sec)} worker-sec</span>
+            <span>Data ops {fixed(dataSec)} worker-sec</span>
           </span>
         </>
       )}
@@ -331,10 +333,6 @@ export function RankChart<Row extends TimetableRow>({
   const story = storyText({
     focus,
     leader: hover === null && pin === null ? leader : null,
-    keys,
-    lows,
-    stats,
-    mode,
     sortedName: workflow(sorted).name,
     preview,
   });
@@ -451,7 +449,7 @@ export function RankChart<Row extends TimetableRow>({
             y={lane + 4}
             textAnchor="end"
           >
-            {preview ? 'No preview time' : 'No verified attempt'}
+            {preview ? 'No preview time' : 'Unsuccessful or not run'}
           </text>
           {order.map(({ row, i }) => {
             const id = tableRowId(row),
@@ -586,8 +584,8 @@ export function RankChart<Row extends TimetableRow>({
         </p>
         <p>Select a system name or line to keep that system highlighted.</p>
         <p>
-          Dashed: {preview ? 'no preview time' : 'no verified attempt'} in that
-          workflow
+          Dashed: {preview ? 'no preview time' : 'unsuccessful or not run'} in
+          that scenario
         </p>
       </div>
     </section>

@@ -28,7 +28,7 @@ export function PageHead({ view }: { view: ViewName }) {
       <div className="head">
         <nav className="crumbs" aria-label="Breadcrumb">
           <a className="link" href={boardHash(state, bootstrap)}>
-            Agent workflows
+            Agent scenarios
           </a>
         </nav>
         <h1 id="leaderboard-title" tabIndex={-1}>
@@ -44,7 +44,7 @@ export function PageHead({ view }: { view: ViewName }) {
     view === 'leaderboard' && state.suite === 'micro'
       ? [
           'Branching operation costs',
-          'We measure each operation’s median latency and storage change over repeated timed runs, varying one condition at a time.',
+          'We measure each operation’s median latency and storage overhead over repeated timed runs, varying one condition at a time.',
         ]
       : HEADINGS[view];
   return (

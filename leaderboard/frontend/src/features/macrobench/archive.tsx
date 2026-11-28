@@ -14,6 +14,7 @@ import {
   macroStorageEvidence,
   PAPER_OUTCOMES,
   paperOutcomeText,
+  scenarioDataWorkerSec,
   table4VerbSupport,
   unsupportedOps,
 } from './domain';
@@ -103,9 +104,6 @@ export function ArchiveEvidencePanel({
                 <span className="unit">s</span>
               </span>
               <span className="r">Recorded wall-clock elapsed time</span>
-              <span className="n">
-                Seed-data setup is neither timed nor reported (§4.1).
-              </span>
             </div>
           ) : (
             <div className="reading">
@@ -118,9 +116,6 @@ export function ArchiveEvidencePanel({
               <span className="r">
                 Did not meet Table 5 correctness criteria.
               </span>
-              <span className="n">
-                Partial elapsed time is listed below and receives no rank.
-              </span>
             </div>
           )}
           <MetaGrid
@@ -128,7 +123,7 @@ export function ArchiveEvidencePanel({
             items={[
               ['Paper correctness (Table 5)', paperOutcomeText(outcome)],
               ['Leaderboard verification', 'Not verified'],
-              ['Mode', branchModeLabel(evidence.native_only)],
+              ['Execution mode', branchModeLabel(evidence.native_only)],
               ...(otherModeLabel
                 ? ([[otherModeLabel, otherModeValue]] as const)
                 : []),
@@ -151,11 +146,11 @@ export function ArchiveEvidencePanel({
                 ? ([
                     [
                       'Branch operations, worker time',
-                      `${fixed(worker.branch_sec)} worker-s`,
+                      `${fixed(worker.branch_sec)} worker-sec`,
                     ],
                     [
                       'Data operations, worker time',
-                      `${fixed(worker.data_sec)} worker-s`,
+                      `${fixed(scenarioDataWorkerSec(worker, run.scenario))} worker-sec`,
                     ],
                   ] as const)
                 : []),
@@ -194,8 +189,9 @@ export function ArchiveEvidencePanel({
           <div className="record-details">
             {table4 && (
               <Disclosure title="Branch operation support (Table 4, 8 ops)">
+                <p className="fine">N = Native, S = Simulated.</p>
                 <DetailTable
-                  label="Table 4 branch operation support"
+                  label="Table 4 branch operation support (N = Native, S = Simulated)"
                   className="ops-table"
                   head={['Operation', 'Support', 'Notes']}
                 >
@@ -204,7 +200,7 @@ export function ArchiveEvidencePanel({
                       <th scope="row">{entry.verb}</th>
                       <td>
                         {entry.code === 'N' || entry.code === 'S'
-                          ? `${entry.code} (${entry.label})`
+                          ? entry.code
                           : entry.label}
                       </td>
                       <td>{entry.note ?? '—'}</td>

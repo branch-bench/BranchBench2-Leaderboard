@@ -22,7 +22,6 @@ export function archiveOptions(bootstrap: Bootstrap) {
           : run.evidence.native_only === false
             ? false
             : null,
-      simulated: run.evidence.native_only === false,
     };
   });
 }

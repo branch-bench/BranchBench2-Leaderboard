@@ -20,6 +20,10 @@ test('the wizard reviews a server script and launches only that exact script aft
     });
   });
   await page.goto('/run.html#agent-workflows');
+  await expect(page.locator('#mode-title')).toHaveText('Action');
+  await expect(page.locator('#macro-section')).toContainText(
+    'Ranked Prod campaigns run Full.',
+  );
   await expect(page.locator('#suite-macro')).toBeChecked();
   await expect(page.locator('#preset-mini')).toBeChecked();
   const launch = page.getByRole('button', { name: 'Run in Terminal' });

@@ -15,6 +15,7 @@ import {
   completion,
   coverageText,
   groupStats,
+  macroEngineCommit,
   outcomeLabel,
   statusKind,
 } from './domain';
@@ -46,6 +47,7 @@ export function CampaignDetails({
   const provenance: readonly (readonly [string, unknown])[] = [
     ['Run ID', campaign.campaign_id],
     ['Comparison group', campaign.group],
+    ['Engine commit', macroEngineCommit(campaign)],
     ['Git commit', campaign.commit],
     ['Source SHA-256', campaign.source_sha256],
     ['Dependency lock SHA-256', campaign.lock_sha256],
@@ -119,7 +121,7 @@ export function CampaignDetails({
           {selectedDetails}
         </section>
       )}
-      <Disclosure title={`Other workflows (${keys.length - 1})`}>
+      <Disclosure title={`Other scenarios (${keys.length - 1})`}>
         <div className="why-list">
           {keys
             .filter((key) => key !== selected)
@@ -146,7 +148,15 @@ export function CampaignDetails({
                         </>
                       ) : (
                         <>
-                          <StatusChip kind={statusKind(entry)} />
+                          <span className="rank-status">
+                            <span
+                              className="outcome-mark outcome-fail"
+                              aria-hidden="true"
+                            >
+                              ✗
+                            </span>{' '}
+                            <StatusChip kind={statusKind(entry)} />
+                          </span>
                           <span className="row-meta">
                             {entry.outcome.reasons[0] ?? ''}
                           </span>

@@ -208,6 +208,11 @@ describe('Figure 5 grouping, ordering, and panel metrics', () => {
       'data ops (worker-sec)',
       'elapsed (wall-clock s)',
     ]);
+    expect(FIGURE5_ROWS.map((r) => r.unit)).toEqual([
+      'worker-sec',
+      'worker-sec',
+      's',
+    ]);
     const alpha = makeCampaign('Alpha', { rl_env: 5, context_mgmt: 50 });
     const panels = figure5Panels([alpha]);
     expect(panels).toHaveLength(18);
@@ -288,7 +293,7 @@ describe('Figure 5 grouping, ordering, and panel metrics', () => {
     expect(opsElapsed.cells[0]).toEqual({ kind: 'value', value: 550.25 });
     expect(opsElapsed.cells[1]).toMatchObject({
       kind: 'failed',
-      label: 'Failed invariant',
+      label: 'Failed',
     });
     expect(opsElapsed.axisMax).toBeGreaterThanOrEqual(550.25);
 

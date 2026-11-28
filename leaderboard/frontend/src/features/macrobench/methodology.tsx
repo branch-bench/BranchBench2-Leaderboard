@@ -15,15 +15,15 @@ export function MacroMethodology() {
     <div id="macro-methodology">
       <details className="disclosure" id="macro-guide" open>
         <summary id="macro-guide-summary">
-          How workflows are timed and judged
+          How scenarios are timed and judged
         </summary>
         <div className="disclosure-body">
           <dl className="rule-list">
             <div>
-              <dt>Completion time</dt>
+              <dt>Wall-clock elapsed time</dt>
               <dd>
                 Starts once the schema and seed data are in place. Stops when
-                the last workflow step has finished and any background traffic
+                the last scenario step has finished and any background traffic
                 has stopped. Seed-data setup is neither timed nor reported
                 (§4.1).
               </dd>
@@ -32,7 +32,7 @@ export function MacroMethodology() {
               <dt>On the board</dt>
               <dd>
                 A run starts only after validation: committed sources, all six
-                workflows, a runnable system and a free port. A finished run is
+                scenarios, a runnable system and a free port. A finished run is
                 shown only if it also validates: sources unchanged, server
                 stopped, every database cleaned up and every attempt’s evidence
                 readable. Excluded runs appear here with their reasons.
@@ -41,8 +41,8 @@ export function MacroMethodology() {
             <div>
               <dt>Rank</dt>
               <dd>
-                Verified correct results (Table 5 ✓) rank by one workflow’s
-                completion time at a time. Compare systems on the same workload,
+                Correct runs (Table 5 ✓) rank by one scenario’s wall-clock
+                elapsed time at a time. Compare systems on the same workload,
                 execution mode, benchmark revision, runtime and hardware. Tied
                 times share a rank. There is no overall score.
               </dd>
@@ -63,35 +63,34 @@ export function MacroMethodology() {
             <div>
               <dt>Correctness (Table 5)</dt>
               <dd>
-                A scenario run is correct (✓) if it completes (status ==
-                "completed"), reports no unsupported operation, and passes every
-                evaluated invariant check (failed == 0, including runs where
-                some invariants are recorded as not applicable). Unsuccessful
-                attempted runs display ✗ alongside Failed, Unsupported, or Timed
-                out. Unattempted Missing cells show neither ✓ nor ✗.
-                Campaign-level integrity and database cleanup gate publication.
+                A scenario run is correct (✓) when it completes with no
+                unsupported operations, evaluates at least one invariant check,
+                and has zero failed checks (runs with some checks marked not
+                applicable still pass). Unsuccessful attempted runs display ✗
+                alongside Failed, Unsupported, or Timed out. Unattempted Missing
+                cells show neither ✓ nor ✗. Campaign-level integrity and
+                database cleanup gate publication.
               </dd>
             </div>
             <div>
               <dt>Worker time (Figure 5)</dt>
               <dd>
-                Completion time is wall-clock seconds. Branch and data operation
-                times are worker-seconds: summed non-EXEC, non-invariant,
-                non-retry-wait operation latencies across concurrent workers.
-                Background spine traffic is excluded in S3, S4, and S6, while S5
-                data ops include S5 non-EXEC spine production statement
-                latencies. Worker-seconds can exceed wall-clock seconds.
+                Wall-clock elapsed time is in seconds. Worker-seconds sum branch
+                and data operation latencies across concurrent workers
+                (excluding retry waits and S3/S4/S6 background spine traffic; S5
+                data ops include spine traffic). Worker-seconds can exceed
+                wall-clock seconds.
               </dd>
             </div>
             <div>
               <dt>Storage (§4.3)</dt>
               <dd>
-                When after_setup &gt; 0, evidence reports storage after the
-                scenario deletes its branches (after_workflow), after garbage
-                collection (after_gc) only when GC status is OK, and the storage
-                scope (database, server, or project). When after_setup == 0 or
-                absent, storage is shown as Not measured. Post-delete_database
-                after_cleanup: 0 is never reported as branch-deletion storage.
+                When post-setup storage is measured, evidence reports storage
+                after branch deletion, after garbage collection (when
+                supported), and the storage scope (database, server, or
+                project). Otherwise storage is shown as Not measured. Storage
+                taken after deleting the test database is never reported as
+                branch-deletion storage.
               </dd>
             </div>
             <div>

@@ -6,7 +6,12 @@ import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
-import { analysisWorkerTime, completion, statusKind } from './domain';
+import {
+  analysisWorkerTime,
+  completion,
+  scenarioDataWorkerSec,
+  statusKind,
+} from './domain';
 import { orderBy, rowKey, statsFor } from './board';
 import { useCatalog, useMacroSelection } from './hooks';
 import { PairedPanel } from './panel';
@@ -95,14 +100,16 @@ export function WorkflowRanking() {
           )}
         </td>
         <td className="num dim">{worker ? fixed(worker.branch_sec) : ''}</td>
-        <td className="num dim">{worker ? fixed(worker.data_sec) : ''}</td>
+        <td className="num dim">
+          {worker ? fixed(scenarioDataWorkerSec(worker, key)) : ''}
+        </td>
       </tr>
     );
   };
   return (
     <div className="body detail-view" id="ranking-view">
       <div className="t-head">
-        <h2 id="ranking-title">Completion time</h2>
+        <h2 id="ranking-title">Wall-clock elapsed time</h2>
         <p>
           {filtered ? (
             <>
@@ -117,7 +124,7 @@ export function WorkflowRanking() {
         </p>
       </div>
       <div className="main">
-        <ScrollRegion label="Workflow completion time by system">
+        <ScrollRegion label="Scenario wall-clock elapsed time by system">
           <table className="rank-t" aria-labelledby="ranking-title">
             <colgroup>
               <col className="c-rank" />
@@ -137,10 +144,10 @@ export function WorkflowRanking() {
                 </th>
                 <th scope="col">Seconds</th>
                 <th scope="col" className="sys">
-                  Completion time
+                  Wall-clock elapsed time
                 </th>
-                <th scope="col">Branch ops, worker-s</th>
-                <th scope="col">Data ops, worker-s</th>
+                <th scope="col">Branch ops, worker-sec</th>
+                <th scope="col">Data ops, worker-sec</th>
               </tr>
             </thead>
             <tbody>
@@ -148,7 +155,7 @@ export function WorkflowRanking() {
               {rest.length > 0 && (
                 <tr className="rest-head">
                   <td />
-                  <td colSpan={5}>Not ranked: no verified attempt</td>
+                  <td colSpan={5}>Not ranked: unsuccessful or not run</td>
                 </tr>
               )}
               {rest.map(row)}
@@ -172,11 +179,10 @@ export function WorkflowRanking() {
             </p>
           )}
           <p>
-            Completion time is wall-clock seconds. Branch ops and data ops are
-            worker-seconds: the summed latency of non-EXEC, non-invariant,
-            non-retry-wait operations across concurrent workers, excluding
-            background spine traffic in S3, S4, and S6. Worker-seconds can
-            exceed wall-clock seconds.
+            Wall-clock elapsed time is in seconds. Worker-seconds sum branch and
+            data operation latencies across concurrent workers (excluding retry
+            waits and S3/S4/S6 background spine traffic; S5 data ops include
+            spine traffic). Worker-seconds can exceed wall-clock seconds.
           </p>
         </div>
       </div>
