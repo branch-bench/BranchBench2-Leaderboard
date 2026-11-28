@@ -601,6 +601,38 @@ export const dataOpsFixture: readonly DataOpsRecord[] = [
       dataPoint('range_update', 4, callSamples(404)),
     ],
   },
+  // Another workload in its own column, with 101 identical samples.
+  {
+    system: 'Doltgres',
+    machine: 'test-m7a-8',
+    source: 'test-fixtures/doltgres-dataops-8.json',
+    version: '1.0',
+    hosted: 'no',
+    tags: ['branching'],
+    environment: { cpu: 'AMD EPYC', cpus: 8, memory_bytes: 32 * 2 ** 30 },
+    execution_profile: 'local_single_host',
+    run_id: 'bb_d0000002',
+    date: '2026-11-25',
+    started: '2026-11-25T11:30:00+00:00',
+    commit: '2'.repeat(40),
+    engine_commit: '1'.repeat(40),
+    workload: {
+      dataset: 'db_setup/ch_benchmark_seed.sql',
+      table: 'item',
+      operations: ['point_read'],
+      clients: [1],
+      range_size: 10,
+      calls_per_client: 50,
+      warmup_calls_per_client: 5,
+    },
+    points: [
+      dataPoint(
+        'point_read',
+        1,
+        Array.from({ length: 101 }, () => 0.003),
+      ),
+    ],
+  },
 ];
 
 const declarations = (fixture: MacroFixture) =>

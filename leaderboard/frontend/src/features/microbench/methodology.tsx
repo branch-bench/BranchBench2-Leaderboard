@@ -44,7 +44,7 @@ export function MicroMethodology() {
             <dd>
               Storage is read at the filesystem’s block resolution, so a small
               write can read as 0 B. A cell without a storage measurement says
-              “Not recorded”. It is never shown as zero.
+              “Not measured”. It is never shown as zero.
             </dd>
           </div>
           <div>

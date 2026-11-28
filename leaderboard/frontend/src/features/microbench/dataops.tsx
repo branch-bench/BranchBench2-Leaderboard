@@ -250,7 +250,22 @@ export function DataOperations({
 }) {
   const columns = dataOpsColumns(records),
     rows = dataOpsRows(records),
-    shared = columns[0]?.workload;
+    first = columns[0]?.workload,
+    // The note below the title is true only when every column ran the same workload.
+    shared =
+      first &&
+      columns.every(({ workload }) =>
+        (
+          [
+            'table',
+            'range_size',
+            'calls_per_client',
+            'warmup_calls_per_client',
+          ] as const
+        ).every((key) => workload[key] === first[key]),
+      )
+        ? first
+        : null;
   if (!columns.length) return null;
   return (
     <section className="micro-heatmap data-operations" id="data-operations">
@@ -263,12 +278,17 @@ export function DataOperations({
             median storage change for one client, or the throughput in
             successful calls per wall-clock second for several clients.
           </p>
-          {shared && (
+          {shared ? (
             <p className="micro-source">
               Table <code>{shared.table}</code> of the engine’s bundled
               CH-benCHmark sample. A range call covers {fmt(shared.range_size)}{' '}
               rows. Each client issues {fmt(shared.calls_per_client)} timed
               calls after {fmt(shared.warmup_calls_per_client)} warm-up calls.
+            </p>
+          ) : (
+            <p className="micro-source">
+              The columns ran different workloads. Each column head states its
+              calls per client and its range size.
             </p>
           )}
         </div>
@@ -294,6 +314,9 @@ export function DataOperations({
                       .length > 1
                       ? `, ${record.machine}, ${record.date}`
                       : ''}
+                    {shared
+                      ? ''
+                      : `, ${fmt(record.workload.calls_per_client)} calls per client, range ${fmt(record.workload.range_size)}`}
                   </small>
                 </th>
               ))}

@@ -97,6 +97,13 @@ test('keeps records with other sampling in their own columns with their real cou
   await page.getByRole('button', { name: 'Mean', exact: true }).click();
   await expect(three).toContainText('No mean recorded');
   await expect(three).not.toContainText('9 s');
+  // The open sidebar says the same, and a timed point is not shown as failed.
+  await expect(sidebar.locator('.reading')).toContainText('No mean recorded');
+  await expect(sidebar.locator('.reading')).toContainText(
+    'This record keeps no individual latencies, so it has no mean to show here.',
+  );
+  await expect(sidebar.locator('.reading .status-chip')).toHaveCount(0);
+  await expect(sidebar).toContainText('Median latency9 s');
 });
 
 test('switches every latency between the median and the mean of the same timed runs', async ({
@@ -226,6 +233,24 @@ test('shows the data operations with a distribution from 101 raw samples only', 
     table.getByRole('button', {
       name: new RegExp(`Dolt, ${operation}, ${clients}\\.`),
     });
+  // Columns with different workloads say so, and each head states its own.
+  await expect(view.locator('#data-operations')).toContainText(
+    'The columns ran different workloads.',
+  );
+  await expect(
+    table.getByRole('columnheader', { name: /Doltgres/ }),
+  ).toContainText('50 calls per client, range 10');
+  // 101 identical samples draw one step with one latency label.
+  await table
+    .getByRole('button', { name: /Doltgres, Point read, 1 client\./ })
+    .click();
+  await expect(
+    sidebar.getByRole('img', {
+      name: /Empirical cumulative distribution of 101 timed latency samples, from 3 ms to 3 ms/,
+    }),
+  ).toBeVisible();
+  await expect(sidebar.locator('.ecdf text.ecdf-tick')).toHaveCount(4);
+  await page.keyboard.press('Escape');
   // 100 samples: the note. A measured zero is shown as 0 B.
   await cell('Point read', '1 client').click();
   await expect(sidebar).toContainText('Timed calls, successful100');

@@ -16,9 +16,11 @@ export function EmpiricalCdf({
   const steps = ecdf(samples),
     lo = steps[0].value,
     hi = steps[steps.length - 1].value,
-    span = hi - lo || 1,
+    flat = lo === hi,
+    // Identical samples have no range to spread, so their one step stands in the middle.
     x = (value: number) =>
-      PAD.left + ((value - lo) / span) * (WIDTH - PAD.left - PAD.right),
+      PAD.left +
+      (flat ? 0.5 : (value - lo) / (hi - lo)) * (WIDTH - PAD.left - PAD.right),
     y = (share: number) =>
       HEIGHT - PAD.bottom - share * (HEIGHT - PAD.top - PAD.bottom),
     half = steps.find((step) => step.share >= 0.5)!.value;
@@ -55,17 +57,30 @@ export function EmpiricalCdf({
           </g>
         ))}
         <path className="ecdf-line" d={path} />
-        <text className="ecdf-tick" x={PAD.left} y={HEIGHT - 6}>
-          {format(lo)}
-        </text>
-        <text
-          className="ecdf-tick"
-          x={WIDTH - PAD.right}
-          y={HEIGHT - 6}
-          textAnchor="end"
-        >
-          {format(hi)}
-        </text>
+        {flat ? (
+          <text
+            className="ecdf-tick"
+            x={x(lo)}
+            y={HEIGHT - 6}
+            textAnchor="middle"
+          >
+            {format(lo)}
+          </text>
+        ) : (
+          <>
+            <text className="ecdf-tick" x={PAD.left} y={HEIGHT - 6}>
+              {format(lo)}
+            </text>
+            <text
+              className="ecdf-tick"
+              x={WIDTH - PAD.right}
+              y={HEIGHT - 6}
+              textAnchor="end"
+            >
+              {format(hi)}
+            </text>
+          </>
+        )}
       </svg>
       <figcaption>
         Share of the {samples.length.toLocaleString('en-US')} timed samples at

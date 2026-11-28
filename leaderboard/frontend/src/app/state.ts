@@ -51,7 +51,7 @@ export function initialState(bootstrap: Bootstrap): AppState {
     },
     micro: {
       search: '',
-      filters: filtersFor(bootstrap.verbs),
+      filters: filtersFor([...bootstrap.verbs, ...bootstrap.dataOps]),
       filtersOpen: false,
     },
   };

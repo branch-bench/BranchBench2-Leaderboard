@@ -196,6 +196,8 @@ function EvidencePanel({
                   {measuredLatency.value}
                   <span className="unit">{measuredLatency.unit}</span>
                 </>
+              ) : summary.count > 0 ? (
+                <span className="reading-absent">No {statistic} recorded</span>
               ) : (
                 <StatusChip kind={pointKind(point)} />
               )}
@@ -204,7 +206,7 @@ function EvidencePanel({
               {measuredLatency
                 ? samplingText(measurement, statistic)
                 : summary.count > 0
-                  ? 'This record keeps no individual latencies, so it has no mean.'
+                  ? `This record keeps no individual latencies, so it has no ${statistic} to show here.`
                   : reason}
             </span>
             <span className="n">
@@ -561,7 +563,10 @@ export function MicrobenchView() {
           <a className="link" href="#methodology">
             Methodology
           </a>
-          {hostRecords.length > 0 && <BoardControls />}
+          {(hostRecords.length > 0 ||
+            bootstrap.dataOps.some((record) => onHost(record))) && (
+            <BoardControls />
+          )}
         </div>
       </div>
       {available.length > 0 && (
