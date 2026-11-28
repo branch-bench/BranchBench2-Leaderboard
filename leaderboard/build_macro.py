@@ -33,7 +33,7 @@ from leaderboard.validate_macro import (
     validate_campaign,
 )
 
-PROVENANCE = ("version", "lock_sha256", "python", "platform", "environment")
+PROVENANCE = ("version", "lock_sha256", "engine", "python", "platform", "environment")
 
 
 def host_identity(environment: dict) -> dict:
@@ -122,6 +122,7 @@ def build(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[di
             "aborted": data["aborted"], "server": data["server"], "source": source, "expected": data["attempts"],
             "version": data["version"], "dirty": data["source"]["dirty"], "changed_during_run": data["source"]["changed_during_run"],
             "commit": data["source"]["commit"], "source_sha256": data["source"]["source_sha256"],
+            "engine_commit": data["engine"]["commit"],
             **{k: data[k] for k in PROVENANCE if k != "version"}, "tags": None, "attempts": {}, "duplicates": {}, "conflicts": [],
             "invalid": {},
         }

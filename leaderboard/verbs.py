@@ -38,6 +38,8 @@ ROOT = BOARD.parent
 VERB_RUNS = runtime.RUNS / "verbs"
 VERBS_SUITE = "verbs-1"
 VERBS_RE = re.compile(r"[a-z0-9_]+/verbs/\d{8}/bb_[0-9a-f]{8}\.json")
+LANE_FILE = "lane.json"
+STORAGE_SCOPES = ("database", "server", "project")
 # Exact 21 paper (verb, condition) pairs matching APPENDIX in plot_micro_tradeoff.py (excludes delete:live).
 PAPER_AXIS_KEYS: tuple[tuple[str, str], ...] = (
     ("branch", "scale"), ("branch", "age"), ("branch", "live"),
@@ -126,6 +128,10 @@ def launch_verbs_child(
         raise
 
 
+def _normalize_storage_scope(value: object) -> str | None:
+    return value if isinstance(value, str) and value in STORAGE_SCOPES else None
+
+
 def run_child(argv: list[str]) -> int:
     """The child: provision the run's database, run the engine's verb grid on it
     (its files are named after the system key), delete it."""
@@ -134,8 +140,20 @@ def run_child(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--system", required=True)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--outdir")
     args, engine_argv = parser.parse_known_args(argv)
-    run_engine(args.system, args.database, lambda target, _: driver.run(engine_argv, target=target, system_name=args.system))
+    if args.outdir is not None:
+        engine_argv = ["--outdir", args.outdir, *engine_argv]
+
+    def measure(target, _display_name):
+        scope = _normalize_storage_scope(getattr(target.suite_type, "STORAGE_SCOPE", None))
+        if args.outdir is not None:
+            outdir = Path(args.outdir)
+            outdir.mkdir(parents=True, exist_ok=True)
+            (outdir / LANE_FILE).write_text(json.dumps({"storage_scope": scope}))
+        return driver.run(engine_argv, target=target, system_name=args.system)
+
+    run_engine(args.system, args.database, measure)
     return 0
 
 
@@ -376,6 +394,17 @@ def run(
                 raw_stats = json.loads(stats_file.read_text())
             except (OSError, ValueError):
                 raw_stats = None
+        storage_scope = None
+        lane_file = outdir / LANE_FILE
+        if lane_file.is_file():
+            try:
+                lane_meta = json.loads(lane_file.read_text())
+            except (OSError, ValueError):
+                lane_meta = None
+            if isinstance(lane_meta, dict):
+                storage_scope = _normalize_storage_scope(lane_meta.get("storage_scope"))
+        if storage_scope is None and isinstance(raw_stats, dict):
+            storage_scope = _normalize_storage_scope(raw_stats.get("storage_scope"))
         outcome = classify_verbs_stats(
             raw_stats,
             expected_point_ids=expected_point_ids,
@@ -417,6 +446,7 @@ def run(
             "outcome": outcome,
             "cleanup": cleanup,
             "server": {"started_here": started_here, "stop": stop_status},
+            "storage_scope": storage_scope,
             "stats": _scrub_deep(raw_stats) if isinstance(raw_stats, dict) else None,
             **prov,
         }
@@ -492,6 +522,22 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
         problems.append("python must be a non-empty string")
     if not isinstance(data.get("native_only"), bool):
         problems.append("native_only must be a boolean")
+    if "storage_scope" in data:
+        raw_scope = data["storage_scope"]
+        if raw_scope is not None and (not isinstance(raw_scope, str) or raw_scope not in STORAGE_SCOPES):
+            problems.append(f"storage_scope must be null or one of {STORAGE_SCOPES}")
+    stats_obj = data.get("stats")
+    if isinstance(stats_obj, dict) and "storage_scope" in stats_obj:
+        raw_stats_scope = stats_obj["storage_scope"]
+        if raw_stats_scope is not None and (not isinstance(raw_stats_scope, str) or raw_stats_scope not in STORAGE_SCOPES):
+            problems.append(f"stats.storage_scope must be null or one of {STORAGE_SCOPES}")
+    if (
+        isinstance(stats_obj, dict)
+        and _normalize_storage_scope(data.get("storage_scope")) is not None
+        and _normalize_storage_scope(stats_obj.get("storage_scope")) is not None
+        and data["storage_scope"] != stats_obj["storage_scope"]
+    ):
+        problems.append("storage_scope disagrees with stats.storage_scope")
     if data.get("exit_code") != 0 or data.get("timed_out") is True:
         problems.append("child process did not exit cleanly")
     cleanup = data.get("cleanup")
@@ -611,6 +657,9 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
         data = json.loads(path.read_text())
         stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
         setup = stats.get("setup") if isinstance(stats.get("setup"), dict) else {}
+        scope = _normalize_storage_scope(data.get("storage_scope"))
+        if scope is None:
+            scope = _normalize_storage_scope(stats.get("storage_scope"))
         entries.append({
             "source": rel,
             "run_id": data["run_id"],
@@ -634,6 +683,7 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
             "native_only": data["native_only"],
             "outcome": data["outcome"],
             "setup_storage_bytes": setup.get("storage_bytes"),
+            "storage_scope": scope,
             "points": [pt for pt in stats.get("points", []) if _is_paper_point(pt)],
         })
     return entries, excluded

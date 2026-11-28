@@ -182,7 +182,7 @@ def published_macro(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
     for native_only in (False, True):
         if len({c["group"] for c in self_hosted if c["native_only"] is native_only}) > 1:
             raise SiteError("publish.json: macro campaigns mix different comparison groups; official macro campaigns of one mode must share one comparison group")
-    for field in ("commit", "lock_sha256", "python", "platform", "machine", "execution_profile"):
+    for field in ("commit", "lock_sha256", "python", "platform", "machine", "execution_profile", "engine_commit"):
         if len({c[field] for c in self_hosted}) > 1:
             raise SiteError(f"publish.json: macro campaigns mix different {field} values; both modes of an official release must share one revision, runtime and machine")
     # One machine label on different hardware is not one machine.

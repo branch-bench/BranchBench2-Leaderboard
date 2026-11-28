@@ -671,6 +671,111 @@ class PaperConformance(unittest.TestCase):
         )
         self.assertEqual(classify(all_na, CHILD)[0], "incomplete")
 
+    def test_verbs_storage_scope_recorded_validated_and_exported(self) -> None:
+        from leaderboard import verbs
+
+        self.assertEqual(verbs.STORAGE_SCOPES, ("database", "server", "project"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for declared, expected in (("project", "project"), ("server", "server"), ("database", "database"), ("cluster", None)):
+                with self.subTest(declared=declared):
+                    outdir = root / f"out-{declared}"
+                    suite_type = type("FakeSuite", (), {"STORAGE_SCOPE": declared})
+                    fake_target = mock.Mock(suite_type=suite_type)
+                    seen_argv: list[str] = []
+
+                    def fake_run_engine(system, database, callback):
+                        self.assertEqual((system, database), ("neon", "bb_12345678"))
+                        return callback(fake_target, "Neon")
+
+                    def fake_driver_run(engine_argv, *, target, system_name):
+                        seen_argv.extend(engine_argv)
+                        self.assertIs(target, fake_target)
+                        self.assertEqual(system_name, "neon")
+
+                    with (
+                        mock.patch.object(verbs, "run_engine", side_effect=fake_run_engine),
+                        mock.patch("microbench.verbs.driver.run", side_effect=fake_driver_run),
+                    ):
+                        rc = verbs.run_child([
+                            "--system", "neon",
+                            "--database", "bb_12345678",
+                            "--outdir", str(outdir),
+                            "--scale", "1",
+                        ])
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads((outdir / verbs.LANE_FILE).read_text()), {"storage_scope": expected})
+                    self.assertEqual(seen_argv, ["--outdir", str(outdir), "--scale", "1"])
+
+            board = root / "board"
+            expected_pts = [pt.id for pt in points_for_run(1)]
+
+            def make_record(run_id: str, machine: str, **extra) -> dict:
+                return {
+                    "suite": VERBS_SUITE,
+                    "run_id": run_id,
+                    "system": load_system("dolt")["system"],
+                    "scale": 1,
+                    "base": dict(BASE),
+                    "verbs": list(VERBS),
+                    "axes": None,
+                    "reps": 10,
+                    "warmup": 3,
+                    "expected_points": expected_pts,
+                    "date": "2026-10-20",
+                    "started": "2026-10-20T12:00:00+00:00",
+                    "machine": machine,
+                    "version": "1.0.0",
+                    "execution_profile": "local_single_host",
+                    "native_only": False,
+                    "exit_code": 0,
+                    "timed_out": False,
+                    "outcome": {"status": "verified", "reasons": []},
+                    "cleanup": {"status": "verified", "detail": "clean"},
+                    "server": {"started_here": True, "stop": "stopped"},
+                    "stats": {
+                        "status": "completed",
+                        "scale": 1,
+                        "reps": 10,
+                        "warmup": 3,
+                        "native_only": False,
+                        "points": [
+                            {"id": pid, "verb": pid.split(":", 1)[0], "status": "unsupported", "failed": 0}
+                            for pid in expected_pts
+                        ],
+                    },
+                    "source": {"commit": "0" * 40, "dirty": False, "changed_during_run": False, "source_sha256": "1" * 64},
+                    "python": "3.13.14",
+                    "lock_sha256": "0" * 64,
+                    "engine": ENGINE,
+                    "environment": {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30},
+                    **extra,
+                }
+
+            day_dir = board / "dolt" / "verbs" / "20261020"
+            day_dir.mkdir(parents=True)
+            legacy_file = day_dir / "bb_00000001.json"
+            legacy_file.write_text(json.dumps(make_record("bb_00000001", "box-legacy")))
+            self.assertEqual(verbs.validate_verbs(legacy_file, board), [])
+
+            for idx, scope in enumerate(("project", "server", "database"), start=2):
+                scoped = day_dir / f"bb_0000000{idx}.json"
+                scoped.write_text(json.dumps(make_record(f"bb_0000000{idx}", f"box-{scope}", storage_scope=scope)))
+                self.assertEqual(verbs.validate_verbs(scoped, board), [], scope)
+
+            invalid = day_dir / "bb_00000009.json"
+            invalid.write_text(json.dumps(make_record("bb_00000009", "box-invalid", storage_scope="cluster")))
+            self.assertTrue(any("storage_scope" in p for p in verbs.validate_verbs(invalid, board)))
+
+            entries, excluded = verbs.build_verbs(board)
+            by_run = {entry["run_id"]: entry for entry in entries}
+            self.assertIsNone(by_run["bb_00000001"]["storage_scope"])
+            self.assertEqual(by_run["bb_00000002"]["storage_scope"], "project")
+            self.assertEqual(by_run["bb_00000003"]["storage_scope"], "server")
+            self.assertEqual(by_run["bb_00000004"]["storage_scope"], "database")
+            self.assertEqual([item["source"] for item in excluded], ["dolt/verbs/20261020/bb_00000009.json"])
+
 
 if __name__ == "__main__":
     unittest.main()

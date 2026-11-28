@@ -241,6 +241,58 @@ class Local(Board):
         by_run = {e["run_id"]: e for e in verbs.build_verbs(self.board)[0]}
         self.assertEqual(by_run["bb_2222bbbb"]["setup_storage_bytes"], 0)
         self.assertIsNone(by_run["bb_3333cccc"]["setup_storage_bytes"])
+        self.assertIsNone(by_run["bb_1111aaaa"]["storage_scope"])
+
+    def test_verbs_storage_scope_validation_and_export(self):
+        legacy_path = self.write(self.payload(run_id="bb_10000001", date="2026-09-30", machine="box0"), day_dir="20260930")
+        self.assertEqual(verbs.validate_verbs(legacy_path, self.board), [])
+
+        for idx, scope in enumerate(("database", "server", "project"), start=1):
+            rec = self.payload(run_id=f"bb_1000001{idx}", date="2026-09-30", machine=f"box-{scope}", storage_scope=scope)
+            path = self.write(rec, day_dir="20260930")
+            self.assertEqual(verbs.validate_verbs(path, self.board), [], scope)
+
+        from_stats = self.payload(run_id="bb_10000020", date="2026-09-30", machine="box-stats")
+        from_stats["stats"]["storage_scope"] = "server"
+        stats_path = self.write(from_stats, day_dir="20260930")
+        self.assertEqual(verbs.validate_verbs(stats_path, self.board), [])
+
+        explicit_none = self.payload(run_id="bb_10000021", date="2026-09-30", machine="box-none", storage_scope=None)
+        none_path = self.write(explicit_none, day_dir="20260930")
+        self.assertEqual(verbs.validate_verbs(none_path, self.board), [])
+
+        entries, excluded = verbs.build_verbs(self.board)
+        self.assertEqual(excluded, [])
+        by_run = {entry["run_id"]: entry for entry in entries}
+        self.assertIsNone(by_run["bb_10000001"]["storage_scope"])
+        self.assertEqual(by_run["bb_10000011"]["storage_scope"], "database")
+        self.assertEqual(by_run["bb_10000012"]["storage_scope"], "server")
+        self.assertEqual(by_run["bb_10000013"]["storage_scope"], "project")
+        self.assertEqual(by_run["bb_10000020"]["storage_scope"], "server")
+        self.assertIsNone(by_run["bb_10000021"]["storage_scope"])
+
+        site_by_run = {entry["run_id"]: entry for entry in self.read(self.assemble("local"))["verbs"]}
+        self.assertEqual(site_by_run["bb_10000013"]["storage_scope"], "project")
+        self.assertIsNone(site_by_run["bb_10000001"]["storage_scope"])
+
+        for idx, bad_scope in enumerate(("cluster", "", 123, True), start=1):
+            bad_rec = self.payload(run_id=f"bb_2000000{idx}", date="2026-10-01", machine="box-bad", storage_scope=bad_scope)
+            bad_path = self.write(bad_rec, day_dir="20261001")
+            problems = verbs.validate_verbs(bad_path, self.board)
+            self.assertTrue(any("storage_scope" in problem for problem in problems), (bad_scope, problems))
+            bad_path.unlink()
+
+        bad_stats = self.payload(run_id="bb_20000010", date="2026-10-01", machine="box-bad-stats")
+        bad_stats["stats"]["storage_scope"] = "cluster"
+        bad_stats_path = self.write(bad_stats, day_dir="20261001")
+        self.assertTrue(any("stats.storage_scope" in p for p in verbs.validate_verbs(bad_stats_path, self.board)))
+
+        mismatch = self.payload(run_id="bb_20000011", date="2026-10-01", machine="box-mismatch", storage_scope="project")
+        mismatch["stats"]["storage_scope"] = "database"
+        mismatch_path = self.write(mismatch, day_dir="20261001")
+        self.assertTrue(any("disagrees" in p for p in verbs.validate_verbs(mismatch_path, self.board)))
+        _, bad_excluded = verbs.build_verbs(self.board)
+        self.assertEqual(len(bad_excluded), 2)
 
     def test_every_shipped_page_links_only_to_shipped_files_and_never_to_markdown(self):
         """A relative href or src on a shipped page resolves to a file of the same phase,
@@ -649,6 +701,60 @@ class Manifest(Board):
         relabeled = self.write_macro(campaign_record(**relabeled_meta, attempts=relabeled_attempts, environment=bigger), day=day)
         self.publish({"verbs": [], "macro": [simulated, relabeled]})
         with self.assertRaisesRegex(site.SiteError, "mix different hardware under one machine label"):
+            self.assemble("prod")
+
+    def test_macro_campaigns_export_engine_and_reject_mixed_engine_commits(self):
+        simulated = self.write_campaign(dict(FULL), "1")
+        recorded_engine = json.loads((self.board / simulated).read_text())["engine"]
+
+        built, excluded = build_macro.build(self.board)
+        self.assertEqual(excluded, [])
+        self.assertEqual(built[0]["engine"], recorded_engine)
+        self.assertEqual(built[0]["engine_commit"], recorded_engine["commit"])
+
+        self.publish({"verbs": [], "macro": [simulated]})
+        [published] = self.read(self.assemble("prod"))["macroCampaigns"]
+        self.assertEqual(published["engine"], recorded_engine)
+        self.assertEqual(published["engine_commit"], recorded_engine["commit"])
+
+        alt_engine = {**recorded_engine, "commit": "e" * 40}
+        native_meta = {**FULL, "id": "0000f0fa", "native_only": True, "started": "2026-10-11T12:00:00+00:00"}
+        native_attempts = {}
+        for i, key in enumerate(native_meta["scenarios"]):
+            native_attempts[key] = f"bb_6000000{i}"
+            evidence = evidence_summary(good_evidence(run_id=native_attempts[key], scenario=key, native_only=True))
+            self.write_macro(
+                attempt_payload(
+                    attempt_id=native_attempts[key], scenario=key, campaign=native_meta,
+                    evidence=evidence, date="2026-10-11", engine=alt_engine,
+                ),
+                day="20261011",
+            )
+        native_other_engine = self.write_macro(
+            campaign_record(**native_meta, attempts=native_attempts, engine=alt_engine),
+            day="20261011",
+        )
+        self.publish({"verbs": [], "macro": [simulated, native_other_engine]})
+        with self.assertRaisesRegex(site.SiteError, "mix different engine_commit values"):
+            self.assemble("prod")
+
+        same_mode_meta = {**FULL, "id": "0000f0f9", "started": "2026-10-11T13:00:00+00:00"}
+        same_mode_attempts = {}
+        for i, key in enumerate(same_mode_meta["scenarios"]):
+            same_mode_attempts[key] = f"bb_7000000{i}"
+            self.write_macro(
+                attempt_payload(
+                    attempt_id=same_mode_attempts[key], scenario=key, campaign=same_mode_meta,
+                    date="2026-10-11", engine=alt_engine,
+                ),
+                day="20261011",
+            )
+        same_mode_other_engine = self.write_macro(
+            campaign_record(**same_mode_meta, attempts=same_mode_attempts, engine=alt_engine),
+            day="20261011",
+        )
+        self.publish({"verbs": [], "macro": [simulated, same_mode_other_engine]})
+        with self.assertRaisesRegex(site.SiteError, "mix different engine_commit values"):
             self.assemble("prod")
 
     def test_a_release_is_rehearsed_from_another_board_with_its_own_manifest(self):

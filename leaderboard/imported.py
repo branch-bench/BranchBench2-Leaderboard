@@ -37,7 +37,6 @@ BRANCH_OP_NAMES = frozenset({
 })
 EXCLUDED_OP_NAMES = frozenset({"EXEC", "API_RETRY_WAIT"})
 SPINE_LABELS = frozenset({"spine", "spine_update"})
-SPINE_IN_DATA_SCENARIOS = frozenset({"ops_agent"})
 
 
 def parquet_worker_time(parquet_path: Path, scenario: str) -> dict[str, float] | None:
@@ -55,7 +54,6 @@ def parquet_worker_time(parquet_path: Path, scenario: str) -> dict[str, float] |
         branch_sec = 0.0
         data_sec = 0.0
         spine_sec = 0.0
-        include_spine_in_data = scenario in SPINE_IN_DATA_SCENARIOS
         for batch in pf.iter_batches(batch_size=65536, columns=list(WORKER_TIME_COLUMNS)):
             op_names = batch.column(0).to_pylist()
             labels = batch.column(1).to_pylist()
@@ -70,9 +68,8 @@ def parquet_worker_time(parquet_path: Path, scenario: str) -> dict[str, float] |
                 if isinstance(latency, bool) or not isinstance(latency, (int, float)) or not math.isfinite(latency) or latency < 0:
                     return None
                 if label in SPINE_LABELS:
-                    spine_sec += latency
-                    if include_spine_in_data and op_name not in BRANCH_OP_NAMES:
-                        data_sec += latency
+                    if op_name not in BRANCH_OP_NAMES:
+                        spine_sec += latency
                     continue
                 if op_name in BRANCH_OP_NAMES:
                     branch_sec += latency

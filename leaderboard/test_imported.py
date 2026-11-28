@@ -185,14 +185,17 @@ class Archive(Board):
             {"op_name": "READ", "label": "invariant", "latency": 77.0},
             {"op_name": "API_RETRY_WAIT", "label": "retry", "latency": 66.0},
             {"op_name": "API_RETRY_WAIT", "label": "spine", "latency": 55.0},
-            # Spine traffic
+            # Spine-labeled branch ops (never counted in branch_sec, data_sec, or spine_sec)
+            {"op_name": "CONNECT", "label": "spine", "latency": 12.5},
+            {"op_name": "COMMIT", "label": "spine_update", "latency": 8.0},
+            # Spine SQL traffic (non-EXEC, non-branch statements counted only in spine_sec)
             {"op_name": "INSERT", "label": "spine", "latency": 4.0},
             {"op_name": "UPDATE", "label": "spine_update", "latency": 1.5},
         ]
-        # Non-S5 (dev_agent): spine/spine_update excluded from data_sec, tracked in spine_sec.
+        # Non-S5 (dev_agent) and S5 (ops_agent) both keep data_sec strictly to non-spine agent SQL
+        # so Figure 5 adds spine_sec once for ops_agent without double-counting.
         dev_path = self.write_summary(summary("DOLT_MYSQL", "dev_agent"))
         self._write_trace(dev_path, rows)
-        # S5 (ops_agent): non-EXEC spine/spine_update SQL latencies included in data_sec AND tracked in spine_sec.
         ops_path = self.write_summary(summary("DOLT_MYSQL", "ops_agent"))
         self._write_trace(ops_path, rows)
 
@@ -205,8 +208,8 @@ class Archive(Board):
 
         ops_wt = by_scenario["ops_agent"]["evidence"]["worker_time"]
         self.assertAlmostEqual(ops_wt["branch_sec"], 6.6)
-        self.assertAlmostEqual(ops_wt["data_sec"], 10.5)
-        self.assertAlmostEqual(ops_wt["total_sec"], 17.1)
+        self.assertAlmostEqual(ops_wt["data_sec"], 5.0)
+        self.assertAlmostEqual(ops_wt["total_sec"], 11.6)
         self.assertAlmostEqual(ops_wt["spine_sec"], 5.5)
 
         for run in by_scenario.values():
