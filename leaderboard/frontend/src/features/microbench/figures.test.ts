@@ -6,22 +6,30 @@ import type { VerbRecord } from '../macrobench/types';
 import {
   buildFigure3Panel,
   buildFigure4Data,
-  buildLatencyScale,
-  buildParallelKScale,
-  buildStorageScale,
   collectLegendEntries,
-  ConcurrentDeletePlot,
-  LatencyStoragePlot,
   MARKER_RADIUS_MAX,
   MARKER_RADIUS_MIN,
   markerRadius,
-  resolvePaperAxis,
-  SeriesLegend,
   seriesStyle,
   sharedFigure3LatencyValues,
+} from './figure-data';
+import {
+  buildLatencyScale,
+  buildParallelKScale,
+  buildStorageScale,
+} from './figure-scales';
+import {
+  ConcurrentDeletePlot,
+  LatencyStoragePlot,
+  SeriesLegend,
 } from './figures';
 import { axisLatencyText } from './format';
-import { columnsFor, measurementsFor, type VerbAxis } from './model';
+import {
+  columnsFor,
+  measurementsFor,
+  resolvePaperAxis,
+  type VerbAxis,
+} from './model';
 import {
   FIGURE_3_HIGHLIGHTED_KEYS,
   matchOperationCondition,

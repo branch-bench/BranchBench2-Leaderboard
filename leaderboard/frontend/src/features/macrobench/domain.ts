@@ -1,5 +1,6 @@
 import { group, groups } from 'd3-array';
 import { z } from 'zod/mini';
+import { formatBytes } from '../../domain/format';
 import { macroComparisonKey } from '../../domain/host';
 import { ranksBy } from '../../domain/rank';
 import { STATUS_LABELS, type MacroStatusKind } from '../../domain/status';
@@ -509,6 +510,28 @@ export function macroStorageEvidence(
     afterGc,
     gcStatus,
   };
+}
+
+/** The storage facts of an evidence panel: the scope and the readings around branch deletion, or that none was taken. */
+export function storageFacts(
+  evidence: Attempt['evidence'],
+): readonly (readonly [string, string])[] {
+  const storage = macroStorageEvidence(evidence);
+  if (!storage.measured) return [['Storage', 'Not measured']];
+  return [
+    ['Storage scope', storage.scope ?? 'Not recorded'],
+    [
+      'Storage before branch deletion',
+      formatBytes(storage.beforeDelete) ?? 'Not measured',
+    ],
+    [
+      evidence?.status === 'completed'
+        ? 'Storage after branch deletion'
+        : 'Storage at run exit',
+      formatBytes(storage.afterWorkflow) ?? 'Not measured',
+    ],
+    ['Storage after GC', formatBytes(storage.afterGc) ?? 'Not measured'],
+  ];
 }
 
 export const campaignSlots = (

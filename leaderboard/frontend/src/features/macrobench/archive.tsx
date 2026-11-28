@@ -1,21 +1,27 @@
 import { useApp } from '../../app/context';
 import { DetailTable } from '../../components/detail-table';
-import { EvidenceDrawer } from '../../components/evidence-drawer';
-import { Icon } from '../../components/icon';
+import { Disclosure } from '../../components/disclosure';
+import {
+  EvidenceDrawer,
+  EvidenceHead,
+  EvidenceReading,
+  EvidenceSource,
+  ReadingValue,
+} from '../../components/evidence-drawer';
 import { MetaGrid } from '../../components/meta';
-import { branchModeLabel, fixed, fmt, formatBytes } from '../../domain/format';
+import { OutcomeChip } from '../../components/status';
+import { branchModeLabel, fixed, fmt } from '../../domain/format';
 import type { MacroStatusKind } from '../../domain/status';
-import { Disclosure } from './attempt';
 import {
   branchCallCount,
   checkCounts,
   checkResults,
   evidenceOutcome,
   evidenceWorkerTime,
-  macroStorageEvidence,
   PAPER_OUTCOMES,
   paperOutcomeText,
   scenarioDataWorkerSec,
+  storageFacts,
   table4VerbSupport,
   unsupportedOps,
   workCounts,
@@ -57,7 +63,6 @@ export function ArchiveEvidencePanel({
     unsupported = unsupportedOps(evidence),
     worker = evidenceWorkerTime(evidence),
     dataSec = worker ? scenarioDataWorkerSec(worker, run.scenario) : null,
-    storage = macroStorageEvidence(evidence),
     table4 = table4VerbSupport(evidence),
     nativeOnly =
       evidence.native_only === true
@@ -87,178 +92,121 @@ export function ArchiveEvidencePanel({
           : 'failed';
   return (
     <EvidenceDrawer titleId="archive-evidence-title" onClose={onClose}>
-      <div className="pair-box">
-        <div className="pair-in">
-          <div className="p-top">
-            <span />
-            <button type="button" className="close" onClick={onClose}>
-              <Icon kind="close" />
-              Close
-            </button>
-          </div>
-          <div className="ev-name">
-            <h2 id="archive-evidence-title" tabIndex={-1}>
-              {run.system}
-            </h2>
-            <p>
-              {workflow(run.scenario).name} · BB2 archive {run.archive}
+      <EvidenceHead
+        titleId="archive-evidence-title"
+        title={run.system}
+        onClose={onClose}
+      >
+        {workflow(run.scenario).name} · BB2 archive {run.archive}
+      </EvidenceHead>
+      {outcome === 'met' ? (
+        <EvidenceReading summary="Recorded wall-clock elapsed time">
+          <ReadingValue value={fixed(run.elapsed_sec)} unit="s" />
+        </EvidenceReading>
+      ) : (
+        <EvidenceReading summary="Did not meet correctness criteria.">
+          <OutcomeChip kind={statusKind} word={PAPER_OUTCOMES[outcome]} />
+        </EvidenceReading>
+      )}
+      <MetaGrid
+        className="facts"
+        items={[
+          ['Correctness', paperOutcomeText(outcome)],
+          ['Runner audit', 'Not verified (imported archive)'],
+          ['Execution mode', branchModeLabel(evidence.native_only)],
+          ...(otherModeLabel
+            ? ([[otherModeLabel, otherModeValue]] as const)
+            : []),
+          ...(outcome !== 'met'
+            ? ([
+                [
+                  completedWithFailedChecks
+                    ? 'Wall-clock elapsed (unranked, failed checks)'
+                    : 'Wall-clock elapsed, partial',
+                  `${fixed(run.elapsed_sec)} s`,
+                ],
+              ] as const)
+            : []),
+          ['Invariant checks', checksText(run)],
+          ...(failedChecks.length
+            ? ([['Failed checks', failedChecks.join(', ')]] as const)
+            : []),
+          ...(work
+            ? ([
+                [
+                  'Logical work',
+                  `${fmt(work.succeeded)} completed, ${fmt(work.expected)} expected${work.failed ? `, ${fmt(work.failed)} failed` : ''}${work.skipped ? `, ${fmt(work.skipped)} skipped` : ''}`,
+                ],
+              ] as const)
+            : []),
+          [
+            'Branch operations measured',
+            calls === null ? NOT_RECORDED : `${fmt(calls)} successful calls`,
+          ],
+          ...(worker
+            ? ([
+                [
+                  'Branch operations, worker time',
+                  `${fixed(worker.branch_sec)} worker-sec`,
+                ],
+                [
+                  'Data operations, worker time',
+                  dataSec !== null
+                    ? `${fixed(dataSec)} worker-sec`
+                    : 'Not recorded in summary',
+                ],
+              ] as const)
+            : []),
+          ...storageFacts(evidence),
+          [
+            'Unsupported operations',
+            unsupported.length ? unsupported.join(', ') : 'None reported',
+          ],
+          ['Hardware', NOT_RECORDED],
+          ['Database version', NOT_RECORDED],
+          ['Engine revision', NOT_RECORDED],
+        ]}
+      />
+      <div className="record-details">
+        {table4 && (
+          <Disclosure title="Recorded adapter support (8 branch ops)">
+            <p className="fine">
+              N = Native, S = Simulated as declared by the adapter. Engines
+              whose native primitive differs from the benchmark’s operation
+              semantics are marked with †.
             </p>
-          </div>
-          {outcome === 'met' ? (
-            <div className="reading">
-              <span className="v">
-                {fixed(run.elapsed_sec)}
-                <span className="unit">s</span>
-              </span>
-              <span className="r">Recorded wall-clock elapsed time</span>
-            </div>
-          ) : (
-            <div className="reading">
-              <span className="v">
-                <span className={`status-chip status-${statusKind}`}>
-                  <span
-                    className="outcome-mark outcome-fail"
-                    aria-hidden="true"
-                  >
-                    ✗
-                  </span>
-                  <span className="status-word">{PAPER_OUTCOMES[outcome]}</span>
-                </span>
-              </span>
-              <span className="r">Did not meet correctness criteria.</span>
-            </div>
-          )}
-          <MetaGrid
-            className="facts"
-            items={[
-              ['Correctness', paperOutcomeText(outcome)],
-              ['Runner audit', 'Not verified (imported archive)'],
-              ['Execution mode', branchModeLabel(evidence.native_only)],
-              ...(otherModeLabel
-                ? ([[otherModeLabel, otherModeValue]] as const)
-                : []),
-              ...(outcome !== 'met'
-                ? ([
-                    [
-                      completedWithFailedChecks
-                        ? 'Wall-clock elapsed (unranked, failed checks)'
-                        : 'Wall-clock elapsed, partial',
-                      `${fixed(run.elapsed_sec)} s`,
-                    ],
-                  ] as const)
-                : []),
-              ['Invariant checks', checksText(run)],
-              ...(failedChecks.length
-                ? ([['Failed checks', failedChecks.join(', ')]] as const)
-                : []),
-              ...(work
-                ? ([
-                    [
-                      'Logical work',
-                      `${fmt(work.succeeded)} completed, ${fmt(work.expected)} expected${work.failed ? `, ${fmt(work.failed)} failed` : ''}${work.skipped ? `, ${fmt(work.skipped)} skipped` : ''}`,
-                    ],
-                  ] as const)
-                : []),
-              [
-                'Branch operations measured',
-                calls === null
-                  ? NOT_RECORDED
-                  : `${fmt(calls)} successful calls`,
-              ],
-              ...(worker
-                ? ([
-                    [
-                      'Branch operations, worker time',
-                      `${fixed(worker.branch_sec)} worker-sec`,
-                    ],
-                    [
-                      'Data operations, worker time',
-                      dataSec !== null
-                        ? `${fixed(dataSec)} worker-sec`
-                        : 'Not recorded in summary',
-                    ],
-                  ] as const)
-                : []),
-              ...(storage.measured
-                ? ([
-                    ['Storage scope', storage.scope ?? NOT_RECORDED],
-                    [
-                      'Storage before branch deletion',
-                      formatBytes(storage.beforeDelete) ?? 'Not measured',
-                    ],
-                    [
-                      evidence.status === 'completed'
-                        ? 'Storage after branch deletion'
-                        : 'Storage at run exit',
-                      formatBytes(storage.afterWorkflow) ?? 'Not measured',
-                    ],
-                    [
-                      'Storage after GC',
-                      storage.afterGc !== null
-                        ? (formatBytes(storage.afterGc) ?? 'Not measured')
-                        : 'Not measured',
-                    ],
-                  ] as const)
-                : ([['Storage', 'Not measured']] as const)),
-              [
-                'Unsupported operations',
-                unsupported.length ? unsupported.join(', ') : 'None reported',
-              ],
-              ['Hardware', NOT_RECORDED],
-              ['Database version', NOT_RECORDED],
-              ['Engine revision', NOT_RECORDED],
-            ]}
-          />
-          <div className="record-details">
-            {table4 && (
-              <Disclosure title="Recorded adapter support (8 branch ops)">
-                <p className="fine">
-                  N = Native, S = Simulated as declared by the adapter. Engines
-                  whose native primitive differs from the benchmark’s operation
-                  semantics are marked with †.
-                </p>
-                <DetailTable
-                  label="Recorded adapter support (N = Native, S = Simulated as declared by the adapter)"
-                  className="ops-table"
-                  head={['Operation', 'Recorded adapter support', 'Notes']}
-                >
-                  {table4.map((entry) => (
-                    <tr key={entry.verb}>
-                      <th scope="row">{entry.verb}</th>
-                      <td>
-                        {entry.code === 'N' || entry.code === 'S'
-                          ? entry.code
-                          : entry.label}
-                      </td>
-                      <td>{entry.note ?? '—'}</td>
-                    </tr>
-                  ))}
-                </DetailTable>
-              </Disclosure>
-            )}
-            <Disclosure
-              title={`Why the leaderboard cannot verify it (${run.unverified.length})`}
+            <DetailTable
+              label="Recorded adapter support (N = Native, S = Simulated as declared by the adapter)"
+              className="ops-table"
+              head={['Operation', 'Recorded adapter support', 'Notes']}
             >
-              <ul className="attempt-reasons">
-                {run.unverified.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </Disclosure>
-          </div>
-          <div className="ev-source">
-            <a
-              className="link"
-              href={run.source}
-              target="_blank"
-              rel="noopener"
-            >
-              Original engine summary JSON
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          </div>
-        </div>
+              {table4.map((entry) => (
+                <tr key={entry.verb}>
+                  <th scope="row">{entry.verb}</th>
+                  <td>
+                    {entry.code === 'N' || entry.code === 'S'
+                      ? entry.code
+                      : entry.label}
+                  </td>
+                  <td>{entry.note ?? '—'}</td>
+                </tr>
+              ))}
+            </DetailTable>
+          </Disclosure>
+        )}
+        <Disclosure
+          title={`Why the leaderboard cannot verify it (${run.unverified.length})`}
+        >
+          <ul className="attempt-reasons">
+            {run.unverified.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </Disclosure>
       </div>
+      <EvidenceSource href={run.source}>
+        Original engine summary JSON
+      </EvidenceSource>
     </EvidenceDrawer>
   );
 }

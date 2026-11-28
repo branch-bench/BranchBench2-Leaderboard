@@ -1,5 +1,7 @@
 import { clsx } from 'clsx';
 import { useApp } from '../../app/context';
+import { Disclosure } from '../../components/disclosure';
+import { OutcomeChip } from '../../components/status';
 import type { EvidenceView, MacroEvidence } from '../../data/types';
 import {
   branchModeLabel,
@@ -8,8 +10,7 @@ import {
   PROFILE_LABELS,
   seconds,
 } from '../../domain/format';
-import { STATUS_LABELS } from '../../domain/status';
-import { AttemptBody, Disclosure, Meta } from './attempt';
+import { AttemptBody, Meta } from './attempt';
 import {
   completion,
   coverageText,
@@ -148,19 +149,7 @@ export function CampaignDetails({
                       ) : (
                         <>
                           <span className="rank-status">
-                            <span
-                              className={`status-chip status-${statusKind(entry)}`}
-                            >
-                              <span
-                                className="outcome-mark outcome-fail"
-                                aria-hidden="true"
-                              >
-                                ✗
-                              </span>
-                              <span className="status-word">
-                                {STATUS_LABELS[statusKind(entry)]}
-                              </span>
-                            </span>
+                            <OutcomeChip kind={statusKind(entry)} />
                           </span>
                           <span className="row-meta">
                             {entry.outcome.reasons[0] ?? ''}

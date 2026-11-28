@@ -1,4 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
+import { Disclosure } from '../../components/disclosure';
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import {
   presetName,
@@ -383,8 +384,7 @@ export function EnvironmentSection({
           </span>
         </label>
       </div>
-      <details className="inline-more">
-        <summary>Tools &amp; credentials</summary>
+      <Disclosure title="Tools & credentials">
         <ul id="database-requirements" className="database-requirements">
           {selected && (
             <li>
@@ -408,9 +408,8 @@ export function EnvironmentSection({
             README in the engine system package names them.
           </p>
         </div>
-      </details>
-      <details className="inline-more">
-        <summary>First run? Set up the runner</summary>
+      </Disclosure>
+      <Disclosure title="First run? Set up the runner">
         <p>
           Install uv and the database tools listed above. The first sync builds
           the pinned benchmark engine, so it needs git and network access.
@@ -422,7 +421,7 @@ export function EnvironmentSection({
           On macOS, libpq’s tools may need adding to your PATH. The repository
           README has the full setup.
         </p>
-      </details>
+      </Disclosure>
     </section>
   );
 }
@@ -601,8 +600,7 @@ export function RunSteps({ macro }: { macro: boolean }) {
           Incompatible history is listed with its reason.
         </li>
       </ol>
-      <details className="inline-more">
-        <summary>How results reach the leaderboard</summary>
+      <Disclosure title="How results reach the leaderboard">
         <p>
           The runner saves the measurements and the run configuration in JSON.{' '}
           <code>python -m leaderboard.site --phase local</code> validates every
@@ -617,7 +615,7 @@ export function RunSteps({ macro }: { macro: boolean }) {
           <code>leaderboard/publish.json</code>; nothing run from this page is
           published by it.
         </p>
-      </details>
+      </Disclosure>
     </section>
   );
 }

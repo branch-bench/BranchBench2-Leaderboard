@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { MetaGrid } from '../../components/meta';
 import { DetailTable } from '../../components/detail-table';
-import { StatusChip } from '../../components/status';
+import { Disclosure } from '../../components/disclosure';
+import { MetaGrid } from '../../components/meta';
+import { OutcomeChip, StatusChip } from '../../components/status';
 import { fixed, fmt, formatBytes, seconds } from '../../domain/format';
-import { STATUS_LABELS } from '../../domain/status';
 import {
   attemptSeconds,
   branchOperations,
@@ -69,21 +69,6 @@ export function Meta({
         )
         .map(([label, value]): [string, ReactNode] => [label, scalar(value)])}
     />
-  );
-}
-
-export function Disclosure({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <details className="inline-more">
-      <summary>{title}</summary>
-      {children}
-    </details>
   );
 }
 
@@ -431,12 +416,7 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
       timed !== null ? (
         <StatusChip kind="verified" />
       ) : (
-        <span className={`status-chip status-${kind}`}>
-          <span className="outcome-mark outcome-fail" aria-hidden="true">
-            ✗
-          </span>
-          <span className="status-word">{STATUS_LABELS[kind]}</span>
-        </span>
+        <OutcomeChip kind={kind} />
       ),
       timed !== null ? 'Correct (✓)' : '',
     ],

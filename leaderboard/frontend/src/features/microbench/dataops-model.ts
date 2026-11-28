@@ -1,7 +1,14 @@
 import type { PublishedRecord } from '../../data/types';
+import { heatByGroup, valueCell, type HeatmapGroup } from '../../domain/heat';
 import type { VerbQuantiles } from '../macrobench/types';
+import { count } from './format';
 import { isStorageScope, type StorageScope } from './operations';
-import { latencySummary, type LatencySummary } from './stats';
+import {
+  latencySummary,
+  statisticOf,
+  type LatencySummary,
+  type Statistic,
+} from './stats';
 
 /** The point and range data operations of the extension lane, in the order the table lists them. */
 export const DATA_OPERATIONS = {
@@ -165,3 +172,48 @@ export const pointOf = (
   record.points.find(
     (point) => point.operation === operation && point.clients === clients,
   );
+
+/**
+ * The table of the data operations: a row group per operation, a row per client count and a cell per column.
+ * Each row has its own heat scale for each compatible workload, so only comparable runs share a scale.
+ */
+export function dataOpsGroups(
+  columns: readonly DataOpsRecord[],
+  statistic: Statistic,
+): readonly HeatmapGroup<DataOpsMeasurement>[] {
+  return dataOpsRows(columns).map(({ operation, clients }) => ({
+    key: operation,
+    label: DATA_OPERATIONS[operation],
+    heading: DATA_OPERATIONS[operation],
+    rows: clients.map((clientCount) => {
+      const points = columns.map((record) =>
+          pointOf(record, operation, clientCount),
+        ),
+        workloads = columns.map((record, index) =>
+          dataOpsHeatGroupKey(record, operation, points[index]),
+        ),
+        heat = heatByGroup(
+          points.map((point) =>
+            point && point.successful > 0
+              ? statisticOf(dataLatency(point), statistic)
+              : null,
+          ),
+          workloads,
+        );
+      return {
+        key: String(clientCount),
+        head: count(clientCount, 'client'),
+        cells: columns.map((record, index) => {
+          const point = points[index];
+          if (!point) return { kind: 'missing' };
+          const subject = { record, point },
+            value = statisticOf(dataLatency(point), statistic);
+          // A point without a latency has no value on the scale, whether no call succeeded or the statistic is absent.
+          return value === null
+            ? { kind: 'na', subject }
+            : valueCell(subject, value, heat.get(workloads[index]!)!);
+        }),
+      };
+    }),
+  }));
+}

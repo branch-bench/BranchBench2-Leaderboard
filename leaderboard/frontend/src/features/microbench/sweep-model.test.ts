@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import type { VerbPoint, VerbRecord } from '../macrobench/types';
+import { dataOpsGroups, type DataOpsRecord } from './dataops-model';
+import { columnsFor, measurementsFor, type VerbAxis } from './model';
+import {
+  sharedProtocolSummary,
+  sweepColumnHeads,
+  sweepRows,
+} from './sweep-model';
+
+const AXIS: VerbAxis = {
+  verb: 'commit',
+  name: 'rows',
+  label: 'rows changed',
+  values: [1, 10, 100, 1000],
+};
+
+const record = (
+  system: string,
+  points: readonly VerbPoint[],
+  changes: Partial<VerbRecord> = {},
+): VerbRecord => ({
+  system,
+  machine: 'bench-01',
+  source: `${system}/verbs/bb_00000001.json`,
+  version: '1.0',
+  hosted: 'no',
+  tags: [],
+  execution_profile: 'local_single_host',
+  run_id: 'bb_00000001',
+  date: '2026-11-25',
+  started: '2026-11-25T10:00:00+00:00',
+  scale: 1,
+  native_only: false,
+  verbs: ['commit'],
+  axes: null,
+  reps: 10,
+  warmup: 3,
+  engine_commit: '1'.repeat(40),
+  commit: '2'.repeat(40),
+  points,
+  ...changes,
+});
+
+const ok = (rows: number, p50: number, mean?: number): VerbPoint => ({
+  id: `commit:rows=${rows}`,
+  verb: 'commit',
+  status: 'ok',
+  latency: { n: 10, p50, ...(mean === undefined ? {} : { mean }) },
+});
+
+const sweep = (
+  records: readonly VerbRecord[],
+  statistic: 'median' | 'mean' = 'median',
+) => {
+  const measurements = measurementsFor(records, [AXIS]);
+  const columns = columnsFor(measurements);
+  return {
+    columns,
+    rows: sweepRows(AXIS, measurements, columns, statistic),
+  };
+};
+
+describe('branch sweep table', () => {
+  it('builds one row per condition value with a value, an unsuccessful point and a condition without a record', () => {
+    const { rows } = sweep([
+      record('Alpha', [
+        ok(1, 0.01),
+        { id: 'commit:rows=10', verb: 'commit', status: 'unsupported' },
+      ]),
+      record('Beta', [ok(1, 0.04), ok(10, 0.02)]),
+    ]);
+    expect(rows.map((row) => [row.key, row.head])).toEqual([
+      ['1', '1'],
+      ['10', '10'],
+      ['100', '100'],
+      ['1000', '1,000'],
+    ]);
+    expect(rows[0]!.cells).toMatchObject([
+      { kind: 'value', level: 5, fastest: true },
+      { kind: 'value', level: 1, fastest: false },
+    ]);
+    // A lone successful value takes no color. The unsupported point has no value on the scale.
+    expect(rows[1]!.cells).toMatchObject([
+      { kind: 'na' },
+      { kind: 'value', level: undefined, fastest: false },
+    ]);
+    expect(rows[2]!.cells).toEqual([{ kind: 'missing' }, { kind: 'missing' }]);
+  });
+
+  it('keeps a plain tile for a timed point without the chosen statistic', () => {
+    const { rows } = sweep(
+      [
+        record('Alpha', [ok(1, 0.01, 0.02)]),
+        record('Beta', [ok(1, 0.04, 0.05)]),
+        record('Gamma', [ok(1, 0.03)]),
+      ],
+      'mean',
+    );
+    expect(rows[0]!.cells).toMatchObject([
+      { kind: 'value', level: 5, fastest: true },
+      { kind: 'value', level: 1, fastest: false },
+      { kind: 'value', level: undefined, fastest: false },
+    ]);
+  });
+
+  it('gives each execution mode and repetition protocol its own scale', () => {
+    const { columns, rows } = sweep([
+      record('Alpha', [ok(1, 0.01)]),
+      record('Beta', [ok(1, 0.04)]),
+      record('Gamma', [ok(1, 5)], { native_only: true }),
+      record('Delta', [ok(1, 9)], { native_only: true }),
+      record('Epsilon', [ok(1, 0.001)], { reps: 30 }),
+    ]);
+    const cellOf = (system: string) =>
+      rows[0]!.cells[
+        columns.findIndex((column) => column.record.system === system)
+      ];
+    expect(cellOf('Alpha')).toMatchObject({ level: 5, fastest: true });
+    expect(cellOf('Beta')).toMatchObject({ level: 1, fastest: false });
+    // 5 s is the fastest native-only run, although every simulation run is faster.
+    expect(cellOf('Gamma')).toMatchObject({ level: 5, fastest: true });
+    expect(cellOf('Delta')).toMatchObject({ level: 1, fastest: false });
+    // The only run of its protocol compares with nothing, although it is the fastest of all.
+    expect(cellOf('Epsilon')).toMatchObject({
+      level: undefined,
+      fastest: false,
+    });
+  });
+
+  it('names what tells one column from another only where the columns differ', () => {
+    const same = columnsFor(
+      measurementsFor(
+        [record('Alpha', [ok(1, 0.01)]), record('Beta', [ok(1, 0.04)])],
+        [AXIS],
+      ),
+    );
+    expect(sharedProtocolSummary(same)).toBe(
+      '10 timed repetitions after 3 warm-ups',
+    );
+    expect(sweepColumnHeads(same).map((head) => head.meta)).toEqual([
+      'v1.0',
+      'v1.0',
+    ]);
+
+    const mixed = columnsFor(
+      measurementsFor(
+        [
+          record('Alpha', [ok(1, 0.01)]),
+          record('Alpha', [ok(1, 0.02)], { machine: 'bench-02', reps: 30 }),
+        ],
+        [AXIS],
+      ),
+    );
+    expect(sharedProtocolSummary(mixed)).toBeNull();
+    expect(sweepColumnHeads(mixed)).toMatchObject([
+      {
+        system: 'Alpha',
+        meta: 'v1.0 · bench-01 · 10 runs',
+        label:
+          'Alpha v1.0, Simulation enabled, bench-01, 10 timed repetitions after 3 warm-ups',
+      },
+      { meta: 'v1.0 · bench-02 · 30 runs' },
+    ]);
+  });
+});
+
+describe('data operations table', () => {
+  const dataRecord = (
+    system: string,
+    points: DataOpsRecord['points'],
+  ): DataOpsRecord => ({
+    system,
+    machine: 'bench-01',
+    source: `${system}/dataops/bb_00000001.json`,
+    version: '1.0',
+    hosted: 'no',
+    tags: [],
+    execution_profile: 'local_single_host',
+    run_id: 'bb_00000001',
+    date: '2026-11-25',
+    started: '2026-11-25T10:00:00+00:00',
+    commit: '2'.repeat(40),
+    engine_commit: '1'.repeat(40),
+    workload: {
+      dataset: 'sample',
+      table: 'orders',
+      operations: ['point_read', 'range_update'],
+      clients: [1, 4],
+      range_size: 10,
+      calls_per_client: 50,
+      warmup_calls_per_client: 5,
+    },
+    points,
+  });
+  const point = (
+    operation: string,
+    clients: number,
+    successful: number,
+    p50: number | null,
+  ): DataOpsRecord['points'][number] => ({
+    id: `${operation}:clients=${clients}`,
+    operation,
+    clients,
+    range_size: null,
+    intended: 50 * clients,
+    successful,
+    failed: 50 * clients - successful,
+    interval_sec: 1,
+    throughput_ops_per_sec: successful,
+    latency: p50 === null ? null : { n: successful, p50 },
+  });
+
+  it('groups rows by operation and keeps failed and absent points off the scale', () => {
+    const groups = dataOpsGroups(
+      [
+        dataRecord('Alpha', [
+          point('point_read', 1, 50, 0.001),
+          point('point_read', 4, 0, null),
+        ]),
+        dataRecord('Beta', [point('point_read', 1, 50, 0.004)]),
+      ],
+      'median',
+    );
+    expect(groups.map((group) => [group.key, group.heading])).toEqual([
+      ['point_read', 'Point read'],
+      ['range_update', 'Range update'],
+    ]);
+    const [single, several] = groups[0]!.rows;
+    expect([single!.key, single!.head]).toEqual(['1', '1 client']);
+    expect(single!.cells).toMatchObject([
+      { kind: 'value', level: 5, fastest: true },
+      { kind: 'value', level: 1, fastest: false },
+    ]);
+    expect([several!.key, several!.head]).toEqual(['4', '4 clients']);
+    expect(several!.cells).toMatchObject([{ kind: 'na' }, { kind: 'missing' }]);
+    expect(groups[1]!.rows[0]!.cells).toEqual([
+      { kind: 'missing' },
+      { kind: 'missing' },
+    ]);
+  });
+});

@@ -5,9 +5,11 @@ import type {
   VerbRepetition,
 } from '../macrobench/types';
 import {
+  axisKey,
   isBranchOperation,
   isPaperBranchAxis,
   isStorageScope,
+  paperAxisMetaByKey,
   type BranchOperation,
   type StorageScope,
 } from './operations';
@@ -51,6 +53,14 @@ export const isOkBranchPoint = (point: VerbPoint): boolean =>
 export const isTimedRep = (rep: VerbRepetition): boolean =>
   (rep as VerbRepetitionWithTimed).timed !== false;
 
+/** The unsuccessful state a branch-operation point shows when it has no latency. */
+export const pointKind = (point: VerbPoint) =>
+  point.status === 'unsupported'
+    ? 'unsupported'
+    : point.status === 'timed_out'
+      ? 'timed_out'
+      : 'failed';
+
 /** Grouping key for per-row branch heatmap scales: execution mode plus repetition/warm-up protocol. */
 export const branchProtocolKey = (
   record: Pick<VerbRecord, 'native_only' | 'reps' | 'warmup'>,
@@ -65,6 +75,23 @@ export const paperAxes = <
 >(
   grid: readonly T[],
 ): readonly T[] => grid.filter((axis) => isPaperBranchAxis(axis));
+
+/** Resolve a canonical axis from the engine grid, or construct its definition when absent. */
+export function resolvePaperAxis(
+  key: string,
+  grid: readonly VerbAxis[],
+): VerbAxis | null {
+  const meta = paperAxisMetaByKey(key);
+  if (!meta) return null;
+  const match = grid.find((axis) => axisKey(axis) === key);
+  if (match) return match;
+  return {
+    verb: meta.verb,
+    name: meta.name,
+    label: meta.defaultLabel,
+    values: meta.defaultValues,
+  };
+}
 
 export interface AxisFilterOption {
   readonly name: string;
@@ -251,5 +278,16 @@ export function columnsFor(
         left.record.system.localeCompare(right.record.system) ||
         Number(left.record.native_only) - Number(right.record.native_only) ||
         left.record.machine.localeCompare(right.record.machine),
+    );
+}
+
+/** Finds the measurement of one column at one value of an axis. */
+export function measurementLookup(measurements: readonly Measurement[]) {
+  const byCell = new Map(
+    measurements.map((measurement) => [cellKey(measurement), measurement]),
+  );
+  return (column: SystemColumn, axis: VerbAxis, value: number) =>
+    byCell.get(
+      `${column.key}\u0000${axis.verb}\u0000${axis.name}\u0000${value}`,
     );
 }

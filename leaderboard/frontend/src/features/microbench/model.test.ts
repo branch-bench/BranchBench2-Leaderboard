@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { VerbRecord } from '../macrobench/types';
+import { storageScopeText } from './branch-text';
 import { DataOperations, DataOpsEvidencePanel } from './dataops';
 import {
   dataLatency,
@@ -17,7 +18,6 @@ import {
   conditionValue,
   storageText,
 } from './format';
-import { pointKind, storageScopeText } from './index';
 import { sanitizeExcludedEntries } from './methodology';
 import {
   axisFilterOptions,
@@ -30,6 +30,7 @@ import {
   filterGridAxes,
   measurementsFor,
   paperAxes,
+  pointKind,
   type Measurement,
   type VerbAxis,
 } from './model';

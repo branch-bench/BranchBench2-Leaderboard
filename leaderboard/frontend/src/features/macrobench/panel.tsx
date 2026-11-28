@@ -1,32 +1,36 @@
 import type { KeyboardEvent } from 'react';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
-import { EvidenceDrawer } from '../../components/evidence-drawer';
-import { Icon } from '../../components/icon';
+import {
+  EvidenceDrawer,
+  EvidenceHead,
+  EvidenceReading,
+  EvidenceSource,
+  ReadingValue,
+} from '../../components/evidence-drawer';
 import { MetaGrid } from '../../components/meta';
+import { OutcomeChip } from '../../components/status';
 import { Stepper } from '../../components/stepper';
 import {
   branchModeLabel,
   capitalize,
   fixed,
   fmt,
-  formatBytes,
   ordinal,
 } from '../../domain/format';
-import { STATUS_LABELS } from '../../domain/status';
 import {
   analysisWorkerTime,
   branchOperations,
   checkCounts,
   completion,
   macroEngineCommit,
-  macroStorageEvidence,
   paperOutcome,
   paperOutcomeText,
   runnerAudit,
   sameModeCohortPair,
   scenarioDataWorkerSec,
   statusKind,
+  storageFacts,
   table4VerbSupport,
   workCounts,
   type Table4VerbEntry,
@@ -232,7 +236,6 @@ function EvidencePanel({
     worker = analysisWorkerTime(row, workflowKey),
     dataSec = worker ? scenarioDataWorkerSec(worker, workflowKey) : null,
     branch = branchOperations(attempt),
-    storage = macroStorageEvidence(attempt.evidence),
     table4 = table4VerbSupport(attempt.evidence),
     completedWithFailedChecks =
       attempt.evidence?.status === 'completed' && (checks?.failed ?? 0) > 0,
@@ -259,55 +262,38 @@ function EvidencePanel({
           : 'None applicable';
   return (
     <>
-      <div className="p-top">
-        <Stepper
-          position={sequence.indexOf(row) + 1}
-          total={sequence.length}
-          label="Result"
-          onStep={onStep}
-        />
-        <button type="button" className="close" onClick={onClose}>
-          <Icon kind="close" />
-          Close
-        </button>
-      </div>
-      <div className="ev-name">
-        <h2 id="p-title" tabIndex={-1}>
-          {row.system}
-        </h2>
-        <p>{spec.name}</p>
-      </div>
+      <EvidenceHead
+        titleId="p-title"
+        title={row.system}
+        lead={
+          <Stepper
+            position={sequence.indexOf(row) + 1}
+            total={sequence.length}
+            label="Result"
+            onStep={onStep}
+          />
+        }
+        onClose={onClose}
+      >
+        {spec.name}
+      </EvidenceHead>
       {time !== null ? (
-        <div className="reading">
-          <span className="v">
-            {fixed(time)}
-            <span className="unit">s</span>
-          </span>
-          <span className="r">
-            {rank === 1
+        <EvidenceReading
+          summary={
+            rank === 1
               ? of > 1
                 ? `Fastest of ${of} on this scenario.`
                 : 'The only correct (✓) time on this scenario.'
-              : `${capitalize(ordinal(rank ?? 0))} of ${of}, ${fixed(time - (best?.time ?? time))} s behind ${best?.campaign.system ?? ''}.`}
-          </span>
-          <span className="n">
-            Wall-clock elapsed time. Includes stopping background traffic.
-          </span>
-        </div>
+              : `${capitalize(ordinal(rank ?? 0))} of ${of}, ${fixed(time - (best?.time ?? time))} s behind ${best?.campaign.system ?? ''}.`
+          }
+          note="Wall-clock elapsed time. Includes stopping background traffic."
+        >
+          <ReadingValue value={fixed(time)} unit="s" />
+        </EvidenceReading>
       ) : (
-        <div className="reading">
-          <span className="v">
-            <span className={`status-chip status-${kind}`}>
-              <span className="outcome-mark outcome-fail" aria-hidden="true">
-                ✗
-              </span>
-              <span className="status-word">{STATUS_LABELS[kind]}</span>
-            </span>
-          </span>
-          {attempt.outcome.reasons[0] && (
-            <span className="r">{attempt.outcome.reasons[0]}</span>
-          )}
-        </div>
+        <EvidenceReading summary={attempt.outcome.reasons[0] || undefined}>
+          <OutcomeChip kind={kind} />
+        </EvidenceReading>
       )}
       <MetaGrid
         className="facts"
@@ -347,27 +333,7 @@ function EvidencePanel({
                 : 'Not recorded in summary'
               : 'Not recorded',
           ],
-          ...(storage.measured
-            ? ([
-                ['Storage scope', storage.scope ?? 'Not recorded'],
-                [
-                  'Storage before branch deletion',
-                  formatBytes(storage.beforeDelete) ?? 'Not measured',
-                ],
-                [
-                  attempt.evidence?.status === 'completed'
-                    ? 'Storage after branch deletion'
-                    : 'Storage at run exit',
-                  formatBytes(storage.afterWorkflow) ?? 'Not measured',
-                ],
-                [
-                  'Storage after GC',
-                  storage.afterGc !== null
-                    ? (formatBytes(storage.afterGc) ?? 'Not measured')
-                    : 'Not measured',
-                ],
-              ] as const)
-            : ([['Storage', 'Not measured']] as const)),
+          ...storageFacts(attempt.evidence),
           ...(table4
             ? ([
                 ['Recorded adapter support (8 ops)', summarizeTable4(table4)],
@@ -401,16 +367,7 @@ function EvidencePanel({
           onSelectCampaign={onSelectCampaign}
         />
       </div>
-      <div className="ev-source">
-        <a
-          className="link"
-          href={attempt.source}
-          target="_blank"
-          rel="noopener"
-        >
-          Raw record JSON<span className="sr-only"> (opens in a new tab)</span>
-        </a>
-      </div>
+      <EvidenceSource href={attempt.source}>Raw record JSON</EvidenceSource>
     </>
   );
 }
@@ -473,22 +430,19 @@ export function PairedPanel({
         titleId="p-title"
         onClose={result.close}
         onKeyDown={keyDown}
+        contentRef={fade}
       >
-        <div className="pair-box">
-          <div className="pair-in" ref={fade}>
-            <EvidencePanel
-              row={result.row}
-              workflowKey={result.pick.key}
-              stats={stats[result.pick.key]}
-              sequence={result.sequence}
-              onStep={result.step}
-              onSelectCampaign={(campaign) =>
-                result.open(campaign, result.pick!.key)
-              }
-              onClose={result.close}
-            />
-          </div>
-        </div>
+        <EvidencePanel
+          row={result.row}
+          workflowKey={result.pick.key}
+          stats={stats[result.pick.key]}
+          sequence={result.sequence}
+          onStep={result.step}
+          onSelectCampaign={(campaign) =>
+            result.open(campaign, result.pick!.key)
+          }
+          onClose={result.close}
+        />
       </EvidenceDrawer>
     );
   return (
