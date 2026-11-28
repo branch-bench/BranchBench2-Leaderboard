@@ -54,11 +54,11 @@ test('shows only the paper branch operations and engine condition grid', async (
   ).toBeVisible();
   await expect(headers.nth(0)).toHaveAccessibleName('Condition');
   await expect(headers.nth(1)).toHaveAccessibleName(
-    /Dolt v1.0, Simulation enabled/,
+    /Dolt v1.0, Branch fallbacks allowed/,
   );
   await expect(headers.nth(2)).toHaveAccessibleName(/Dolt v1.0, Native only/);
   await expect(headers.nth(3)).toHaveAccessibleName(
-    /Doltgres v1.0, Simulation enabled/,
+    /Doltgres v1.0, Branch fallbacks allowed/,
   );
   const branch = heatmap.getByRole('rowgroup', { name: 'branch' });
   await expect(branch).toContainText('data size (warehouses)');

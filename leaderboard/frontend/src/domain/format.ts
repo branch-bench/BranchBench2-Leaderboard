@@ -7,6 +7,12 @@ export const ordinal = (n: number) =>
   `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 export const capitalize = (text: string) =>
   text.replace(/^./, (first) => first.toUpperCase());
+export const branchModeLabel = (nativeOnly: unknown) =>
+  nativeOnly === true
+    ? 'Native only'
+    : nativeOnly === false
+      ? 'Branch fallbacks allowed'
+      : 'Not recorded';
 /** A time in seconds with three to six decimals and no unit, as the Microbench tables print it. */
 export const figure = (value: number) =>
   value.toLocaleString('en-US', {

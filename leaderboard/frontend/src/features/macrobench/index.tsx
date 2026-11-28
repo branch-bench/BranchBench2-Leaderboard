@@ -56,13 +56,18 @@ function MacroBoard() {
     tableStats = preview ? statsFor(records, keys) : stats,
     matching = records.filter((row) => matchesSearch(row, search)),
     campaigns = matching.filter((row) => 'attempts' in row),
-    shown = new Set(campaigns),
+    shown = new Set(matching),
     rows = orderBy(matching, tableStats[rank], macro.rankDesc),
     result = useResult({ rows: campaigns, stats, sourceId: cellId }),
     archive = useCellEvidence<ArchiveRun>('archive-evidence-title'),
     [hover, setHover] = useState<string | null>(null),
     [pin, setPin] = useState<string | null>(null);
   const archived = archive.selection;
+  const leader = preview
+    ? tableStats[rank].timed.find((entry) => shown.has(entry.campaign))
+        ?.campaign
+    : null;
+  const leadingRun = leader && 'runs' in leader ? leader.runs.get(rank) : null;
   const archiveId = archived ? archiveRowId(archived) : null;
   const visibleArchive =
     archived && matching.some((row) => 'id' in row && row.id === archiveId)
@@ -110,7 +115,8 @@ function MacroBoard() {
         ),
       ),
     ),
-    sample = tableStats[rank].fastest;
+    sample = tableStats[rank].fastest,
+    slowest = tableStats[rank].timed.at(-1)?.time;
   const empty =
     !preview && !selection.onHost.length ? (
       'No macrobenchmark results for this host configuration. Select another host configuration.'
@@ -175,6 +181,8 @@ function MacroBoard() {
               {preview
                 ? 'Recorded wall-clock seconds from one archived run per system and workflow. Only completed runs with passing recorded checks receive a time.'
                 : 'Wall-clock completion time in seconds. One run per system and workflow, from the latest matching campaign by default. Only verified results receive a time.'}
+              {preview?.fallbacks &&
+                ' Branch fallbacks use the real database when it has no native operation.'}
             </p>
             <BoardControls showFilters={!preview} />
           </div>
@@ -221,14 +229,25 @@ function MacroBoard() {
         {visibleArchive && (
           <ArchiveEvidencePanel run={visibleArchive} onClose={archive.close} />
         )}
-        {!preview && (
+        {!visibleArchive && (
           <PairedPanel
             result={result}
             stats={stats}
             shown={shown}
+            archiveLead={
+              preview
+                ? leadingRun
+                  ? {
+                      system: leadingRun.system,
+                      time: leadingRun.elapsed_sec,
+                      open: (opener) => archive.open(leadingRun, opener),
+                    }
+                  : null
+                : undefined
+            }
             workflowKey={rank}
             onStepWorkflow={stepWorkflow}
-            onRank={toRanking}
+            onRank={preview ? undefined : toRanking}
           />
         )}
         <div className="below">
@@ -236,17 +255,23 @@ function MacroBoard() {
             <div className="key" aria-label="Key">
               <p>
                 <Ramp />
-                Five color steps per column. Darker cells are faster.
+                Wall-clock time (s). Each workflow has its own color scale.
+                Darker cells are faster within that workflow.
               </p>
               <p>
                 <span className="plate-chip" aria-hidden="true" />
                 The blue column is sorted. Select a column title to sort by it.
                 Select it again to reverse the order.
               </p>
-              {sample !== null && (
-                <p>
-                  <b className="ex">{fixed(sample)}</b>Fastest in its column
-                </p>
+              {sample !== null &&
+                slowest !== undefined &&
+                tableStats[rank].timed.length > 1 && (
+                  <p>
+                    {workflow(rank).name}: {fixed(sample)} to {fixed(slowest)} s
+                  </p>
+                )}
+              {rows.some((row) => !tableStats[rank].rank.has(row)) && (
+                <p>— means no rank in the sorted workflow.</p>
               )}
               {missing.length > 0 && (
                 <p className="st-key">
@@ -260,11 +285,11 @@ function MacroBoard() {
             </div>
           )}
         </div>
-        {!preview && group.rows.length > 0 && (
+        {records.length > 0 && (
           <RankChart
-            rows={group.rows}
+            rows={records}
             shown={shown}
-            stats={stats}
+            stats={tableStats}
             sorted={rank}
             hover={hover}
             pin={pin}

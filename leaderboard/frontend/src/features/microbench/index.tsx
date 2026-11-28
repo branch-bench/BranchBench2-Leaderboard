@@ -11,6 +11,7 @@ import { ScrollRegion } from '../../components/scroll-region';
 import { StatusChip } from '../../components/status';
 import type { PublishedRecord } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
+import { branchModeLabel } from '../../domain/format';
 import { heatColumn } from '../../domain/heat';
 import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
@@ -39,9 +40,6 @@ export { MicroMethodology } from './methodology';
 const number = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 3,
 });
-
-const modeLabel = (nativeOnly: boolean) =>
-  nativeOnly ? 'Native only' : 'Simulation enabled';
 
 /** The timed unit of a condition: one call, or one whole batch for the concurrent delete. */
 const timedUnit = (measurement: Measurement) =>
@@ -194,7 +192,7 @@ function EvidencePanel({
                   : `${storageScopeText(measurement)} ${count(point.storage.n ?? 0, 'reading')}.`,
               ],
               ['Data size', `R = ${record.scale}`],
-              ['Mode', modeLabel(record.native_only)],
+              ['Mode', branchModeLabel(record.native_only)],
               ['Version', record.version],
             ]}
           />
@@ -354,11 +352,11 @@ function OperationHeatmap({
                   <th
                     scope="col"
                     key={key}
-                    aria-label={`${record.system} v${record.version}, ${modeLabel(record.native_only)}${showMachine ? `, ${record.machine}` : ''}, ${sampling}`}
+                    aria-label={`${record.system} v${record.version}, ${branchModeLabel(record.native_only)}${showMachine ? `, ${record.machine}` : ''}, ${sampling}`}
                   >
                     <span>{record.system}</span>
                     <small>
-                      v{record.version} · {modeLabel(record.native_only)}
+                      v{record.version} · {branchModeLabel(record.native_only)}
                       {showMachine ? `, ${record.machine}` : ''}
                     </small>
                     <small>{sampling}</small>
@@ -500,6 +498,8 @@ export function MicrobenchView() {
           <p className="micro-source">
             Source: verified <code>microbench.verbs</code> records from the
             pinned BranchBench2 engine.
+            {records.some((record) => !record.native_only) &&
+              ' Branch fallbacks use the real database when it has no native operation.'}
           </p>
         </div>
         <div className="micro-table-actions">

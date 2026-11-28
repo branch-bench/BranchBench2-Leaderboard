@@ -1,7 +1,7 @@
 import { ordinal } from '../../domain/format';
 import { count, spoken, type Stats } from './board';
-import { completion } from './domain';
-import type { MacroRecord, WorkflowKey } from './types';
+import { timetableSeconds } from './domain';
+import type { TimetableRow, WorkflowKey } from './types';
 
 export type Mode = 'rank' | 'gap';
 export const TOP = 64,
@@ -10,12 +10,12 @@ const GAPS = [1.5, 2, 3, 4, 6, 8, 10, 15, 20];
 
 /**
  * The chart's vertical positions. Rank puts each system one row per place; Gap to fastest puts it on a log scale of its
- * time over the fastest time. A system without a verified attempt drops to the lane below the ranks.
+ * time over the fastest time. A system without a plotted time drops to the lane below the ranks.
  */
-export function rankScale(
-  rows: readonly MacroRecord[],
+export function rankScale<Row extends TimetableRow>(
+  rows: readonly Row[],
   keys: readonly WorkflowKey[],
-  stats: Readonly<Record<WorkflowKey, Stats>>,
+  stats: Readonly<Record<WorkflowKey, Stats<Row>>>,
 ) {
   const lane = TOP + rows.length * ROW + 24,
     lows = keys.map((key) => stats[key].fastest);
@@ -35,7 +35,7 @@ export function rankScale(
   const target = (mode: Mode) =>
     rows.map((row) =>
       keys.map((key, c) => {
-        const time = completion(row, key),
+        const time = timetableSeconds(row, key),
           low = lows[c];
         if (time === null || low === null) return lane;
         return mode === 'rank'
@@ -54,16 +54,16 @@ export function rankScale(
   };
 }
 
-/** Where each right-hand name sits: beside its last dot, at least 15px apart in the gap view, and stacked in the lane without a verified time. */
-export function rightLabels(
-  rows: readonly MacroRecord[],
+/** Where each right-hand name sits: beside its last dot, at least 15px apart in gap view, or in the lane. */
+export function rightLabels<Row extends TimetableRow>(
+  rows: readonly Row[],
   ys: readonly (readonly number[])[],
   last: number,
-  inLane: readonly MacroRecord[],
+  inLane: readonly Row[],
   lane: number,
   mode: Mode,
-): ReadonlyMap<MacroRecord, number> {
-  const placed = new Map<MacroRecord, number>();
+): ReadonlyMap<Row, number> {
+  const placed = new Map<Row, number>();
   rows
     .map((row, i) => [row, (ys[i]?.[last] ?? lane) + 4] as const)
     .filter(([row]) => !inLane.includes(row))
@@ -78,7 +78,7 @@ export function rightLabels(
 }
 
 /** One sentence that reads the followed system's rank or gap in every workflow. */
-export function storyText({
+export function storyText<Row extends TimetableRow>({
   focus,
   leader,
   keys,
@@ -86,22 +86,29 @@ export function storyText({
   stats,
   mode,
   sortedName,
+  preview = false,
 }: {
-  focus: MacroRecord | null;
+  focus: Row | null;
   /** The sorted workflow's fastest system while nothing is followed, which the story introduces. */
-  leader: MacroRecord | null;
+  leader: Row | null;
   keys: readonly WorkflowKey[];
   lows: readonly (number | null)[];
-  stats: Readonly<Record<WorkflowKey, Stats>>;
+  stats: Readonly<Record<WorkflowKey, Stats<Row>>>;
   mode: Mode;
   sortedName: string;
+  preview?: boolean;
 }) {
-  if (!focus) return 'No system has a verified attempt to compare.';
+  if (!focus)
+    return preview
+      ? 'No system has an archive time to compare.'
+      : 'No system has a verified attempt to compare.';
   const each = keys.map((key, c) => {
-    const time = completion(focus, key),
+    const time = timetableSeconds(focus, key),
       low = lows[c];
     return time === null || !low
-      ? 'no verified time'
+      ? preview
+        ? 'no preview time'
+        : 'no verified time'
       : mode === 'rank'
         ? ordinal(stats[key].rank.get(focus) ?? 0)
         : `×${(time / low).toFixed(2)}`;

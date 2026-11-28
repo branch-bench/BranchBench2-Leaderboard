@@ -285,6 +285,33 @@ export const statusKind = (attempt: Attempt): StatusKind => {
 export const outcomeLabel = (attempt: Attempt) =>
   STATUS_LABELS[statusKind(attempt)];
 
+/** The outcome shown when the heatmap and its chart have no time for a cell. */
+export function timetableStatus(
+  row: TimetableRow,
+  key: WorkflowKey,
+): { kind: StatusKind; label: string; reason?: string } | null {
+  if ('attempts' in row) {
+    const attempt = row.attempts[key];
+    return {
+      kind: statusKind(attempt),
+      label: outcomeLabel(attempt),
+      reason: attempt.outcome.reasons[0],
+    };
+  }
+  const run = row.runs.get(key);
+  if (!run) return null;
+  const outcome = evidenceOutcome(run.evidence),
+    kind =
+      outcome === 'invariant_failed'
+        ? 'failed'
+        : outcome === 'unsupported'
+          ? 'unsupported'
+          : run.evidence.timed_out === true
+            ? 'timed_out'
+            : 'incomplete';
+  return { kind, label: PAPER_OUTCOMES[outcome] };
+}
+
 export const analysisWorkerTime = (campaign: MacroRecord, key: WorkflowKey) =>
   workerTime.safeParse(campaign.attempts[key].evidence?.worker_time).data ??
   null;

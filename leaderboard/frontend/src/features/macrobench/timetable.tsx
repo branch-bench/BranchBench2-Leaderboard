@@ -4,13 +4,7 @@ import { SystemName } from '../../components/marks';
 import { StatusChip } from '../../components/status';
 import { useTip } from '../../components/tip';
 import { fixed, ordinal } from '../../domain/format';
-import {
-  evidenceOutcome,
-  outcomeLabel,
-  PAPER_OUTCOMES,
-  statusKind,
-  timetableSeconds,
-} from './domain';
+import { timetableSeconds, timetableStatus } from './domain';
 import {
   cellId,
   heatFor,
@@ -118,6 +112,7 @@ export function Timetable<Row extends TimetableRow>({
           </th>
           {keys.map((key) => {
             const spec = workflow(key),
+              columnTitle = `${spec.name} (s)`,
               on = key === sorted,
               order = descending ? 'Slowest first' : 'Fastest first';
             return (
@@ -135,8 +130,8 @@ export function Timetable<Row extends TimetableRow>({
                   id={`sort-${key}`}
                   aria-label={
                     on
-                      ? `${spec.name} ${order.toLowerCase()}. Reverse the order`
-                      : `Sort by ${spec.name}`
+                      ? `${columnTitle} ${order.toLowerCase()}. Reverse the order`
+                      : `Sort by ${columnTitle}`
                   }
                   onClick={() => onSort(key)}
                 >
@@ -144,6 +139,7 @@ export function Timetable<Row extends TimetableRow>({
                     <span key={line} className="hd-line">
                       {index > 0 && ' '}
                       {line}
+                      {index === spec.head.length - 1 && ' (s)'}
                     </span>
                   ))}
                   {on && (
@@ -163,7 +159,11 @@ export function Timetable<Row extends TimetableRow>({
       <tbody ref={body}>
         {rows.map((row) => {
           const id = tableRowId(row),
-            rank = stats[sorted].rank.get(row);
+            rank = stats[sorted].rank.get(row),
+            noRank =
+              rank === undefined
+                ? `Not ranked: ${timetableStatus(row, sorted)?.label ?? 'Not recorded'}`
+                : undefined;
           return (
             <tr
               key={id}
@@ -177,7 +177,9 @@ export function Timetable<Row extends TimetableRow>({
               onPointerEnter={() => onHover(id)}
               onPointerLeave={() => onHover(null)}
             >
-              <td className="rank">{rank ?? ''}</td>
+              <td className="rank" aria-label={noRank} title={noRank}>
+                {rank ?? '—'}
+              </td>
               <th scope="row" className="sys">
                 {'attempts' in row ? (
                   <SystemName row={row} />
@@ -190,9 +192,8 @@ export function Timetable<Row extends TimetableRow>({
                   name = workflow(key).name,
                   open = selected?.id === rowKey(row) && selected.key === key;
                 if (time === null) {
-                  const attempt = 'attempts' in row ? row.attempts[key] : null;
-                  const run = 'runs' in row ? row.runs.get(key) : null;
-                  if (!attempt && !run)
+                  const status = timetableStatus(row, key);
+                  if (!status)
                     return (
                       <td key={key} className="tile na">
                         <span className="cell" aria-label="Not recorded">
@@ -200,20 +201,7 @@ export function Timetable<Row extends TimetableRow>({
                         </span>
                       </td>
                     );
-                  const outcome = evidenceOutcome(run?.evidence);
-                  const kind = attempt
-                    ? statusKind(attempt)
-                    : outcome === 'invariant_failed'
-                      ? 'failed'
-                      : outcome === 'unsupported'
-                        ? 'unsupported'
-                        : run?.evidence.timed_out === true
-                          ? 'timed_out'
-                          : 'incomplete';
-                  const reason = attempt?.outcome.reasons[0],
-                    label = attempt
-                      ? outcomeLabel(attempt)
-                      : PAPER_OUTCOMES[outcome];
+                  const { kind, reason, label } = status;
                   return (
                     <td key={key} className="tile na">
                       <button
@@ -233,7 +221,10 @@ export function Timetable<Row extends TimetableRow>({
                           </>
                         ))}
                       >
-                        <StatusChip kind={kind} />
+                        <StatusChip
+                          kind={kind}
+                          word={kind === 'timed_out' ? undefined : label}
+                        />
                       </button>
                     </td>
                   );

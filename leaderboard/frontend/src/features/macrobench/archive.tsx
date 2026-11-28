@@ -1,6 +1,6 @@
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
-import { fixed, fmt } from '../../domain/format';
+import { branchModeLabel, fixed, fmt } from '../../domain/format';
 import { Disclosure } from './attempt';
 import {
   branchCallCount,
@@ -83,14 +83,7 @@ export function ArchiveEvidencePanel({
                 'Setup time',
                 typeof setup === 'number' ? `${fixed(setup)} s` : NOT_RECORDED,
               ],
-              [
-                'Mode',
-                evidence.native_only === true
-                  ? 'Native only'
-                  : evidence.native_only === false
-                    ? 'Simulation enabled'
-                    : NOT_RECORDED,
-              ],
+              ['Mode', branchModeLabel(evidence.native_only)],
               [
                 'Unsupported operations',
                 unsupported.length ? unsupported.join(', ') : 'None reported',

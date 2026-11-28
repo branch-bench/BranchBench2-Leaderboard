@@ -1,26 +1,23 @@
 import type { Bootstrap } from '../../data/types';
+import { branchModeLabel } from '../../domain/format';
 import type { ArchiveRow, ArchiveRun, WorkflowKey } from './types';
 
-function mode(run: ArchiveRun) {
-  const native = run.evidence.native_only;
-  return native === true
-    ? 'Native only'
-    : native === false
-      ? 'Simulation enabled'
-      : 'Mode not recorded';
-}
-
-const sourceOf = (run: ArchiveRun) => `${run.archive}/${mode(run)}`;
+const sourceOf = (run: ArchiveRun) =>
+  `${run.archive}/${run.evidence.native_only === true ? 'native' : run.evidence.native_only === false ? 'fallbacks' : 'unknown'}`;
 
 export function archiveOptions(bootstrap: Bootstrap) {
   if (bootstrap.phase !== 'local') return [];
   return [
     ...new Map(bootstrap.macroArchive.map((run) => [sourceOf(run), run])),
-  ].map(([value, run]) => ({
-    value,
-    label: `BB2 archive: ${run.archive} (${mode(run)})`,
-    mode: mode(run),
-  }));
+  ].map(([value, run]) => {
+    const mode = branchModeLabel(run.evidence.native_only);
+    return {
+      value,
+      label: `BB2 archive: ${run.archive} (${mode})`,
+      mode,
+      fallbacks: run.evidence.native_only === false,
+    };
+  });
 }
 
 export const archiveRowId = (run: ArchiveRun) =>

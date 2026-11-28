@@ -14,11 +14,10 @@ import { useTip } from '../../components/tip';
 import { capitalize, fixed, ordinal } from '../../domain/format';
 import {
   analysisWorkerTime,
-  completion,
-  outcomeLabel,
-  statusKind,
+  timetableSeconds,
+  timetableStatus,
 } from './domain';
-import { heatFor, type Stats } from './board';
+import { heatFor, tableRowId, type Stats } from './board';
 import { useCatalog } from './hooks';
 import {
   rankScale,
@@ -26,7 +25,7 @@ import {
   storyText,
   type Mode,
 } from './rankchart-layout';
-import type { MacroRecord, WorkflowKey } from './types';
+import type { TimetableRow, WorkflowKey } from './types';
 
 interface Geometry {
   readonly width: number;
@@ -183,32 +182,34 @@ function useEntrance(box: RefObject<HTMLDivElement | null>, last: number) {
 }
 
 /** The tooltip of one dot: rank, time and gap, and the split of worker time between branch and data operations. */
-function DotTip({
+function DotTip<Row extends TimetableRow>({
   row,
   name,
   stats,
   low,
   workflowKey,
 }: {
-  row: MacroRecord;
+  row: Row;
   name: string;
-  stats: Stats;
+  stats: Stats<Row>;
   low: number | null;
   workflowKey: WorkflowKey;
 }) {
-  const time = completion(row, workflowKey),
-    attempt = row.attempts[workflowKey];
-  if (time === null)
+  const time = timetableSeconds(row, workflowKey);
+  if (time === null) {
+    const status = timetableStatus(row, workflowKey);
     return (
       <>
         <b>
           {row.system}, {name}
         </b>
-        {outcomeLabel(attempt)}.
-        {attempt.outcome.reasons[0] ? ` ${attempt.outcome.reasons[0]}` : ''}
+        {status?.label ?? 'Not recorded'}.
+        {status?.reason ? ` ${status.reason}` : ''}
       </>
     );
-  const worker = analysisWorkerTime(row, workflowKey),
+  }
+  const worker =
+      'attempts' in row ? analysisWorkerTime(row, workflowKey) : null,
     total = worker ? worker.branch_sec + worker.data_sec : 0;
   return (
     <>
@@ -249,7 +250,7 @@ function DotTip({
  * System rank by workflow: each system is one line through its rank in every workflow, with names at both ends and each
  * dot in its cell's ColorBrewer class. Rank and Gap to fastest morph into each other, and the chart draws itself once.
  */
-export function RankChart({
+export function RankChart<Row extends TimetableRow>({
   rows,
   shown,
   stats,
@@ -259,9 +260,9 @@ export function RankChart({
   onHover,
   onPin,
 }: {
-  rows: readonly MacroRecord[];
-  shown: ReadonlySet<MacroRecord>;
-  stats: Readonly<Record<WorkflowKey, Stats>>;
+  rows: readonly Row[];
+  shown: ReadonlySet<Row>;
+  stats: Readonly<Record<WorkflowKey, Stats<Row>>>;
   sorted: WorkflowKey;
   hover: string | null;
   pin: string | null;
@@ -275,7 +276,7 @@ export function RankChart({
     scale = rankScale(rows, keys, stats),
     heat = heatFor(rows, keys),
     { lane, height, lows } = scale,
-    shape = `${rows.map((row) => row.campaign_id).join()}|${keys.join()}`;
+    shape = `${rows.map(tableRowId).join()}|${keys.join()}`;
   const { mode, ys, switchTo } = useMorph(scale.target, shape),
     geometry = useColumnGeometry(box, keys.length, shape);
   useEntrance(box, last);
@@ -286,8 +287,9 @@ export function RankChart({
   };
 
   const leader = stats[sorted].timed[0]?.campaign ?? null,
-    focusId = hover ?? pin ?? leader?.campaign_id ?? null,
-    focus = rows.find((row) => row.campaign_id === focusId) ?? null;
+    focusId = hover ?? pin ?? (leader && tableRowId(leader)),
+    focus = rows.find((row) => tableRowId(row) === focusId) ?? null,
+    preview = rows.some((row) => 'runs' in row);
   const story = storyText({
     focus,
     leader: hover === null && pin === null ? leader : null,
@@ -296,6 +298,7 @@ export function RankChart({
     stats,
     mode,
     sortedName: workflow(sorted).name,
+    preview,
   });
 
   const xs = geometry?.xs ?? keys.map((_, c) => 180 + c * 120),
@@ -304,10 +307,10 @@ export function RankChart({
     band =
       keys.length > 1 ? Math.min(112, (xs[1] ?? 0) - (xs[0] ?? 0) - 10) : 112;
   const laneLeft = rows.filter(
-      (row) => completion(row, keys[0] ?? '') === null,
+      (row) => timetableSeconds(row, keys[0] ?? '') === null,
     ),
     laneRight = rows.filter(
-      (row) => completion(row, keys[last] ?? '') === null,
+      (row) => timetableSeconds(row, keys[last] ?? '') === null,
     ),
     rightY = rightLabels(rows, ys, last, laneRight, lane, mode);
   const toggle = (id: string) => onPin(pin === id ? null : id);
@@ -316,8 +319,8 @@ export function RankChart({
     .map((row, i) => ({ row, i }))
     .sort(
       (a, b) =>
-        Number(a.row.campaign_id === focusId) -
-        Number(b.row.campaign_id === focusId),
+        Number(tableRowId(a.row) === focusId) -
+        Number(tableRowId(b.row) === focusId),
     );
 
   return (
@@ -413,13 +416,13 @@ export function RankChart({
             y={lane + 4}
             textAnchor="end"
           >
-            No verified attempt
+            {preview ? 'No preview time' : 'No verified attempt'}
           </text>
           {order.map(({ row, i }) => {
-            const id = row.campaign_id,
+            const id = tableRowId(row),
               line = ys[i] ?? [],
               y = (c: number) => (line[c] ?? lane).toFixed(1),
-              timed = keys.map((key) => completion(row, key) !== null),
+              times = keys.map((key) => timetableSeconds(row, key)),
               keyDown = (event: KeyboardEvent) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
                 event.preventDefault();
@@ -447,7 +450,9 @@ export function RankChart({
                     <g key={key}>
                       <path
                         className={
-                          timed[c] && timed[c + 1] ? 'seg' : 'seg lane'
+                          times[c] !== null && times[c + 1] !== null
+                            ? 'seg'
+                            : 'seg lane'
                         }
                         d={d}
                       />
@@ -456,7 +461,7 @@ export function RankChart({
                   );
                 })}
                 {keys.map((key, c) => {
-                  const time = completion(row, key),
+                  const time = times[c],
                     place = stats[key].rank.get(row) ?? rows.length,
                     help = tip.target(() => (
                       <DotTip
@@ -480,7 +485,8 @@ export function RankChart({
                         {...help}
                       />
                     );
-                  const kind = statusKind(row.attempts[key]);
+                  const kind =
+                    timetableStatus(row, key)?.kind ?? 'not_applicable';
                   return (
                     <g
                       key={key}
@@ -496,7 +502,7 @@ export function RankChart({
                   );
                 })}
                 {keys.map((key, c) => {
-                  const time = completion(row, key),
+                  const time = times[c],
                     low = lows[c];
                   return (
                     <text
@@ -553,7 +559,10 @@ export function RankChart({
           Each dot takes the colour of its cell in the table
         </p>
         <p>Point at a line, a name or a table row to follow one system</p>
-        <p>Dashed: no verified attempt in that workflow</p>
+        <p>
+          Dashed: {preview ? 'no preview time' : 'no verified attempt'} in that
+          workflow
+        </p>
       </div>
     </section>
   );

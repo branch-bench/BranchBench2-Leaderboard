@@ -19,23 +19,29 @@ import { count, type Stats } from './board';
 import { CampaignDetails } from './campaign';
 import { useCatalog } from './hooks';
 import { useCrossfade, type Result } from './result';
-import type { MacroRecord, WorkflowKey } from './types';
+import type { MacroRecord, TimetableRow, WorkflowKey } from './types';
+
+interface WorkflowLead {
+  readonly system: string;
+  readonly time: number;
+  readonly open: (opener: HTMLButtonElement) => void;
+}
 
 /** The sorted workflow above the table: its branch history, procedure, and fastest result. */
 function WorkflowPanel({
   workflowKey,
   best,
   detail,
+  preview,
   onStep,
-  onOpen,
   onRank,
 }: {
   workflowKey: WorkflowKey;
   /** The fastest result among the rows on screen, so its evidence can always open. */
-  best: Stats['timed'][number] | undefined;
+  best: WorkflowLead | null;
   detail: boolean;
+  preview: boolean;
   onStep: (direction: 1 | -1) => void;
-  onOpen: (row: MacroRecord) => void;
   onRank?: () => void;
 }) {
   const { keys, workflow } = useCatalog(),
@@ -84,14 +90,15 @@ function WorkflowPanel({
               <>
                 <p className="best-rank">1st place</p>
                 <p className="best-label">Wall-clock elapsed time</p>
-                <p className="best-system">{best.campaign.system}</p>
+                <p className="best-system">{best.system}</p>
                 <p className="best-reading">
                   {fixed(best.time)} <span>s</span>
                 </p>
                 <button
                   type="button"
                   className="link"
-                  onClick={() => onOpen(best.campaign)}
+                  id="workflow-leading-evidence"
+                  onClick={(event) => best.open(event.currentTarget)}
                 >
                   View invariant-check results
                 </button>
@@ -102,15 +109,23 @@ function WorkflowPanel({
               </>
             ) : (
               <p className="best-empty">
-                No system on screen has a verified attempt at this workflow.
+                {preview
+                  ? 'No system on screen has a preview time for this workflow.'
+                  : 'No system on screen has a verified attempt at this workflow.'}
               </p>
             )}
           </div>
           <div className="actions">
             {scenarioStepper}
-            <button type="button" className="btn rank-action" onClick={onRank}>
-              End-to-end performance
-            </button>
+            {onRank && (
+              <button
+                type="button"
+                className="btn rank-action"
+                onClick={onRank}
+              >
+                End-to-end performance
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -337,6 +352,7 @@ export function PairedPanel({
   result,
   stats,
   shown,
+  archiveLead,
   workflowKey,
   detail = false,
   onStepWorkflow,
@@ -345,12 +361,26 @@ export function PairedPanel({
   result: Result;
   stats: Readonly<Record<WorkflowKey, Stats>>;
   /** The rows on screen, among which the panel names the fastest. */
-  shown: ReadonlySet<MacroRecord>;
+  shown: ReadonlySet<TimetableRow>;
+  archiveLead?: WorkflowLead | null;
   workflowKey: WorkflowKey;
   detail?: boolean;
   onStepWorkflow: (direction: 1 | -1) => void;
   onRank?: () => void;
 }) {
+  const leading = stats[workflowKey].timed.find((entry) =>
+    shown.has(entry.campaign),
+  );
+  const lead =
+    archiveLead === undefined
+      ? leading
+        ? {
+            system: leading.campaign.system,
+            time: leading.time,
+            open: () => result.open(leading.campaign, workflowKey),
+          }
+        : null
+      : archiveLead;
   const fade = useCrossfade(
     result.pick
       ? `ev-${result.pick.id}-${result.pick.key}`
@@ -390,12 +420,10 @@ export function PairedPanel({
           <div className="pair-in" key="wf" ref={fade}>
             <WorkflowPanel
               workflowKey={workflowKey}
-              best={stats[workflowKey].timed.find((entry) =>
-                shown.has(entry.campaign),
-              )}
+              best={lead}
               detail={detail}
+              preview={archiveLead !== undefined}
               onStep={onStepWorkflow}
-              onOpen={(row) => result.open(row, workflowKey)}
               onRank={onRank}
             />
           </div>

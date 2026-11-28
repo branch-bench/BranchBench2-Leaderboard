@@ -664,7 +664,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
     .locator('#macro-table button.cell[id$="-rl_env"]')
     .innerText();
   for (const [key, name] of Object.entries(extra)) {
-    await expect(page.locator(`#sort-${key}`)).toHaveText(name);
+    await expect(page.locator(`#sort-${key}`)).toHaveText(`${name} (s)`);
     await expect(
       page.locator(`#macro-table button.cell[id$="-${key}"]`),
     ).toHaveText(copied);
@@ -769,13 +769,13 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
           row.querySelector('.nm')?.textContent ?? '',
         ]),
       );
-  await expect(head).toHaveAccessibleName('Sort by Operations agent');
+  await expect(head).toHaveAccessibleName('Sort by Operations agent (s)');
   await head.click();
   await expect(plate).toContainText('Operations agent');
   await expect(head.locator('.head-order')).toHaveText('Fastest first');
   await expect(plate).toHaveAttribute('aria-sort', 'ascending');
   await expect(head).toHaveAccessibleName(
-    'Operations agent fastest first. Reverse the order',
+    'Operations agent (s) fastest first. Reverse the order',
   );
   await expect(head).toBeFocused();
   await expect(page.locator('#p-title')).toHaveText('Operations agent');
@@ -790,13 +790,13 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
     '5',
     '6',
     '7',
-    '',
+    '—',
   ]);
   await head.click();
   await expect(plate).toHaveAttribute('aria-sort', 'descending');
   await expect(head.locator('.head-order')).toHaveText('Slowest first');
   await expect(head).toHaveAccessibleName(
-    'Operations agent slowest first. Reverse the order',
+    'Operations agent (s) slowest first. Reverse the order',
   );
   await expect(page).toHaveURL(/order=desc/);
   const descending = await order();
@@ -914,6 +914,20 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   );
   await expect(table.getByRole('rowheader')).toHaveCount(3);
   await expect(
+    table.locator('thead th.wf button').filter({ hasText: '(s)' }),
+  ).toHaveCount(6);
+  await expect(page.locator('.workflow-summary .diagram')).toBeVisible();
+  const chart = page.locator('.ranks');
+  await expect(
+    chart.getByRole('heading', { name: 'System rank by workflow' }),
+  ).toBeVisible();
+  await expect(chart.locator('g.sys circle.dot')).toHaveCount(3);
+  await expect(chart.locator('g.sys .ico.bad')).toHaveCount(1);
+  await chart
+    .getByRole('button', { name: 'Gap to fastest', exact: true })
+    .click();
+  await expect(chart.locator('.rk')).toHaveClass(/mode-gap/);
+  await expect(
     page.getByRole('heading', { name: 'Imported engine runs' }),
   ).toHaveCount(0);
   const dolt = table.getByRole('button', {
@@ -928,6 +942,13 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(dolt.locator('..')).toHaveClass(/\bh1\b/);
   await expect(doltgres.locator('..')).toHaveClass(/\bh5\b/);
   await expect(failed.locator('..')).toHaveClass('tile na');
+  await table.locator('#sort-ops_agent').click();
+  await expect(
+    table.getByRole('row', { name: /Neon/ }).locator('td.rank'),
+  ).toHaveText('—');
+  await expect(
+    table.getByRole('row', { name: /Neon/ }).locator('td.rank'),
+  ).toHaveAccessibleName('Not ranked: Failed invariant');
   await expect(
     table.getByRole('row', { name: /Neon/ }).locator('td.na'),
   ).toHaveCount(6);
@@ -936,7 +957,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('Recorded wall-clock elapsed time');
   await expect(sidebar).toContainText('Invariant checks10 of 10 passed');
-  await expect(sidebar).toContainText('ModeSimulation enabled');
+  await expect(sidebar).toContainText('ModeBranch fallbacks allowed');
   await expect(
     sidebar.getByRole('link', { name: /Original engine summary JSON/ }),
   ).toHaveAttribute(
