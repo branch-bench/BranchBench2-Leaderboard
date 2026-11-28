@@ -120,6 +120,39 @@ class Throughput(unittest.TestCase):
                 self.assertTrue(any(reason in problem for problem in point_problems(changed, CALLS)),
                                 point_problems(changed, CALLS))
 
+    def test_a_call_that_failed_before_it_was_timed_does_not_distort_the_point(self):
+        ok = overlapping_calls(1)[:9]
+        # A call that failed while connecting has a row without timestamps.
+        unclocked = [*ok, Call(False, 0.0, 0.0, 0.0)]
+        measured = summarize_point("point_read", 1, CALLS, 100, unclocked, 1.02, engine_summary(unclocked, 1.02), "database")
+        self.assertAlmostEqual(measured["raw"]["span_sec"], 0.9)
+        self.assertEqual((measured["successful"], measured["failed"], measured["raw"]["failed_calls"]), (9, 1, 1))
+        self.assertEqual(point_problems(measured, CALLS), [])
+        # A call that raised before it reached the database left no row; the engine counted it.
+        raised = summarize_point("point_read", 1, CALLS, 100, ok, 1.02, {**engine_summary(ok, 1.02), "failed_ops": 1}, "database")
+        self.assertEqual((raised["successful"], raised["failed"], raised["raw"]["failed_calls"]), (9, 1, 0))
+        self.assertEqual(point_problems(raised, CALLS), [])
+        # One call inside one clock tick has a zero span and is still a measurement.
+        single = [Call(True, 0.001, 100.0, 100.0)]
+        instant = summarize_point("point_read", 1, 1, 100, single, 0.01, engine_summary(single, 0.01), "database")
+        self.assertEqual(point_problems(instant, 1), [])
+
+    def test_a_point_must_name_its_own_operation_and_agree_with_every_count(self):
+        good = point(clients=1, interval=1.02, grow=4096)
+        cases = {
+            "does not name its own operation and client count": {"operation": "range_update"},
+            "does not name its own operation and client count ": {"id": "point_read:clients=8"},
+            "failed calls disagree with the raw rows or the engine summary": {"raw": {**good["raw"], "failed_calls": 99}},
+            "failed calls disagree with the raw rows or the engine summary ": {"engine": {**good["engine"], "failed_ops": 3}},
+            "summed latency is not the sum of its samples": {"summed_latency_sec": None},
+            "summed latency is not the sum of its samples ": {"summed_latency_sec": 99.0},
+            "storage change is malformed": {"storage": {**good["storage"], "min": float("-inf"), "max": float("inf")}},
+        }
+        for reason, changed in cases.items():
+            with self.subTest(reason):
+                problems = point_problems({**good, **changed}, CALLS)
+                self.assertTrue(any(reason.strip() in problem for problem in problems), problems)
+
     def test_a_point_without_a_successful_call_or_without_evidence_is_not_verified(self):
         calls = overlapping_calls(1, failed=CALLS)
         empty = summarize_point("point_update", 1, CALLS, 100, calls, 1.0, engine_summary(calls, 1.0))
@@ -176,6 +209,8 @@ class Contract(Board):
             "throughput is not successful calls per second": {"points": [good["points"][0], slow, *good["points"][2:]]},
             "range size differs from the workload": {"points": [{**good["points"][0], "range_size": 100}, *good["points"][1:]]},
             "outcome is not verified": {"outcome": {"status": "unverified", "reasons": ["tracked sources changed during the run"]}},
+            "environment must hold cpu, cpus and memory_bytes, each known or null": {
+                "environment": {"cpu": 123, "cpus": "8", "memory_bytes": -1}},
         }
         for reason, changes in cases.items():
             with self.subTest(reason):
@@ -184,6 +219,23 @@ class Contract(Board):
         other = self.board / "dolt_mysql" / "dataops" / "20261127" / "bb_ffffffff.json"
         other.write_text(json.dumps(record()))
         self.assertEqual(dataops.validate_dataops(other, self.board), ["run_id does not match filename"])
+        for day, date in (("99999999", "9999-99-99"), ("20261127", "2026----1127")):
+            with self.subTest(day=day, date=date):
+                problems = dataops.validate_dataops(self.write_dataops(record(date=date), day=day), self.board)
+                self.assertIn("date does not match a real YYYYMMDD folder", problems)
+
+    def test_a_symlinked_record_is_never_read_or_listed(self):
+        real = self.write_dataops(record())
+        outside = self.board.parent / f"{self.board.name}-outside.json"
+        outside.write_text(json.dumps(record(run_id="bb_00000009")))
+        self.addCleanup(outside.unlink)
+        link = real.with_name("bb_00000009.json")
+        link.symlink_to(outside)
+        self.assertEqual(dataops.validate_dataops(link, self.board), [f"{link}: reached through a symlink"])
+        entries, excluded = dataops.build_dataops(self.board)
+        self.assertEqual(([entry["run_id"] for entry in entries], excluded), (["bb_0123abcd"], []))
+        self.assertFalse((site.assemble("local", self.board) / link.relative_to(self.board)).exists(),
+                         "the site builds and copies no file for the symlink")
 
     def test_the_newest_record_of_a_configuration_is_built_and_invalid_files_are_excluded(self):
         self.write_dataops(record())
@@ -196,9 +248,10 @@ class Contract(Board):
         self.assertEqual([entry["source"] for entry in excluded], ["dolt_mysql/dataops/20261127/bb_00000004.json"])
         self.assertIn("child process did not exit cleanly", excluded[0]["reason"])
 
-    def test_local_and_alpha_sites_carry_the_lane_and_production_does_not(self):
+    def test_only_the_local_site_carries_the_lane(self):
+        """The Alpha worker does not transport these records yet, and publish.json does not name them."""
         source = self.write_dataops(record()).relative_to(self.board).as_posix()
-        for phase, carried in (("local", True), ("alpha", True), ("prod", False)):
+        for phase, carried in (("local", True), ("alpha", False), ("prod", False)):
             with self.subTest(phase):
                 target = site.assemble(phase, self.board)
                 data = (target / "data.js").read_text()

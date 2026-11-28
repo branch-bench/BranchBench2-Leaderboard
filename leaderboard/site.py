@@ -15,8 +15,9 @@ prod carries only the paper microbenchmark records and Full campaigns named in
 alpha carries every validated paper microbenchmark record and macro campaign on
       disk, including mini smoke campaigns.
 local carries the same validated records plus the launcher and architecture page.
-alpha and local also carry the validated data-operation records, an extension
-lane that publish.json does not name, so prod carries none of them.
+local also carries the validated data-operation records. That extension lane is
+not in publish.json, and the Alpha worker does not transport its records yet, so
+prod and alpha carry none of them.
 
 All phases use the same page and the same ingestion; this module only selects and
 copies. Output goes only to <board>/.site/<phase>: it is prepared in a staging
@@ -182,6 +183,9 @@ def published_macro(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
     for field in ("commit", "lock_sha256", "python", "platform", "machine", "execution_profile"):
         if len({c[field] for c in self_hosted}) > 1:
             raise SiteError(f"publish.json: macro campaigns mix different {field} values; both modes of an official release must share one revision, runtime and machine")
+    # One machine label on different hardware is not one machine.
+    if len({json.dumps(build_macro.host_identity(c["environment"]), sort_keys=True) for c in self_hosted}) > 1:
+        raise SiteError("publish.json: macro campaigns mix different hardware under one machine label; both modes of an official release must share one host")
     return macro, []
 
 
@@ -235,11 +239,10 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         manifest = read_manifest(board)
         campaigns, macro_excluded = published_macro(board, manifest)
         verbs_entries, verbs_excluded = published_verbs(board, manifest)
-        dataops_entries, dataops_excluded = [], []
     else:
         campaigns, macro_excluded = build_macro.build(board)
         verbs_entries, verbs_excluded = verbs_lane.build_verbs(board)
-        dataops_entries, dataops_excluded = dataops_lane.build_dataops(board)
+    dataops_entries, dataops_excluded = dataops_lane.build_dataops(board) if phase == "local" else ([], [])
     target.parent.mkdir(exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{phase}-", dir=target.parent))
     try:

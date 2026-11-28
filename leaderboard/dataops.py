@@ -46,7 +46,7 @@ from leaderboard import run_macro, runtime, verbs
 from leaderboard.child import run_engine
 from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_catalog, system_dir
 from leaderboard.runtime import RunError, engine_provenance, scrub
-from leaderboard.validation import BOARD, MACHINE_RE, engine_problems
+from leaderboard.validation import BOARD, MACHINE_RE, engine_problems, parse_day
 from leaderboard.validate_macro import ATTEMPT_RE, ENVIRONMENT, EXECUTION_PROFILES, HEX
 
 DATAOPS_SUITE = "dataops-1"
@@ -126,8 +126,13 @@ def summarize_point(operation: str, clients: int, calls_per_client: int, range_s
     successful calls by that window, whatever the clients' latencies add up to.
     """
     succeeded = [call for call in calls if call.ok]
-    failed = len(calls) - len(succeeded)
-    span = max((call.end for call in calls), default=0.0) - min((call.start for call in calls), default=0.0)
+    failed_rows = len(calls) - len(succeeded)
+    # A call that raised before it reached the database left no row, so the engine's own count of raised calls is
+    # the number of failed calls. A call that failed while connecting has a row without timestamps.
+    raised = engine.get("failed_ops")
+    failed = raised if type(raised) is int and raised >= failed_rows else failed_rows
+    clocked = [call for call in calls if call.start > 0 and call.end > 0]
+    span = max((call.end for call in clocked), default=0.0) - min((call.start for call in clocked), default=0.0)
     usable = math.isfinite(interval_sec) and interval_sec > 0
     return {
         "id": point_id(operation, clients),
@@ -143,7 +148,7 @@ def summarize_point(operation: str, clients: int, calls_per_client: int, range_s
         "samples_sec": [call.latency for call in succeeded],
         "summed_latency_sec": sum(call.latency for call in succeeded),
         "storage": storage_change(calls, clients, storage_scope),
-        "raw": {"ok_calls": len(succeeded), "failed_calls": failed, "span_sec": span},
+        "raw": {"ok_calls": len(succeeded), "failed_calls": failed_rows, "span_sec": span},
         "engine": {key: engine.get(key) for key in ("total_ops", "failed_ops", "elapsed_time", "throughput", "wall_time")},
     }
 
@@ -158,6 +163,11 @@ def point_problems(point: dict, calls_per_client: int) -> list[str]:
         return [f"point {pid} is malformed"]
     clients, intended, successful, failed = counts
     problems = []
+    if point.get("operation") not in OPERATIONS or clients < 1 or pid != point_id(point["operation"], clients):
+        return [f"point {pid} does not name its own operation and client count"]
+    failed_rows = raw.get("failed_calls")
+    if type(failed_rows) is not int or not 0 <= failed_rows <= failed or engine.get("failed_ops") != failed:
+        problems.append(f"point {pid} failed calls disagree with the raw rows or the engine summary")
     if intended != clients * calls_per_client:
         problems.append(f"point {pid} intends {intended} calls, not {clients} clients x {calls_per_client}")
     if successful + failed != intended:
@@ -172,7 +182,7 @@ def point_problems(point: dict, calls_per_client: int) -> list[str]:
     if not _positive(throughput) or not math.isclose(throughput, successful / interval, rel_tol=1e-9):
         problems.append(f"point {pid} throughput is not successful calls per second of the timed interval")
     span = raw.get("span_sec")
-    if not _positive(span) or span > interval + INTERVAL_SLACK_SEC:
+    if not _positive(span, zero=True) or span > interval + INTERVAL_SLACK_SEC:
         problems.append(f"point {pid} raw calls span {span!r} s, outside the {interval:g} s timed interval")
     latency, samples = point["latency"], point.get("samples_sec")
     if latency.get("n") != successful or not all(_positive(latency.get(key), zero=True) for key in (*QUANTILES, "mean")):
@@ -185,11 +195,14 @@ def point_problems(point: dict, calls_per_client: int) -> list[str]:
     elif (not math.isclose(latency["mean"], statistics.fmean(samples), rel_tol=1e-9)
           or not math.isclose(latency["p50"], statistics.median(samples), rel_tol=1e-9)):
         problems.append(f"point {pid} mean or median latency is not that of its samples")
+    elif (not _positive(point.get("summed_latency_sec"), zero=True)
+          or not math.isclose(point["summed_latency_sec"], math.fsum(samples), rel_tol=1e-9, abs_tol=1e-12)):
+        problems.append(f"point {pid} summed latency is not the sum of its samples")
     storage = point.get("storage")
     if storage is not None and (
             clients != 1 or not isinstance(storage, dict) or storage.get("scope") not in STORAGE_SCOPES
             or type(storage.get("n")) is not int or not 1 <= storage["n"] <= successful
-            or any(type(storage.get(key)) not in (int, float) for key in ("p50", "min", "max"))
+            or any(type(storage.get(key)) not in (int, float) or not math.isfinite(storage[key]) for key in ("p50", "min", "max"))
             or not storage["min"] <= storage["p50"] <= storage["max"]):
         problems.append(f"point {pid} storage change is malformed or attributed to several clients")
     return problems
@@ -396,12 +409,14 @@ def run(system: str, machine: str, out: Path, *, operations: list[str] | None = 
 
 def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
     """Every schema, provenance, cleanup or consistency problem of one data-operation record."""
+    if _through_symlink(path, board):
+        return [f"{path}: reached through a symlink"]
     board = board.resolve()
     try:
         rel = path.resolve().relative_to(board)
     except ValueError:
         return [f"{path}: not inside {board}"]
-    if path.is_symlink() or not DATAOPS_RE.fullmatch(rel.as_posix()):
+    if not DATAOPS_RE.fullmatch(rel.as_posix()):
         return [f"{rel.as_posix()}: path must be a regular file at <system>/dataops/<YYYYMMDD>/bb_<id>.json"]
     system_key, _, day, filename = rel.parts
     if system_key not in system_catalog():
@@ -424,8 +439,9 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
         problems.append(f"system must match {meta.get('system')!r}")
     if not isinstance(data.get("machine"), str) or not MACHINE_RE.fullmatch(data["machine"]):
         problems.append("invalid machine label")
-    if not isinstance(data.get("date"), str) or data["date"].replace("-", "") != day:
-        problems.append("date does not match folder YYYYMMDD")
+    calendar_day = parse_day(day)
+    if calendar_day is None or data.get("date") != calendar_day.isoformat():
+        problems.append("date does not match a real YYYYMMDD folder")
     for key in ("version", "python", "platform", "started"):
         if not isinstance(data.get(key), str) or not data[key].strip():
             problems.append(f"{key} must be a non-empty string")
@@ -443,8 +459,11 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
         problems.append("source provenance must be a clean commit that did not change during the run")
     problems += engine_problems(data.get("engine"))
     environment = data.get("environment")
-    if not isinstance(environment, dict) or set(environment) != set(ENVIRONMENT):
-        problems.append("environment must hold cpu, cpus and memory_bytes")
+    if (not isinstance(environment, dict) or set(environment) != set(ENVIRONMENT)
+            or not (environment["cpu"] is None or isinstance(environment["cpu"], str))
+            or not all(environment[key] is None or (type(environment[key]) is int and environment[key] >= 0)
+                       for key in ("cpus", "memory_bytes"))):
+        problems.append("environment must hold cpu, cpus and memory_bytes, each known or null")
     workload = data.get("workload")
     if (not isinstance(workload, dict) or workload.get("dataset") != DATASET or workload.get("table") != TABLE
             or not _names(workload.get("operations"), OPERATIONS) or not _counts(workload.get("clients"))
@@ -466,6 +485,16 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
     return problems
 
 
+def _through_symlink(path: Path, board: Path) -> bool:
+    """Whether the file, or a folder between it and the board, is a symlink."""
+    for part in [path, *path.parents]:
+        if part in (board, board.resolve()):
+            return False
+        if part.is_symlink():
+            return True
+    return False
+
+
 def _names(value, known) -> bool:
     return isinstance(value, list) and bool(value) and all(name in known for name in value) and len(set(value)) == len(value)
 
@@ -482,7 +511,8 @@ def build_dataops(board: Path = BOARD, sources: set[str] | None = None) -> tuple
     excluded: list[dict] = []
     for path in sorted(board.glob("*/dataops/*/*.json")):
         rel = path.relative_to(board).as_posix()
-        if path.parts[-4] not in system_catalog() or (sources is not None and rel not in sources):
+        # A symlink is never read and never listed, so the site has no file to copy for it.
+        if path.parts[-4] not in system_catalog() or (sources is not None and rel not in sources) or _through_symlink(path, board):
             continue
         if problems := validate_dataops(path, board):
             excluded.append({"system": path.parts[-4], "source": rel, "reason": "; ".join(problems)})
