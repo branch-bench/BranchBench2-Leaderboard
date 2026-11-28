@@ -199,7 +199,7 @@ export function HistoricalArchive({
       </div>
       <ScrollRegion
         label="Imported engine runs: elapsed seconds and invariant result"
-        remember={{ group: 'macro-archive', key: 'runs' }}
+        remember={{ group: 'macro', key: 'archive' }}
       >
         <table className="archive-t" aria-labelledby="macro-archive-title">
           <thead>
