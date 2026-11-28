@@ -333,10 +333,10 @@ export function BranchDiagram({
             <marker
               key={tone}
               id={markerId(markerBase, tone)}
-              viewBox="0 0 8 8"
-              refX="7"
+              viewBox="0 0 12 8"
+              refX="12"
               refY="4"
-              markerWidth="5"
+              markerWidth="7.5"
               markerHeight="5"
               orient="auto-start-reverse"
             >
@@ -359,7 +359,7 @@ export function BranchDiagram({
         <div className="diagram-controls">
           {stepwise && progressTimes.length > 0 && (
             <span className="diagram-progress" aria-live="polite">
-              Step {Math.max(1, progress)} of {progressTimes.length}
+              Frame {Math.max(1, progress)} of {progressTimes.length}
             </span>
           )}
           <button type="button" className="replay" onClick={play}>

@@ -30,16 +30,19 @@ export const DRIVER_TERMS: readonly (readonly [string, string])[] = [
   ],
   [
     'exec()',
-    'Appendix B lists the statements issued by each scenario’s exec() calls.',
+    'A data operation exec(O, S) that executes an ordered list O of queries, transactions, data mutations, or schema changes against state references S (one branch for branch-local work, or multiple branches for cross-branch queries).',
   ],
-  ['Data scale', 'The data scale W sets how large the database is.'],
+  [
+    'Data scale',
+    'The data scale W (number of TPC-C warehouses; Table 3 paper default W = 1) sets how large the database is.',
+  ],
   [
     'Branch intensity',
-    'The branch intensity sets how many branch operations the scenario issues.',
+    'The branch intensity multiplier (Table 3 paper default 1) sets how many branch operations the scenario issues.',
   ],
   [
     'Data intensity',
-    'The data intensity sets how much SQL runs on each branch.',
+    'The data intensity multiplier (Table 3 paper default 1) sets how much SQL runs on each branch.',
   ],
 ];
 
@@ -65,12 +68,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
         'Per rollout: 30 exec() steps; per step: 4 reads + 4 writes + 10% probability of schema change',
       ],
     ],
-    terms: [
-      [
-        'Rollouts',
-        'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
-      ],
-    ],
+    terms: [],
     ops: ['branch', 'commit', 'diff', 'delete'],
     alt: 'It generates T tasks, each in a separate branch, and initializes the branch with injected errors. The agent in each branch executes tree-based exploration to generate G rollouts of S steps from roots t_1 through t_T. Each task computes diffs between its G leaves and the initial state t_i, and deletes the task’s branches after scoring.',
     story:
