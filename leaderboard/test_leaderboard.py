@@ -285,6 +285,20 @@ class AwsWorker(unittest.TestCase):
                                          resume=True, board=self.board, runs_dir=self.runs, step_runner=complete,
                                          port_checker=lambda _: False, sys_platform="Darwin")
                 self.assertEqual(scales_run, [1])
+        # A record with other sampling, another profile or another selection is not this step's record.
+        path = self.board / "dolt" / "verbs" / "20261020" / "bb_00000001.json"
+        standard = self._valid_micro_payload("dolt", scale=1)
+        for name, changed in (("three timed runs", {"reps": 3, "warmup": 1, "stats": {**standard["stats"], "reps": 3, "warmup": 1}}),
+                              ("a local profile", {"execution_profile": "local_single_host"})):
+            with self.subTest(name):
+                path.write_text(json.dumps({**standard, **changed}))
+                with mock.patch.object(aws_worker, "source_commit", return_value=commit):
+                    self.assertIsNone(aws_worker.completed_micro(self.board, "dolt", "aws-box", 1, [], [], commit))
+        path.write_text(json.dumps(standard))
+        with mock.patch.object(aws_worker, "source_commit", return_value=commit):
+            self.assertEqual(aws_worker.completed_micro(self.board, "dolt", "aws-box", 1, list(reversed(VERBS)), [], commit), path,
+                             "the order of the selected operations does not make a new step")
+            self.assertIsNone(aws_worker.completed_micro(self.board, "dolt", "aws-box", 1, ["branch"], [], commit))
         # Without --resume a retry measures every step again.
         scales_run.clear()
         self._batch(complete, lane="micro", scales_arg="1,2")

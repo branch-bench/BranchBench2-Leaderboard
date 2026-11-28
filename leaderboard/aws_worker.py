@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+import inspect
 import json
 import math
 import os
@@ -16,6 +17,7 @@ import threading
 import time
 from typing import Callable, Iterator
 
+from leaderboard import build_macro
 from leaderboard.connector import child_environment, load_connector, system_catalog
 from leaderboard.runtime import (
     ROOT,
@@ -34,6 +36,8 @@ from microbench.verbs.grid import AXES, SCALES, VERBS
 
 
 DEFAULT_BATCH_DEADLINE_MIN = 720.0
+# The execution profile this worker stamps on every record it produces.
+WORKER_PROFILE = "economic_single_vm"
 # Which macro campaigns a batch runs: with the adapter's simulated operations, with native operations only, or both.
 MACRO_MODES = {"simulation": (False,), "native-only": (True,), "both": (False, True)}
 POWEROFF_TIMEOUT_SEC = 60.0
@@ -123,32 +127,32 @@ def source_commit() -> str:
 
 def completed_micro(board: Path, system: str, machine: str, scale: int, verbs: list[str], axes: list[str],
                     commit: str) -> Path | None:
-    """The valid record of this micro step from the same sources, if the board already holds one."""
-    from leaderboard.verbs import validate_verbs  # leaderboard.verbs imports this module
+    """The valid record of this micro step, if the board already holds one that this
+    worker would produce again: same sources, machine, selection, sampling and profile."""
+    from leaderboard import verbs as verbs_lane  # leaderboard.verbs imports this module
 
+    defaults = inspect.signature(verbs_lane.run).parameters
     for path in sorted(board.glob(f"{system}/verbs/*/bb_*.json")):
-        if validate_verbs(path, board):
+        if verbs_lane.validate_verbs(path, board):
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        if (data["machine"], data["scale"], data["native_only"], data["source"]["commit"]) == (machine, scale, False, commit) \
-                and data["verbs"] == (verbs or list(VERBS)) and (data["axes"] or []) == axes:
+        if ((data["machine"], data["scale"], data["native_only"], data["source"]["commit"]) == (machine, scale, False, commit)
+                and (data["reps"], data["warmup"]) == (defaults["reps"].default, defaults["warmup"].default)
+                and data.get("execution_profile") == WORKER_PROFILE
+                and set(data["verbs"]) == set(verbs or VERBS) and set(data["axes"] or []) == set(axes)):
             return path
     return None
 
 
 def completed_macro(board: Path, system: str, machine: str, preset: str, native_only: bool, commit: str) -> Path | None:
-    """The finished campaign of this macro step from the same sources, if the board
-    already holds one. A campaign with a failed workflow is finished: a failure is a result."""
-    for path in sorted(board.glob(f"{system}/macro/*/campaign_*.json")):
-        if validate_macro_campaign(path, board):
-            continue
-        data = json.loads(path.read_text(encoding="utf-8"))
-        attempts = [path.parent / f"{attempt}.json" for attempt in data["attempts"].values()]
-        if ((data["machine"], data["preset"], bool(data.get("native_only", False)), data["source"]["commit"])
-                == (machine, preset, native_only, commit)
-                and data["finished"] and not data["aborted"] and set(data["attempts"]) == set(data["scenarios"])
-                and all(attempt.is_file() and not validate_macro_attempt(attempt, board) for attempt in attempts)):
-            return path
+    """The campaign of this macro step, if the board already accepts one as a result
+    from the same sources, machine and profile. The board's own builder decides: it
+    finds attempts in any day folder and rejects an aborted, unclean or unreadable
+    campaign. A campaign with a failed workflow is a result, because a failure is one."""
+    for campaign in build_macro.build(board)[0]:
+        if ((campaign["folder"], campaign["machine"], campaign["preset"], campaign["native_only"], campaign["commit"],
+             campaign["execution_profile"]) == (system, machine, preset, native_only, commit, WORKER_PROFILE)):
+            return board / campaign["source"]
     return None
 
 
@@ -778,7 +782,7 @@ def run_batch(
                         hosted = known[sys_name].get("hosted") == "yes"
                         # Only this system's allowlisted variables reach its runs.
                         env = child_environment(known[sys_name], connector_loader(sys_name),
-                                                DBFORK_EXECUTION_PROFILE="economic_single_vm")
+                                                DBFORK_EXECUTION_PROFILE=WORKER_PROFILE)
 
                         if lane in ("all", "micro"):
                             for scale in scales:

@@ -606,6 +606,19 @@ class Manifest(Board):
         self.publish({"verbs": [], "macro": [simulated, native, other]})
         with self.assertRaisesRegex(site.SiteError, "official macro campaigns of one mode must share one comparison group"):
             self.assemble("prod")
+        # One machine label on other hardware is not the same host.
+        bigger = {"cpu": "Test CPU", "cpus": 64, "memory_bytes": 256 * 2**30}
+        relabeled_meta = {**native_meta, "id": "0000f0fb"}
+        relabeled_attempts = {}
+        for i, key in enumerate(relabeled_meta["scenarios"]):
+            relabeled_attempts[key] = f"bb_5000000{i}"
+            evidence = evidence_summary(good_evidence(run_id=relabeled_attempts[key], scenario=key, native_only=True))
+            self.write_macro(attempt_payload(attempt_id=relabeled_attempts[key], scenario=key, campaign=relabeled_meta,
+                                             evidence=evidence, date="2026-10-11", environment=bigger), day=day)
+        relabeled = self.write_macro(campaign_record(**relabeled_meta, attempts=relabeled_attempts, environment=bigger), day=day)
+        self.publish({"verbs": [], "macro": [simulated, relabeled]})
+        with self.assertRaisesRegex(site.SiteError, "mix different hardware under one machine label"):
+            self.assemble("prod")
 
     def test_a_release_is_rehearsed_from_another_board_with_its_own_manifest(self):
         import contextlib
@@ -637,6 +650,22 @@ class Cli(unittest.TestCase):
 class WorkerResume(Board):
     """A retried batch keeps the campaigns that finished and runs only what is missing."""
 
+    PROFILE = aws_worker.WORKER_PROFILE
+
+    def worker_campaign(self, campaign: dict = FULL, *, next_day: bool = False, attempt: dict | None = None, **record) -> str:
+        """A campaign as the worker writes it. ``attempt`` changes its S5 attempt; ``next_day``
+        puts the attempts of the later workflows into the next day's folder."""
+        attempts, day = {}, campaign["started"][:10].replace("-", "")
+        for i, key in enumerate(campaign["scenarios"]):
+            attempts[key] = f"bb_1000000{i}"
+            changes = dict(attempt or {}) if key == "ops_agent" else {}
+            late = next_day and i >= 3
+            self.write_macro(attempt_payload(attempt_id=attempts[key], scenario=key, campaign=campaign,
+                                             date="2026-10-12" if late else campaign["started"][:10],
+                                             execution_profile=self.PROFILE, **changes), day="20261012" if late else day)
+        return self.write_macro(campaign_record(**{**campaign, "attempts": attempts, "execution_profile": self.PROFILE, **record}),
+                                day=day)
+
     def batch(self, **selection) -> list[list[str]]:
         commands: list[list[str]] = []
 
@@ -651,7 +680,10 @@ class WorkerResume(Board):
         return commands
 
     def test_a_finished_campaign_is_kept_and_only_the_missing_mode_runs(self):
-        source = self.write_campaign(FULL, broken={"ops_agent": True})
+        failed = {"outcome": outcome("failed", ["2 of 8 work units failed"], 3, 1.5),
+                  "evidence": evidence_summary(good_evidence(run_id="bb_10000004", scenario="ops_agent", elapsed_sec=3,
+                                                             work={"expected": 8, "succeeded": 6, "failed": 2, "skipped": 0}))}
+        source = self.worker_campaign(attempt=failed)
         kept = (self.board / source).read_bytes()
         commands = self.batch(macro_mode="both")
         self.assertEqual(["--native-only" in cmd for cmd in commands], [True],
@@ -660,19 +692,34 @@ class WorkerResume(Board):
         self.assertEqual([c["campaign_id"] for c in build_macro.build(self.board)[0]], [FULL["id"]],
                          "the kept campaign is still a result after the retry")
 
-    def test_an_unfinished_or_differently_configured_campaign_runs_again(self):
+    def test_a_campaign_that_ran_past_midnight_is_complete(self):
+        self.worker_campaign(next_day=True)
+        self.assertEqual(self.batch(), [], "the attempts in the next day's folder belong to the finished campaign")
+
+    def test_a_campaign_the_board_rejects_or_that_differs_runs_again(self):
+        unread = {"outcome": outcome("unverified", ["the child left no readable result (exit code 1)"], None, None), "evidence": None}
+        unclean = {"cleanup": {"status": "failed", "detail": "bb_10000004 still exists after delete; journal kept for recovery"}}
         cases = {
-            "aborted": dict(record={"aborted": "interrupted"}),
-            "unfinished": dict(record={"finished": None}),
+            "aborted": dict(aborted="interrupted"),
+            "unfinished": dict(finished=None),
+            "server not stopped": dict(server={"started_here": True, "stop": "failed"}),
+            "uncommitted sources": dict(source={**SOURCE, "dirty": True}),
+            "sources changed during the run": dict(source={**SOURCE, "changed_during_run": True}),
+            "an attempt without readable evidence": dict(attempt=unread),
+            "an attempt whose database was not cleaned up": dict(attempt=unclean),
             "another preset": dict(campaign={**FULL, "preset": "mini"}),
             "another machine": dict(campaign={**FULL, "machine": "other-box"}),
+            "another execution profile": dict(execution_profile="local_single_host"),
         }
         for name, case in cases.items():
             with self.subTest(name):
                 shutil.rmtree(self.board / "dolt_mysql", ignore_errors=True)
-                self.write_campaign(case.get("campaign", FULL), **case.get("record", {}))
+                self.worker_campaign(case.pop("campaign", FULL), **case)
                 self.assertEqual(len(self.batch()), 1)
         with self.subTest("no attempt files"):
+            shutil.rmtree(self.board / "dolt_mysql")
+            self.worker_campaign()
+            self.assertEqual(self.batch(), [], "the same campaign with its attempts is complete")
             for attempt in (self.board / "dolt_mysql" / "macro").rglob("bb_*.json"):
                 attempt.unlink()
             self.assertEqual(len(self.batch()), 1)
@@ -1909,6 +1956,18 @@ class AwsAlphaLifecycle(Board):
                                                     **{**selection, **bad},
                                                     cmd_runner=lambda *_a, **_k: self.fail("no command may start"))
         self.assertEqual(self.calls, [])
+
+        # The command checks the selection before it creates the worker, so a wrong option leaves no compute behind.
+        identity = ["--daplab-project", "ai-forking", "--owner", "ik2619", "--daplab-account-id", "123456789012"]
+        for bad in (["--scales", "3"], ["--verbs", "branch,log"], ["--axes", "nope"], ["--micro-deadline-min", "301"],
+                    ["--macro-deadline-min", "0"]):
+            with self.subTest(bad), mock.patch.object(self.aws_alpha, "up_alpha") as up, \
+                    mock.patch.object(self.aws_alpha, "run_alpha_benchmarks") as run, \
+                    contextlib.redirect_stderr(io.StringIO()) as printed:
+                self.assertNotEqual(self.aws_alpha.main(["run", *identity, "--systems", "dolt_mysql", *bad]), 0)
+                up.assert_not_called()
+                run.assert_not_called()
+                self.assertIn(bad[0], printed.getvalue())
 
         # A resumed batch gives the worker the selected system's records before the worker starts.
         self.write(self.payload(system="dolt_mysql"), system="dolt_mysql")

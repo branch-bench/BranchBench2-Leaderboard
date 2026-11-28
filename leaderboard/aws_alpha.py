@@ -1850,6 +1850,30 @@ def validate_engine_override(engine_commit: str, systems: str, client_location: 
         raise AlphaError("engine PR workers do not receive hosted-service credentials")
 
 
+def validate_selection(scales: str, verbs: str, axes: str, macro_mode: str, micro_deadline_min: float | None,
+                       macro_deadline_min: float | None, batch_deadline_min: float, resume: bool,
+                       engine_commit: str) -> tuple[list[int], list[str], list[str]]:
+    """The batch selection as the worker will read it. The `run` command checks it
+    before it creates a worker, so a wrong option never leaves compute running."""
+    try:
+        selected_scales = aws_worker.parse_scales_arg(scales)
+        selected_verbs = aws_worker.parse_names_arg(verbs, set(aws_worker.VERBS), "--verbs")
+        selected_axes = aws_worker.parse_names_arg(
+            axes, {axis.name for axis in aws_worker.AXES} | {axis.key for axis in aws_worker.AXES}, "--axes")
+    except RuntimeError as error:
+        raise AlphaError(str(error)) from None
+    if macro_mode not in aws_worker.MACRO_MODES:
+        raise AlphaError(f"--macro-mode must be one of {', '.join(aws_worker.MACRO_MODES)}, got {macro_mode!r}")
+    if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
+        raise AlphaError("--batch-deadline-min must be a finite positive number")
+    for flag, value in (("--micro-deadline-min", micro_deadline_min), ("--macro-deadline-min", macro_deadline_min)):
+        if value is not None and not (math.isfinite(value) and 0 < value <= batch_deadline_min):
+            raise AlphaError(f"{flag} must be positive and no longer than the batch deadline")
+    if resume and engine_commit:
+        raise AlphaError("--resume applies to published alpha records, not to an engine PR run")
+    return selected_scales, selected_verbs, selected_axes
+
+
 def run_alpha_benchmarks(
     *,
     aws: AwsCli,
@@ -1887,21 +1911,8 @@ def run_alpha_benchmarks(
         raise AlphaError("engine PR results are CI artifacts, not published alpha records")
     if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
         raise AlphaError("--batch-deadline-min must be a finite positive number")
-    # A wrong selection stops here, before any compute is used.
-    try:
-        selected_scales = aws_worker.parse_scales_arg(scales)
-        selected_verbs = aws_worker.parse_names_arg(verbs, set(aws_worker.VERBS), "--verbs")
-        selected_axes = aws_worker.parse_names_arg(
-            axes, {axis.name for axis in aws_worker.AXES} | {axis.key for axis in aws_worker.AXES}, "--axes")
-    except RuntimeError as error:
-        raise AlphaError(str(error)) from None
-    if macro_mode not in aws_worker.MACRO_MODES:
-        raise AlphaError(f"--macro-mode must be one of {', '.join(aws_worker.MACRO_MODES)}, got {macro_mode!r}")
-    for flag, value in (("--micro-deadline-min", micro_deadline_min), ("--macro-deadline-min", macro_deadline_min)):
-        if value is not None and not (math.isfinite(value) and 0 < value <= batch_deadline_min):
-            raise AlphaError(f"{flag} must be positive and no longer than the batch deadline")
-    if resume and engine_commit:
-        raise AlphaError("--resume applies to published alpha records, not to an engine PR run")
+    selected_scales, selected_verbs, selected_axes = validate_selection(
+        scales, verbs, axes, macro_mode, micro_deadline_min, macro_deadline_min, batch_deadline_min, resume, engine_commit)
     if profile_mode == "paper":
         raise AlphaError(
             "--profile-mode paper requires separated client and database VMs (paper_separated_vms); "
@@ -2640,6 +2651,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.command == "run":
             validate_engine_override(args.engine_commit, args.systems, args.client_location)
+            validate_selection(args.scales, args.verbs, args.axes, args.macro_mode, args.micro_deadline_min,
+                               args.macro_deadline_min, args.batch_deadline_min, args.resume, args.engine_commit)
             board = RUNS / "pr-results" / args.engine_commit if args.engine_commit else BOARD
             if args.engine_commit and not args.dry_run and board.exists():
                 shutil.rmtree(board)
