@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
@@ -16,6 +16,7 @@ import { branchModeLabel } from '../../domain/format';
 import { heatColumn } from '../../domain/heat';
 import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
+import { STATUS_LABELS } from '../../domain/status';
 import { Disclosure } from '../macrobench/attempt';
 import type { VerbPoint } from '../macrobench/types';
 import { DataOperations, DataOpsEvidencePanel } from './dataops';
@@ -30,6 +31,7 @@ import {
   storageText,
 } from './format';
 import {
+  axisFilterOptions,
   branchLatency,
   branchRecordMeasuresStorage,
   branchStorageMedian,
@@ -37,6 +39,7 @@ import {
   cellKey,
   columnsFor,
   failedRuns,
+  filterGridAxes,
   measurementsFor,
   paperAxes,
   sourceKey,
@@ -48,6 +51,7 @@ import {
   axisNote,
   BRANCH_OPERATIONS,
   isBatchAxis,
+  type BranchOperation,
   type StorageScope,
 } from './operations';
 import { STATISTICS, statisticOf, type Statistic } from './stats';
@@ -82,11 +86,16 @@ const timerText = (measurement: Measurement) =>
     ? `The timer covers one whole batch: ${count(measurement.value, 'delete')} issued at once, one client per branch. One batch is one latency sample. Preparation, storage readings and cleanup are outside the timer.`
     : `The timer covers one ${measurement.operation} call through the common API, including the adapter’s work. Preparation, storage readings and cleanup are outside the timer.`;
 
-const storageScopeText = (measurement: Measurement) => {
-  const noun =
-    SCOPE_NOUN[branchStorageScope(measurement.record, measurement.point)];
+export const storageScopeText = (measurement: Measurement) => {
+  const scope = branchStorageScope(measurement.record, measurement.point);
+  if (scope === null) {
+    return isBatchAxis(measurement.axis)
+      ? 'Batch measurement: storage read before and after the whole batch, outside the timer, not per deleted branch.'
+      : 'Storage read before and after each timed run, outside the timer.';
+  }
+  const noun = SCOPE_NOUN[scope];
   return isBatchAxis(measurement.axis)
-    ? `Batch measurement: the change of the ${noun}’s storage across the whole batch, not per deleted branch.`
+    ? `Batch measurement: the ${noun}’s storage overhead across the whole batch, not per deleted branch.`
     : `The ${noun}’s storage, read before and after each timed run, outside the timer.`;
 };
 
@@ -96,8 +105,12 @@ const conditionText = (measurement: Measurement) =>
 const cellId = (measurement: Measurement) =>
   `micro-cell-${encodeURIComponent(sourceKey(measurement))}`;
 
-const pointKind = (point: VerbPoint) =>
-  point.status === 'unsupported' ? 'unsupported' : 'failed';
+export const pointKind = (point: VerbPoint) =>
+  point.status === 'unsupported'
+    ? 'unsupported'
+    : point.status === 'timed_out'
+      ? 'timed_out'
+      : 'failed';
 
 /** The cell whose evidence is open: a branch-operation condition or a data-operation point. */
 type MicroSelection =
@@ -117,7 +130,7 @@ function TimedRuns({
       <DetailTable
         label="Timed runs"
         className="micro-repetitions"
-        head={['Run', 'Status', 'Latency', 'Storage change']}
+        head={['Run', 'Status', 'Latency', 'Storage overhead']}
       >
         {point.reps.map((rep, index) => (
           <tr key={index}>
@@ -176,7 +189,15 @@ function EvidencePanel({
               ) : summary.count > 0 ? (
                 <span className="reading-absent">No {statistic} recorded</span>
               ) : (
-                <StatusChip kind={pointKind(point)} />
+                <span className="rank-status">
+                  <span
+                    className="outcome-mark outcome-fail"
+                    aria-hidden="true"
+                  >
+                    ✗
+                  </span>
+                  <StatusChip kind={pointKind(point)} />
+                </span>
               )}
             </span>
             <span className="r">
@@ -212,7 +233,7 @@ function EvidencePanel({
                   ? `${number.format(measurement.value)}, one per branch`
                   : '1',
               ],
-              ['Median storage change', storageText(storageMedian)],
+              ['Median storage overhead', storageText(storageMedian)],
               [
                 'Storage scope',
                 storageMedian === null
@@ -220,7 +241,7 @@ function EvidencePanel({
                   : `${storageScopeText(measurement)} ${count(point.storage?.n ?? 0, 'reading')}.`,
               ],
               ['Data size', `W = ${record.scale}`],
-              ['Mode', branchModeLabel(record.native_only)],
+              ['Execution mode', branchModeLabel(record.native_only)],
               ['Version', record.version],
             ]}
           />
@@ -286,7 +307,8 @@ function MeasurementCell({
   const summary = branchLatency(point),
     value = statisticOf(summary, statistic),
     measured = latencyParts(value),
-    storageMedian = branchStorageMedian(record, point);
+    storageMedian = branchStorageMedian(record, point),
+    kind = pointKind(point);
   const level = heat.level(value);
   // A timed point without the selected statistic is a measured point, not a failed one.
   const timed = point.status === 'ok' && summary.count > 0;
@@ -309,7 +331,12 @@ function MeasurementCell({
         ) : timed ? (
           <small>No {statistic} recorded</small>
         ) : (
-          <StatusChip kind={pointKind(point)} />
+          <span className="rank-status">
+            <span className="outcome-mark outcome-fail" aria-hidden="true">
+              ✗
+            </span>
+            <StatusChip kind={kind} />
+          </span>
         )}
         <span className="sr-only">
           . {record.system}, {operation}, {conditionText(measurement)}.{' '}
@@ -317,8 +344,8 @@ function MeasurementCell({
             ? samplingText(measurement, statistic)
             : timed
               ? `No ${statistic} recorded.`
-              : `Status ${pointKind(point)}.`}{' '}
-          Storage change {storageText(storageMedian)}.
+              : `Status ${STATUS_LABELS[kind]}.`}{' '}
+          Storage overhead {storageText(storageMedian)}.
         </span>
       </button>
     </td>
@@ -362,7 +389,7 @@ function OperationHeatmap({
   return (
     <section className="micro-heatmap">
       <ScrollRegion
-        label={`Branching operation costs: ${statistic} latency and storage change`}
+        label={`Branching operation costs: ${statistic} latency and storage overhead`}
         remember={{ group: 'micro-all', key: 'operations' }}
       >
         <table
@@ -397,6 +424,7 @@ function OperationHeatmap({
           </thead>
           {BRANCH_OPERATIONS.map((operation) => {
             const axes = filteredGrid.filter((axis) => axis.verb === operation);
+            if (!axes.length) return null;
             return (
               <tbody key={operation} aria-label={operation}>
                 <tr className="micro-operation-row">
@@ -486,6 +514,12 @@ export function MicrobenchView() {
     dismiss: dismissEvidence,
   } = useCellEvidence<MicroSelection>('micro-evidence-title');
   const [statistic, setStatistic] = useState<Statistic>('median');
+  const [operationFilter, setOperationFilter] = useState<
+    BranchOperation | 'all'
+  >('all');
+  const [axisFilter, setAxisFilter] = useState<string>('all');
+  const operationSelectId = useId();
+  const axisSelectId = useId();
   const onHost = (record: PublishedRecord) => hostKey(record) === state.host;
   const hostRecords = bootstrap.verbs.filter(onHost);
   const records = hostRecords.filter(
@@ -493,6 +527,19 @@ export function MicrobenchView() {
       matchesFilters(record, filters) && matchesSearch(record, search),
   );
   const paperGrid = paperAxes(bootstrap.verbsGrid);
+  const axisOptions = axisFilterOptions(paperGrid, operationFilter);
+  const effectiveAxisFilter =
+    axisFilter !== 'all' &&
+    axisOptions.some((option) => option.name === axisFilter)
+      ? axisFilter
+      : 'all';
+  const visibleGrid = filterGridAxes(
+    paperGrid,
+    operationFilter,
+    effectiveAxisFilter,
+  );
+  const rowFiltered =
+    operationFilter !== 'all' || effectiveAxisFilter !== 'all';
   const available = measurementsFor(records, paperGrid);
   const columns = columnsFor(available);
   const dataRecords = bootstrap.dataOps.filter(
@@ -505,7 +552,13 @@ export function MicrobenchView() {
     evidenceSelection?.lane === 'branch'
       ? available.some(
           (measurement) =>
-            sourceKey(measurement) === sourceKey(evidenceSelection.measurement),
+            sourceKey(measurement) ===
+              sourceKey(evidenceSelection.measurement) &&
+            visibleGrid.some(
+              (axis) =>
+                axis.verb === measurement.operation &&
+                axis.name === measurement.axis.name,
+            ),
         )
       : evidenceSelection?.lane === 'data'
         ? dataRecords.includes(evidenceSelection.measurement.record)
@@ -529,16 +582,12 @@ export function MicrobenchView() {
       <div className="micro-table-tools">
         <div>
           <p className="table-caption">
-            Each cell shows {statistic} latency from one run per condition. Only
-            successful timed repetitions count. Warm-ups are excluded and
-            separate runs are not pooled. The second line shows signed median
-            storage change. Open a cell for its sample counts and raw record.
+            Each cell shows {statistic} latency and signed median storage
+            overhead from one run. Select a cell for evidence and raw JSON.
           </p>
           <p className="micro-source">
             Source: verified <code>microbench.verbs</code> records from the
             pinned BranchBench2 engine.
-            {records.some((record) => !record.native_only) &&
-              ' Under Simulation enabled (§4.4), the adapter supplies operation logic over the system’s own versioned read, snapshot, or clone without copying rows or state outside the database.'}
           </p>
         </div>
         <div className="micro-table-actions">
@@ -561,10 +610,73 @@ export function MicrobenchView() {
         </div>
       </div>
       {available.length > 0 && (
+        <div
+          className="micro-row-filters"
+          role="group"
+          aria-label="Heatmap row filters"
+        >
+          <div className="micro-row-filter">
+            <label htmlFor={operationSelectId}>Operation</label>
+            <select
+              id={operationSelectId}
+              className="micro-filter-select"
+              value={operationFilter}
+              onChange={(event) => {
+                const nextOp = event.target.value as BranchOperation | 'all';
+                setOperationFilter(nextOp);
+                if (
+                  axisFilter !== 'all' &&
+                  !axisFilterOptions(paperGrid, nextOp).some(
+                    (option) => option.name === axisFilter,
+                  )
+                ) {
+                  setAxisFilter('all');
+                }
+              }}
+            >
+              <option value="all">All operations</option>
+              {BRANCH_OPERATIONS.map((operation) => (
+                <option key={operation} value={operation}>
+                  {operation}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="micro-row-filter">
+            <label htmlFor={axisSelectId}>Axis</label>
+            <select
+              id={axisSelectId}
+              className="micro-filter-select"
+              value={effectiveAxisFilter}
+              onChange={(event) => setAxisFilter(event.target.value)}
+            >
+              <option value="all">All axes</option>
+              {axisOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {rowFiltered && (
+            <button
+              type="button"
+              className="chip-reset"
+              onClick={() => {
+                setOperationFilter('all');
+                setAxisFilter('all');
+              }}
+            >
+              Reset rows
+            </button>
+          )}
+        </div>
+      )}
+      {available.length > 0 && (
         <OperationHeatmap
           measurements={available}
           columns={columns}
-          grid={paperGrid}
+          grid={visibleGrid}
           statistic={statistic}
           selected={selected?.lane === 'branch' ? selected.measurement : null}
           onOpen={(measurement, opener) =>
@@ -595,8 +707,11 @@ export function MicrobenchView() {
             scale. Darker cells are faster within that scale.
           </p>
           <p>
-            <span className="na-chip" aria-hidden="true" /> Unsupported or
-            failed
+            <span className="na-chip" aria-hidden="true" />
+            <span className="outcome-mark outcome-fail" aria-hidden="true">
+              ✗
+            </span>{' '}
+            Unsupported, failed, or timed out
           </p>
           <p>— Not recorded</p>
         </div>

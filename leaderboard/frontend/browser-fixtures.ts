@@ -383,12 +383,16 @@ const batchRuns = Array.from({ length: 10 }, () => ({
   per_delete: [0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.11, 0.12],
 }));
 
+type FixtureVerbRecord = VerbRecord & {
+  readonly storage_scope?: 'database' | 'server' | 'project' | null;
+};
+
 function verbRecord(
   cpus: number,
   system: string,
   source: string,
-  patch: Partial<VerbRecord> = {},
-): VerbRecord {
+  patch: Partial<FixtureVerbRecord> = {},
+): FixtureVerbRecord {
   return {
     system,
     machine: `test-m7a-${cpus}`,
@@ -424,6 +428,8 @@ function verbRecord(
     warmup: 3,
     engine_commit: '1'.repeat(40),
     commit: '2'.repeat(40),
+    setup_storage_bytes: 67_108_864,
+    storage_scope: 'database',
     points: [],
     ...patch,
   };
@@ -462,6 +468,12 @@ function hostVerbRecords(cpus: number): readonly VerbRecord[] {
           verb: 'merge',
           status: 'unsupported',
           unsupported: 'merge is unsupported by this implementation',
+        },
+        {
+          id: 'rebase:commits=128',
+          verb: 'rebase',
+          status: 'timed_out',
+          errors: ['Rebase exceeded its 120-second deadline.'],
         },
         // Nine fast runs and one slow run: the median stays at 10 ms and the mean is 20 ms.
         {
@@ -552,6 +564,8 @@ export const verbFixture = [
   verbRecord(8, 'Three-run DB', 'test-fixtures/three-run.json', {
     run_id: 'bb_00000005',
     reps: 3,
+    setup_storage_bytes: 0,
+    storage_scope: null,
     points: [
       {
         id: 'branch:live=1',
@@ -564,6 +578,8 @@ export const verbFixture = [
   verbRecord(8, 'Nine-run DB', 'test-fixtures/nine-run.json', {
     run_id: 'bb_00000006',
     reps: 9,
+    setup_storage_bytes: 0,
+    storage_scope: null,
     points: [
       {
         id: 'branch:live=1',

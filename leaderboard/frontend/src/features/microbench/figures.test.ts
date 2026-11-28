@@ -1,5 +1,7 @@
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { TipProvider } from '../../components/tip';
 import type { VerbRecord } from '../macrobench/types';
 import {
   buildFigure3Panel,
@@ -13,6 +15,7 @@ import {
   MicroFigures,
   resolvePaperAxis,
 } from './figures';
+import { axisLatencyText } from './format';
 import { columnsFor, measurementsFor, type VerbAxis } from './model';
 import {
   FIGURE_3_HIGHLIGHTED_KEYS,
@@ -21,6 +24,7 @@ import {
 
 type ExtendedVerbRecord = VerbRecord & {
   readonly setup_storage_bytes?: number | null;
+  readonly storage_scope?: string | null;
 };
 
 const fullPaperGrid: readonly VerbAxis[] = [
@@ -76,6 +80,7 @@ const makeRecord = (
   engine_commit: '1'.repeat(40),
   commit: '2'.repeat(40),
   setup_storage_bytes: 120_000_000,
+  storage_scope: 'database',
   points: [],
   ...changes,
 });
@@ -165,15 +170,31 @@ describe('Figure 3 (latency vs. storage overhead)', () => {
       ],
     });
 
+    // Record with missing setup_storage_bytes (undefined) is also strictly unmeasured.
+    const undefinedStorageRecord = makeRecord({
+      system: 'MatrixOne',
+      source: 'mo-undefined.json',
+      setup_storage_bytes: undefined,
+      points: [
+        {
+          id: 'commit:rows=1',
+          verb: 'commit',
+          status: 'ok',
+          latency: { n: 10, p50: 0.04 },
+          storage: { n: 10, p50: 0 },
+        },
+      ],
+    });
+
     const measurements = measurementsFor(
-      [simRecord, nativeRecord, unmeasuredRecord],
+      [simRecord, nativeRecord, unmeasuredRecord, undefinedStorageRecord],
       fullPaperGrid,
     );
     const columns = columnsFor(measurements);
     const commitRowsAxis = resolvePaperAxis('commit:rows', fullPaperGrid)!;
     const panel = buildFigure3Panel(commitRowsAxis, measurements, columns);
 
-    expect(panel.omittedUnmeasuredStorage).toBe(2);
+    expect(panel.omittedUnmeasuredStorage).toBe(3);
     expect(panel.series).toHaveLength(2);
 
     const simSeries = panel.series.find((s) => !s.nativeOnly);
@@ -222,7 +243,36 @@ describe('Figure 3 (latency vs. storage overhead)', () => {
 
     const zeroOnlyScale = buildStorageScale([0], [60, 320]);
     expect(zeroOnlyScale.kind).toBe('symlog');
+    expect(zeroOnlyScale.hasNegative).toBe(false);
+    expect(zeroOnlyScale.ticks).toEqual([0, 4096]);
+    expect(zeroOnlyScale.ticks.every((tick) => tick >= 0)).toBe(true);
     expect(Number.isFinite(zeroOnlyScale.map(0))).toBe(true);
+    expect(zeroOnlyScale.map(0)).toBeLessThan(zeroOnlyScale.map(4096));
+  });
+
+  it('uses base-10 paper decade ticks for Figure 3 and Figure 4 latency axes', () => {
+    const tight = buildLatencyScale([0.012, 0.024], [200, 18], 4);
+    expect(tight.ticks).toEqual([0.01, 0.1]);
+    expect(tight.ticks.map(axisLatencyText)).toEqual(['10 ms', '100 ms']);
+
+    const fiveDecades = buildLatencyScale([0.002, 5], [200, 18], 5);
+    expect(fiveDecades.ticks).toEqual([0.001, 0.01, 0.1, 1, 10]);
+    expect(fiveDecades.ticks.map(axisLatencyText)).toEqual([
+      '1 ms',
+      '10 ms',
+      '100 ms',
+      '1 s',
+      '10 s',
+    ]);
+
+    const wide = buildLatencyScale([0.002, 15], [200, 18], 5);
+    expect(wide.ticks.length).toBeLessThanOrEqual(5);
+    expect(wide.ticks[0]).toBeLessThanOrEqual(0.002);
+    expect(wide.ticks[wide.ticks.length - 1]).toBeGreaterThanOrEqual(15);
+    for (const tick of wide.ticks) {
+      const log10 = Math.log10(tick);
+      expect(Math.abs(log10 - Math.round(log10))).toBeLessThan(1e-9);
+    }
   });
 
   it('rejects concurrent delete:parallel from Figure 3 panels', () => {
@@ -306,10 +356,11 @@ describe('Figure 4 (concurrent branch deletion)', () => {
     expect(yScale.map(0.48)).toBeLessThan(yScale.map(0.02));
   });
 
-  it('renders accessible Figure 3 and Figure 4 markup locked to Median with all 20 single-client selector options', () => {
+  it('renders accessible Figure 3 and Figure 4 markup with paper terminology, keyboard markers, and all 20 single-client options', () => {
     const rec = makeRecord({
       source: 'dolt-render.json',
       setup_storage_bytes: 120_000_000,
+      storage_scope: 'database',
       points: [
         {
           id: 'branch:live=1',
@@ -339,15 +390,63 @@ describe('Figure 4 (concurrent branch deletion)', () => {
         },
       ],
     });
-    const measurements = measurementsFor([rec], fullPaperGrid);
+    const unmeasured = makeRecord({
+      system: 'Chronos',
+      source: 'chronos-render.json',
+      setup_storage_bytes: 0,
+      storage_scope: null,
+      points: [
+        {
+          id: 'branch:age=0',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.03 },
+          storage: { n: 10, p50: 0 },
+        },
+      ],
+    });
+    const measurements = measurementsFor([rec, unmeasured], fullPaperGrid);
     const columns = columnsFor(measurements);
-    const html = renderToStaticMarkup(
-      MicroFigures({ measurements, columns, grid: fullPaperGrid }),
-    );
+    const render = (list: typeof measurements) =>
+      renderToStaticMarkup(
+        createElement(
+          TipProvider,
+          null,
+          createElement(MicroFigures, {
+            measurements: list,
+            columns,
+            grid: fullPaperGrid,
+          }),
+        ),
+      );
+    const html = render(measurements);
     expect(html).toContain('Figure 3: Median latency vs. storage overhead');
     expect(html).toContain('Figure 4: Concurrent branch deletion');
-    expect(html).toContain('Marker grows with condition');
+    expect(html).toContain('marker grows with the condition');
+    expect(html).not.toContain('Marker grows with condition');
     expect(html).toContain('Figure 3 highlights (6 panels)');
+    // Paper Figure 3 subtitles without redundant ": W ="
+    expect(html).toContain('live branches 1 → 128');
+    expect(html).toContain('behind head 0 → 128');
+    expect(html).toContain('rows changed 1 → 10k');
+    expect(html).toContain('warehouses 1 → 8');
+    expect(html).toContain('commits 1 → 128');
+    expect(html).toContain('commits 0 → 128');
+    expect(html).not.toContain('warehouses: W =');
+    // Paper axis labels and concise captions
+    expect(html).toContain('>Storage Overhead<');
+    expect(html).not.toContain('Median storage overhead (');
+    expect(html).toContain('Branches deleted at once (log)');
+    expect(html).not.toContain('deleted simultaneously');
+    expect(html).toContain('Omitted 1 point where storage was not measured.');
+    expect(html).toContain('Storage not measured for this condition.');
+    expect(html).not.toContain('setup_storage_bytes = 0');
+    // Paper KB units & keyboard-accessible markers inside role="group" SVGs
+    expect(html).toContain('+4 KB');
+    expect(html).not.toContain('KiB');
+    expect(html).toContain('class="micro-fig-svg"');
+    expect(html).toContain('role="group"');
+    expect(html).toContain('class="micro-fig-marker" tabindex="0" role="img"');
     // All 20 single-client axes appear as options in the Figure 3 panel selector.
     for (const axis of PAPER_SINGLE_CLIENT_AXES) {
       expect(html).toContain(`value="${axis.key}"`);
@@ -355,12 +454,8 @@ describe('Figure 4 (concurrent branch deletion)', () => {
     expect(html).not.toContain('value="delete:parallel"');
     expect(html).not.toContain('value="delete:live"');
     // Graceful empty state for Figure 4 when no delete:parallel points exist.
-    const emptyFig4Html = renderToStaticMarkup(
-      MicroFigures({
-        measurements: measurements.filter((m) => m.axis.name !== 'parallel'),
-        columns,
-        grid: fullPaperGrid,
-      }),
+    const emptyFig4Html = render(
+      measurements.filter((m) => m.axis.name !== 'parallel'),
     );
     expect(emptyFig4Html).toContain(
       'No concurrent branch deletion (<code>delete:parallel</code>)',

@@ -36,13 +36,13 @@ const cellId = (measurement: DataOpsMeasurement) =>
 const TIMER =
   'The timer covers one call: one statement through the common API, including the adapter’s work. The connection, the storage readings and the warm-up calls are outside the timer.';
 
-/** Why a point has no storage change, or what its storage change covers. */
+/** Why a point has no storage overhead, or what its storage overhead covers. */
 const storageScopeText = (point: DataOpsPoint) => {
   const storage = dataStorage(point);
   return storage
     ? `The ${storage.scope}’s storage, read before and after each call, outside the timer. ${count(storage.n, 'reading')}.`
     : point.clients > 1
-      ? 'With several clients, a storage change cannot be attributed to one call.'
+      ? 'With several clients, storage overhead cannot be attributed to one call.'
       : 'The engine took no storage reading for this point.';
 };
 
@@ -136,7 +136,7 @@ export function DataOpsEvidencePanel({
                 `${number.format(point.summed_latency_sec)} s`,
               ],
               [
-                'Median storage change per call',
+                'Median storage overhead per call',
                 storageText(dataStorage(point)?.p50),
               ],
               ['Storage scope', storageScopeText(point)],
@@ -274,22 +274,20 @@ export function DataOperations({
         <div>
           <h2 id="data-operations-title">Point and range data operations</h2>
           <p className="table-caption">
-            An extension beyond the paper’s branch operations. Each cell shows{' '}
-            {statistic} latency per call. Its second line shows the signed
-            median storage change for one client, or the throughput in
-            successful calls per wall-clock second for several clients.
+            Leaderboard extension (§4.2 protocol, not in §5.3). Single-client
+            cells report per-call latency and storage overhead; multi-client
+            cells report per-call latency and throughput (ops/s).
           </p>
           {shared ? (
             <p className="micro-source">
-              Table <code>{shared.table}</code> of the engine’s bundled
-              CH-benCHmark sample. A range call covers {fmt(shared.range_size)}{' '}
-              rows. Each client issues {fmt(shared.calls_per_client)} timed
-              calls after {fmt(shared.warmup_calls_per_client)} warm-up calls.
+              Table <code>{shared.table}</code>: range {fmt(shared.range_size)}{' '}
+              rows, {fmt(shared.calls_per_client)} timed calls after{' '}
+              {fmt(shared.warmup_calls_per_client)} warm-ups per client.
             </p>
           ) : (
             <p className="micro-source">
               The columns ran different workloads. Each column head states its
-              calls per client and its range size.
+              calls per client and range size.
             </p>
           )}
         </div>

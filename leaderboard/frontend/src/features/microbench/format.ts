@@ -20,7 +20,7 @@ export const latencyText = (
   return parts ? `${parts.value} ${parts.unit}` : missing;
 };
 
-/** A signed storage change in binary units of bytes. A storage change that was not measured is never a zero. */
+/** A signed storage overhead in binary byte units (paper B, KB, MB, GB labels). Unmeasured storage is never zero. */
 export const storageText = (bytes: number | null | undefined) => {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes))
     return 'Not measured';
@@ -28,11 +28,11 @@ export const storageText = (bytes: number | null | undefined) => {
   const size = Math.abs(bytes),
     [value, unit] =
       size >= 2 ** 30
-        ? [size / 2 ** 30, 'GiB']
+        ? [size / 2 ** 30, 'GB']
         : size >= 2 ** 20
-          ? [size / 2 ** 20, 'MiB']
+          ? [size / 2 ** 20, 'MB']
           : size >= 2 ** 10
-            ? [size / 2 ** 10, 'KiB']
+            ? [size / 2 ** 10, 'KB']
             : [size, 'B'];
   return `${bytes > 0 ? '+' : '−'}${bytesNumber.format(value)} ${unit}`;
 };
@@ -44,12 +44,11 @@ export const conditionValue = (
 ) =>
   axis.name === 'scale' ? `W = ${number.format(value)}` : number.format(value);
 
-/** Compact condition endpoint for figure headings (for example, "10k" or "W = 8"). */
+/** Compact condition endpoint for figure headings (for example, "10k" or "8"). */
 export const compactConditionValue = (
-  axis: { readonly name: string },
+  _axis: { readonly name: string },
   value: number,
 ) => {
-  if (axis.name === 'scale') return `W = ${number.format(value)}`;
   if (Number.isInteger(value) && value >= 1_000 && value % 1_000 === 0)
     return `${value / 1_000}k`;
   return number.format(value);
@@ -71,7 +70,7 @@ export const axisBytesText = (bytes: number): string => {
   return `${sign}${tickNumber.format(value)} ${unit}`;
 };
 
-/** Compact latency label for chart axes (for example, "1 ms", "16 ms", "1 s"). */
+/** Compact latency label for chart axes (for example, "1 ms", "10 ms", "1 s"). */
 export const axisLatencyText = (seconds: number): string =>
   seconds < 1
     ? `${tickNumber.format(seconds * 1000)} ms`

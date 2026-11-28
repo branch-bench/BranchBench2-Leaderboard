@@ -1,5 +1,6 @@
 import { scaleLog, scaleSymlog } from 'd3-scale';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { useTip } from '../../components/tip';
 import { branchModeLabel, capitalize } from '../../domain/format';
 import {
   axisBytesText,
@@ -148,8 +149,7 @@ const FALLBACK_SHAPES: readonly MarkerShape[] = [
 ];
 
 const LATENCY_CANDIDATES: readonly number[] = [
-  ...Array.from({ length: 12 }, (_, idx) => 2 ** (idx - 2) / 1000),
-  ...Array.from({ length: 12 }, (_, idx) => 2 ** idx),
+  0.0001, 0.001, 0.01, 0.1, 1, 10, 100, 1000,
 ];
 
 const BYTE_CANDIDATES: readonly number[] = Array.from(
@@ -204,7 +204,7 @@ export function seriesLabel(
   return `${record.system} (${mode}${suffix})`;
 }
 
-/** Pick uniform power-of-two candidate ticks bracketing [lo, hi]. */
+/** Pick evenly spaced candidate ticks bracketing [lo, hi]. */
 function bracketTicks(
   candidates: readonly number[],
   lo: number,
@@ -248,7 +248,7 @@ function bracketTicks(
   return iLo === iHi ? [candidates[iLo]] : [candidates[iLo], candidates[iHi]];
 }
 
-/** Log2 scale (via d3-scale) for positive median latencies in seconds. */
+/** Log10 scale (via d3-scale) for positive median latencies in seconds using paper base-10 decades. */
 export function buildLatencyScale(
   values: readonly number[],
   range: readonly [number, number],
@@ -263,7 +263,7 @@ export function buildLatencyScale(
   const domainLo = Math.min(ticks[0], lo) / 1.35;
   const domainHi = Math.max(ticks[ticks.length - 1], hi) * 1.35;
   const scale = scaleLog()
-    .base(2)
+    .base(10)
     .domain([domainLo, domainHi])
     .range([range[0], range[1]]);
   return {
@@ -311,8 +311,8 @@ export function buildStorageScale(
   let domainHi: number;
 
   if (posMax === 0 && negMax === 0) {
-    ticks = [-4096, 0, 4096];
-    domainLo = -4096 * 1.6;
+    ticks = [0, 4096];
+    domainLo = -512;
     domainHi = 4096 * 1.6;
   } else {
     const sideTicks = (extreme: number, stepExp: number): number[] => {
@@ -544,26 +544,25 @@ function polygonPoints(
   }).join(' ');
 }
 
-function Marker({
+type TipTargetProps = ReturnType<ReturnType<typeof useTip>['target']>;
+
+function MarkerGraphic({
   shape,
   cx,
   cy,
   r,
-  color,
-  hollow,
-  title,
+  fill,
+  stroke,
+  strokeWidth,
 }: {
   shape: MarkerShape;
   cx: number;
   cy: number;
   r: number;
-  color: string;
-  hollow: boolean;
-  title?: string;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
 }) {
-  const fill = hollow ? 'var(--paper)' : color;
-  const stroke = hollow ? color : 'var(--paper)';
-  const strokeWidth = hollow ? 1.75 : 1.1;
   switch (shape) {
     case 'circle':
       return (
@@ -574,9 +573,7 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </circle>
+        />
       );
     case 'square': {
       const half = r * 0.88;
@@ -589,9 +586,7 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </rect>
+        />
       );
     }
     case 'triangle':
@@ -601,9 +596,7 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </polygon>
+        />
       );
     case 'diamond':
       return (
@@ -612,9 +605,7 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </polygon>
+        />
       );
     case 'triangle-down':
       return (
@@ -623,9 +614,7 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </polygon>
+        />
       );
     case 'pentagon':
       return (
@@ -634,9 +623,7 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </polygon>
+        />
       );
     case 'hexagon':
       return (
@@ -645,15 +632,68 @@ function Marker({
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
-        >
-          {title && <title>{title}</title>}
-        </polygon>
+        />
       );
     default: {
       const exhaustive: never = shape;
       return exhaustive;
     }
   }
+}
+
+function Marker({
+  shape,
+  cx,
+  cy,
+  r,
+  color,
+  hollow,
+  title,
+  tipTarget,
+}: {
+  shape: MarkerShape;
+  cx: number;
+  cy: number;
+  r: number;
+  color: string;
+  hollow: boolean;
+  title?: string;
+  tipTarget?: TipTargetProps;
+}) {
+  const fill = hollow ? 'var(--paper)' : color;
+  const stroke = hollow ? color : 'var(--paper)';
+  const strokeWidth = hollow ? 1.75 : 1.1;
+  const graphic = (
+    <MarkerGraphic
+      shape={shape}
+      cx={cx}
+      cy={cy}
+      r={r}
+      fill={fill}
+      stroke={stroke}
+      strokeWidth={strokeWidth}
+    />
+  );
+  if (!title || !tipTarget) return graphic;
+  return (
+    <g
+      className="micro-fig-marker"
+      tabIndex={0}
+      role="img"
+      aria-label={title}
+      {...tipTarget}
+      onClick={(event) => event.currentTarget.focus()}
+    >
+      <title>{title}</title>
+      <circle
+        className="micro-fig-hit"
+        cx={cx}
+        cy={cy}
+        r={Math.max(r + 5, 10)}
+      />
+      {graphic}
+    </g>
+  );
 }
 
 function SeriesLegend({
@@ -721,7 +761,7 @@ function SeriesLegend({
               />
             ))}
           </svg>
-          <span>Marker grows with condition</span>
+          <span>marker grows with the condition</span>
         </span>
       )}
     </div>
@@ -737,6 +777,7 @@ function Figure3Panel({
   letter?: string;
   wide: boolean;
 }) {
+  const tip = useTip();
   const { axis, meta, series, omittedUnmeasuredStorage } = data;
   const width = wide ? 560 : 340;
   const height = wide ? 290 : 220;
@@ -750,7 +791,7 @@ function Figure3Panel({
   const lastVal = axis.values[axis.values.length - 1];
   const rangeNote =
     firstVal !== undefined && lastVal !== undefined
-      ? `${meta.conditionLabel}: ${compactConditionValue(axis, firstVal)} → ${compactConditionValue(axis, lastVal)}`
+      ? `${meta.conditionLabel} ${compactConditionValue(axis, firstVal)} → ${compactConditionValue(axis, lastVal)}`
       : meta.conditionLabel;
   const titleText = `${letter ? `(${letter}) ` : ''}${capitalize(meta.verb)}`;
 
@@ -764,7 +805,7 @@ function Figure3Panel({
         </div>
         <div className="micro-fig-empty" role="status">
           {omittedUnmeasuredStorage > 0
-            ? `Storage was not measured for ${count(omittedUnmeasuredStorage, 'recorded latency point')} on this axis. Unmeasured storage is never plotted at 0 B.`
+            ? 'Storage not measured for this condition.'
             : 'No measured latency and storage points for this condition.'}
         </div>
       </figure>
@@ -793,7 +834,7 @@ function Figure3Panel({
       <svg
         className="micro-fig-svg"
         viewBox={`0 0 ${width} ${height}`}
-        role="img"
+        role="group"
         aria-label={svgSummary}
       >
         {yScale.ticks.map((tick) => {
@@ -895,8 +936,7 @@ function Figure3Panel({
           y={height - 6}
           textAnchor="middle"
         >
-          Median storage overhead ({xScale.kind === 'symlog' ? 'symlog' : 'log'}
-          )
+          Storage Overhead
         </text>
         <text
           className="micro-fig-axis-label"
@@ -932,18 +972,32 @@ function Figure3Panel({
                   strokeDasharray={entry.style.dashed ? '4 3' : undefined}
                 />
               )}
-              {coords.map(({ point, x, y }) => (
-                <Marker
-                  key={point.value}
-                  shape={entry.style.shape}
-                  cx={x}
-                  cy={y}
-                  r={point.radius}
-                  color={entry.style.color}
-                  hollow={entry.style.hollow}
-                  title={`${entry.label}, ${axis.label}: ${conditionValue(axis, point.value)} — Median latency ${latencyText(point.latencySec)}, Median storage ${storageText(point.storageBytes)}`}
-                />
-              ))}
+              {coords.map(({ point, x, y }) => {
+                const valueText = conditionValue(axis, point.value);
+                const latText = latencyText(point.latencySec);
+                const stoText = storageText(point.storageBytes);
+                const title = `${entry.label}, ${axis.label}: ${valueText} — Median latency ${latText}, Median storage overhead ${stoText}`;
+                const tipContent = (): ReactNode => (
+                  <>
+                    <b>{entry.label}</b>
+                    {axis.label}: {valueText}. Median latency {latText}, storage
+                    overhead {stoText}.
+                  </>
+                );
+                return (
+                  <Marker
+                    key={point.value}
+                    shape={entry.style.shape}
+                    cx={x}
+                    cy={y}
+                    r={point.radius}
+                    color={entry.style.color}
+                    hollow={entry.style.hollow}
+                    title={title}
+                    tipTarget={tip.target(tipContent)}
+                  />
+                );
+              })}
             </g>
           );
         })}
@@ -1011,10 +1065,8 @@ export function Figure3Section({
             Figure 3: Median latency vs. storage overhead
           </h2>
           <p className="micro-fig-caption">
-            Locked to paper <strong>Median</strong> latency (§5.3) against
-            signed median immediate storage overhead, independent of the heatmap
-            statistic selector. Each path traces one system and execution mode
-            across a single-client condition sweep.
+            <strong>Median</strong> latency (§5.3) vs. signed median storage
+            overhead across each single-client condition sweep.
           </p>
         </div>
         <div className="micro-fig-picker">
@@ -1064,9 +1116,7 @@ export function Figure3Section({
       </div>
       {omittedTotal > 0 && (
         <p className="micro-fig-note">
-          Omitted {count(omittedTotal, 'measured latency point')} without a
-          valid immediate storage reading (<code>setup_storage_bytes = 0</code>{' '}
-          or missing storage delta). Unmeasured storage is never plotted at 0 B.
+          Omitted {count(omittedTotal, 'point')} where storage was not measured.
         </p>
       )}
     </section>
@@ -1082,6 +1132,7 @@ export function Figure4Section({
   columns: readonly SystemColumn[];
   grid: readonly VerbAxis[];
 }) {
+  const tip = useTip();
   const data = buildFigure4Data(measurements, columns, grid);
   const allPoints = data.series.flatMap((entry) => entry.points);
   const width = 620;
@@ -1111,10 +1162,8 @@ export function Figure4Section({
         <div>
           <h2 id="micro-fig4-title">Figure 4: Concurrent branch deletion</h2>
           <p className="micro-fig-caption">
-            Locked to paper <strong>Median</strong> batch wall-clock elapsed
-            time (log scale) against <em>k</em> branches deleted simultaneously
-            (log scale; one client per branch, <code>W = 1</code>, 100 rows, 1
-            commit per branch).
+            <strong>Median</strong> batch wall-clock elapsed time vs. <em>k</em>{' '}
+            branches deleted at once (<code>W = 1</code>).
           </p>
         </div>
       </div>
@@ -1136,7 +1185,7 @@ export function Figure4Section({
             <svg
               className="micro-fig-svg"
               viewBox={`0 0 ${width} ${height}`}
-              role="img"
+              role="group"
               aria-label={`Figure 4 log-log line chart of median batch wall-clock elapsed time against k branches deleted at once (${data.kValues.join(', ')}) across ${count(data.series.length, 'series')}.`}
             >
               {yScale.ticks.map((tick) => {
@@ -1203,7 +1252,7 @@ export function Figure4Section({
                 y={height - 6}
                 textAnchor="middle"
               >
-                Branches deleted at once (k, log scale)
+                Branches deleted at once (log)
               </text>
               <text
                 className="micro-fig-axis-label"
@@ -1239,18 +1288,29 @@ export function Figure4Section({
                         strokeDasharray={entry.style.dashed ? '4 3' : undefined}
                       />
                     )}
-                    {coords.map(({ point, x, y }) => (
-                      <Marker
-                        key={point.k}
-                        shape={entry.style.shape}
-                        cx={x}
-                        cy={y}
-                        r={4.5}
-                        color={entry.style.color}
-                        hollow={entry.style.hollow}
-                        title={`${entry.label}, k = ${point.k} branches deleted at once — Median batch wall-clock ${latencyText(point.latencySec)}`}
-                      />
-                    ))}
+                    {coords.map(({ point, x, y }) => {
+                      const latText = latencyText(point.latencySec);
+                      const title = `${entry.label}, k = ${point.k} branches deleted at once — Median batch wall-clock ${latText}`;
+                      const tipContent = (): ReactNode => (
+                        <>
+                          <b>{entry.label}</b>k = {point.k} branches deleted at
+                          once. Median batch wall-clock {latText}.
+                        </>
+                      );
+                      return (
+                        <Marker
+                          key={point.k}
+                          shape={entry.style.shape}
+                          cx={x}
+                          cy={y}
+                          r={4.5}
+                          color={entry.style.color}
+                          hollow={entry.style.hollow}
+                          title={title}
+                          tipTarget={tip.target(tipContent)}
+                        />
+                      );
+                    })}
                   </g>
                 );
               })}

@@ -34,9 +34,9 @@ export function MicroMethodology() {
             <dt>Reported result</dt>
             <dd>
               The heatmap defaults to median latency. Mean uses the same
-              successful timed repetitions from one record. Storage change stays
-              the signed median. The default is 3 untimed warm-ups and 10 timed
-              repetitions. The evidence shows the recorded counts.
+              successful timed repetitions from one record. Storage overhead
+              stays the signed median. The default is 3 untimed warm-ups and 10
+              timed repetitions. The evidence shows the recorded counts.
             </dd>
           </div>
           <div>
@@ -45,11 +45,11 @@ export function MicroMethodology() {
               One condition varies at a time (§5.3). The data size sweep uses{' '}
               <code>W = 1, 2, 4, 8</code> CH-benCHmark warehouses. Other axes
               run at <code>W = 1</code>. Color scales are separate for each
-              condition and mode (Native only and Simulation enabled).
+              condition and execution mode (Native only and Simulation enabled).
             </dd>
           </div>
           <div>
-            <dt>Branch modes</dt>
+            <dt>Execution mode</dt>
             <dd>
               Native only runs only operations that the database performs
               natively with §2.2 semantics. Under Simulation enabled (§4.4), the
@@ -59,15 +59,14 @@ export function MicroMethodology() {
             </dd>
           </div>
           <div>
-            <dt>Storage change</dt>
+            <dt>Storage overhead</dt>
             <dd>
-              Immediate storage change is read outside the latency timer at the
-              filesystem’s 4 KB block resolution (§5.3), so a small write can
-              read as 0 B when storage is measured (
-              <code>setup_storage_bytes &gt; 0</code>). A record without valid
-              storage instrumentation or a cell without a storage reading says
-              “Not measured”. It is never shown as zero. Scopes may be database,
-              server, or project.
+              Immediate storage overhead is read outside the latency timer at
+              the filesystem’s 4 KB block resolution (§5.3), so a small write
+              can read as 0 B when post-setup storage is measured. A record
+              without valid storage instrumentation or a cell without a storage
+              reading says “Not measured”. It is never shown as zero. Scopes may
+              be database, server, or project.
             </dd>
           </div>
           <div>
@@ -137,7 +136,10 @@ export function MicroMethodology() {
             </div>
             <div>
               <dt>Latency</dt>
-              <dd>The median latency of the successful calls of one client.</dd>
+              <dd>
+                Median (default) or mean latency of the successful timed calls
+                from one client.
+              </dd>
             </div>
             <div>
               <dt>Throughput</dt>

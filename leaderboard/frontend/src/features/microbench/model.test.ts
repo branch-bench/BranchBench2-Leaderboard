@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { VerbRecord } from '../macrobench/types';
 import { dataStorage, type DataOpsPoint } from './dataops-model';
-import { conditionValue, storageText } from './format';
 import {
+  axisBytesText,
+  compactConditionValue,
+  conditionValue,
+  storageText,
+} from './format';
+import { pointKind, storageScopeText } from './index';
+import {
+  axisFilterOptions,
   branchLatency,
   branchRecordMeasuresStorage,
   branchStorageMedian,
   branchStorageScope,
   columnsFor,
+  filterGridAxes,
   measurementsFor,
   paperAxes,
+  type Measurement,
   type VerbAxis,
 } from './model';
 import { PAPER_BRANCH_AXES, PAPER_SINGLE_CLIENT_AXES } from './operations';
@@ -74,6 +83,8 @@ const record = (
   warmup: 3,
   engine_commit: '1'.repeat(40),
   commit: '2'.repeat(40),
+  setup_storage_bytes: 67_108_864,
+  storage_scope: 'database',
   points: [
     {
       id: 'branch:scale=1',
@@ -87,11 +98,25 @@ const record = (
 });
 
 describe('engine-backed microbenchmark measurements', () => {
-  it('formats warehouse scale with the paper symbol W and leaves other axes numeric', () => {
+  it('formats warehouse scale with W in heatmap cells, omits W= in figure headings, and uses paper KB/MB/GB byte units', () => {
     expect(conditionValue({ name: 'scale' }, 1)).toBe('W = 1');
     expect(conditionValue({ name: 'scale' }, 8)).toBe('W = 8');
     expect(conditionValue({ name: 'rows' }, 1000)).toBe('1,000');
     expect(conditionValue({ name: 'conflict' }, 0.25)).toBe('0.25');
+
+    expect(compactConditionValue({ name: 'scale' }, 1)).toBe('1');
+    expect(compactConditionValue({ name: 'scale' }, 8)).toBe('8');
+    expect(compactConditionValue({ name: 'rows' }, 10_000)).toBe('10k');
+
+    expect(storageText(null)).toBe('Not measured');
+    expect(storageText(0)).toBe('0 B');
+    expect(storageText(512)).toBe('+512 B');
+    expect(storageText(4096)).toBe('+4 KB');
+    expect(storageText(-8192)).toBe('−8 KB');
+    expect(storageText(4 * 2 ** 20)).toBe('+4 MB');
+    expect(storageText(-2 * 2 ** 30)).toBe('−2 GB');
+    expect(axisBytesText(4096)).toBe('4 KB');
+    expect(axisBytesText(-4 * 2 ** 20)).toBe('−4 MB');
   });
 
   it('enforces the exact 21 paper branch axes and filters out delete:live and control', () => {
@@ -289,16 +314,29 @@ describe('engine-backed microbenchmark measurements', () => {
       'Not measured',
     );
 
-    // Legacy record/fixture with setup_storage_bytes === undefined falls back to point.storage?.p50.
-    const legacy = record();
-    expect(branchStorageMedian(legacy, zeroPoint)).toBe(0);
-    expect(branchStorageMedian(legacy, deferredOnly)).toBeNull();
+    // Missing setup_storage_bytes (undefined) is strictly unmeasured, never assumed valid.
+    const omitted = record({ setup_storage_bytes: undefined });
+    expect(branchRecordMeasuresStorage(omitted)).toBe(false);
+    expect(branchStorageMedian(omitted, zeroPoint)).toBeNull();
+    expect(storageText(branchStorageMedian(omitted, zeroPoint))).toBe(
+      'Not measured',
+    );
   });
 
-  it('accepts database, server, and project storage scopes in verbs and dataops', () => {
+  it('accepts database, server, and project storage scopes and returns null when unrecorded', () => {
     for (const scope of ['database', 'server', 'project'] as const) {
       const verbRec = record({ storage_scope: scope });
       expect(branchStorageScope(verbRec, verbRec.points[0])).toBe(scope);
+      const measurement: Measurement = {
+        record: verbRec,
+        point: verbRec.points[0],
+        operation: 'branch',
+        axis: grid[0],
+        value: 1,
+      };
+      expect(storageScopeText(measurement)).toBe(
+        `The ${scope}’s storage, read before and after each timed run, outside the timer.`,
+      );
 
       const dataPoint: DataOpsPoint = {
         id: 'point_read:clients=1',
@@ -317,6 +355,33 @@ describe('engine-backed microbenchmark measurements', () => {
       expect(dataStorage(dataPoint)?.scope).toBe(scope);
     }
 
+    // Unrecorded scope returns null and never claims "database".
+    const unrecorded = record({ storage_scope: undefined });
+    expect(branchStorageScope(unrecorded, unrecorded.points[0])).toBeNull();
+    const singleMeasurement: Measurement = {
+      record: unrecorded,
+      point: unrecorded.points[0],
+      operation: 'branch',
+      axis: grid[0],
+      value: 1,
+    };
+    expect(storageScopeText(singleMeasurement)).toBe(
+      'Storage read before and after each timed run, outside the timer.',
+    );
+    expect(storageScopeText(singleMeasurement)).not.toContain('database');
+
+    const batchMeasurement: Measurement = {
+      record: unrecorded,
+      point: { id: 'delete:parallel=8', verb: 'delete', status: 'ok' },
+      operation: 'delete',
+      axis: grid[4],
+      value: 8,
+    };
+    expect(storageScopeText(batchMeasurement)).toBe(
+      'Batch measurement: storage read before and after the whole batch, outside the timer, not per deleted branch.',
+    );
+    expect(storageScopeText(batchMeasurement)).not.toContain('database');
+
     // Multi-client dataops storage is never attributed to a single call.
     const multiClientPoint: DataOpsPoint = {
       id: 'point_read:clients=4',
@@ -333,6 +398,44 @@ describe('engine-backed microbenchmark measurements', () => {
       storage: { scope: 'database', n: 800, p50: 4096, min: 0, max: 4096 },
     };
     expect(dataStorage(multiClientPoint)).toBeNull();
+  });
+
+  it('maps unsupported, timed_out, and failed statuses distinctly', () => {
+    expect(
+      pointKind({ id: 'merge:rows=100', verb: 'merge', status: 'unsupported' }),
+    ).toBe('unsupported');
+    expect(
+      pointKind({
+        id: 'rebase:commits=128',
+        verb: 'rebase',
+        status: 'timed_out',
+      }),
+    ).toBe('timed_out');
+    expect(
+      pointKind({ id: 'branch:live=128', verb: 'branch', status: 'error' }),
+    ).toBe('failed');
+  });
+
+  it('filters paper branch heatmap axes by operation and condition axis', () => {
+    expect(axisFilterOptions(grid, 'all').map((o) => o.name)).toEqual([
+      'scale',
+      'age',
+      'rows',
+      'parallel',
+    ]);
+    expect(axisFilterOptions(grid, 'branch').map((o) => o.name)).toEqual([
+      'scale',
+      'age',
+    ]);
+    expect(
+      filterGridAxes(grid, 'branch', 'all').map((a) => `${a.verb}:${a.name}`),
+    ).toEqual(['branch:scale', 'branch:age']);
+    expect(
+      filterGridAxes(grid, 'all', 'parallel').map((a) => `${a.verb}:${a.name}`),
+    ).toEqual(['delete:parallel']);
+    expect(
+      filterGridAxes(grid, 'branch', 'age').map((a) => `${a.verb}:${a.name}`),
+    ).toEqual(['branch:age']);
   });
 
   it('counts only timed batch wall-clock repetitions for delete:parallel, never n * k per_delete samples', () => {

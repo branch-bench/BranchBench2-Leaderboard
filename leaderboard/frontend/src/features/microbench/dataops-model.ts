@@ -37,7 +37,7 @@ export interface DataOpsPoint {
   /** The latency of every successful timed call, in seconds. */
   readonly samples_sec?: readonly number[];
   readonly summed_latency_sec: number;
-  /** The signed storage change per call, or null when it was not measured or cannot be attributed to one call. */
+  /** The signed storage overhead per call, or null when it was not measured or cannot be attributed to one call. */
   readonly storage?: {
     readonly scope: string;
     readonly n: number;

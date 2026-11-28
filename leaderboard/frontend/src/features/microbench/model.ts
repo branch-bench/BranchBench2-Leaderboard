@@ -37,6 +37,43 @@ export const paperAxes = <
   grid: readonly T[],
 ): readonly T[] => grid.filter((axis) => isPaperBranchAxis(axis));
 
+export interface AxisFilterOption {
+  readonly name: string;
+  readonly label: string;
+}
+
+/** Distinct condition axes available for the selected operation (or across all operations). */
+export function axisFilterOptions(
+  grid: readonly VerbAxis[],
+  operation: BranchOperation | 'all',
+): readonly AxisFilterOption[] {
+  const matching = paperAxes(grid).filter(
+    (axis) => operation === 'all' || axis.verb === operation,
+  );
+  if (operation !== 'all')
+    return matching.map((axis) => ({ name: axis.name, label: axis.label }));
+  const seen = new Map<string, string>();
+  for (const axis of matching) {
+    if (!seen.has(axis.name)) {
+      seen.set(axis.name, axis.name === 'rows' ? 'rows changed' : axis.label);
+    }
+  }
+  return [...seen.entries()].map(([name, label]) => ({ name, label }));
+}
+
+/** Filter paper branch axes by operation and condition axis name. */
+export function filterGridAxes(
+  grid: readonly VerbAxis[],
+  operation: BranchOperation | 'all',
+  axisName: string | 'all',
+): readonly VerbAxis[] {
+  return paperAxes(grid).filter(
+    (axis) =>
+      (operation === 'all' || axis.verb === operation) &&
+      (axisName === 'all' || axis.name === axisName),
+  );
+}
+
 export const configurationKey = (record: VerbRecord) =>
   [
     record.system,
@@ -69,14 +106,16 @@ export const branchLatency = (point: VerbPoint): LatencySummary =>
 
 /**
  * Whether a verbs record has valid storage measurement instrumentation.
- * When `setup_storage_bytes` is present, storage counts as measured strictly when `setup_storage_bytes > 0`.
- * Values `0` or `null` always indicate unmeasured storage ("Not measured", never "0 B").
- * Legacy records/fixtures where `setup_storage_bytes === undefined` fall back to checking `point.storage?.p50`.
+ * Storage counts as measured strictly when `setup_storage_bytes > 0`.
+ * Missing, `0`, or `null` values indicate unmeasured storage ("Not measured", never "0 B").
  */
 export function branchRecordMeasuresStorage(record: VerbRecord): boolean {
   const setupBytes = (record as VerbRecordWithStorage).setup_storage_bytes;
-  if (setupBytes === undefined) return true;
-  return setupBytes !== null && Number.isFinite(setupBytes) && setupBytes > 0;
+  return (
+    typeof setupBytes === 'number' &&
+    Number.isFinite(setupBytes) &&
+    setupBytes > 0
+  );
 }
 
 /**
@@ -92,16 +131,16 @@ export function branchStorageMedian(
   return typeof p50 === 'number' && Number.isFinite(p50) ? p50 : null;
 }
 
-/** Storage scope for a verbs measurement (`database`, `server`, or `project`). */
+/** Storage scope for a verbs measurement (`database`, `server`, or `project`), or null when unrecorded. */
 export function branchStorageScope(
   record: VerbRecord,
   point: VerbPoint,
-): StorageScope {
+): StorageScope | null {
   const pointScope = (point.storage as VerbStorageWithScope | undefined)?.scope;
   if (isStorageScope(pointScope)) return pointScope;
   const recordScope = (record as VerbRecordWithStorage).storage_scope;
   if (isStorageScope(recordScope)) return recordScope;
-  return 'database';
+  return null;
 }
 
 /** Timed repetitions that did not succeed. */
