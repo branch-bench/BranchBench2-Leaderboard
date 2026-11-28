@@ -42,27 +42,55 @@ export function MicroMethodology() {
           <div>
             <dt>Comparison</dt>
             <dd>
-              One condition varies at a time (§5.3). The data size sweep uses 1,
-              2, 4, and 8 warehouses. Other axes use one warehouse. Color scales
-              are separate for each condition and operation mode.
+              One condition varies at a time (§5.3). The data size sweep uses{' '}
+              <code>W = 1, 2, 4, 8</code> CH-benCHmark warehouses. Other axes
+              run at <code>W = 1</code>. Color scales are separate for each
+              condition and mode (Native only and Simulation enabled).
+            </dd>
+          </div>
+          <div>
+            <dt>Branch modes</dt>
+            <dd>
+              Native only runs only operations that the database performs
+              natively with §2.2 semantics. Under Simulation enabled (§4.4), the
+              adapter supplies operation logic over the system’s own versioned
+              read, snapshot, or clone without copying rows or state outside the
+              database.
             </dd>
           </div>
           <div>
             <dt>Storage change</dt>
             <dd>
-              Storage is read at the filesystem’s block resolution, so a small
-              write can read as 0 B. A cell without a storage measurement says
-              “Not measured”. It is never shown as zero.
+              Immediate storage change is read outside the latency timer at the
+              filesystem’s 4 KB block resolution (§5.3), so a small write can
+              read as 0 B when storage is measured (
+              <code>setup_storage_bytes &gt; 0</code>). A record without valid
+              storage instrumentation or a cell without a storage reading says
+              “Not measured”. It is never shown as zero. Scopes may be database,
+              server, or project.
             </dd>
           </div>
           <div>
             <dt>Grid coverage</dt>
             <dd>
-              The paper reports 20 operation–condition pairs and the concurrent
-              delete of Figure 4. The engine declares one more axis, live
-              branches for delete, which the table marks as additional. This
-              mapping is a working interpretation, because Appendix D is not
-              available here. A dash marks a condition without a record.
+              The heatmap covers the paper’s exact 20 single-client
+              operation–condition pairs plus Figure 4’s concurrent delete (
+              <code>delete:parallel</code>), matching the paper’s appendix grid.
+              Non-paper engine points (<code>delete:live</code> and{' '}
+              <code>control</code>) remain valid during ingestion and are
+              excluded from the heatmap and figures. A dash marks a condition
+              without a record.
+            </dd>
+          </div>
+          <div>
+            <dt>Paper figures</dt>
+            <dd>
+              Figure 3 plots median latency against signed median immediate
+              storage overhead (omitting unmeasured storage points) across the
+              six highlighted pairs or any of the 20 single-client pairs. Figure
+              4 plots median batch wall-clock elapsed time against concurrent
+              deletes <code>k = 1, 2, 4, 8, 16, 32</code>. Both figures remain
+              locked to Median even when the heatmap switches to Mean.
             </dd>
           </div>
           <div>

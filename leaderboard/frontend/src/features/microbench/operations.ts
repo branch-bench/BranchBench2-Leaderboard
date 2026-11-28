@@ -13,18 +13,291 @@ export type BranchOperation = (typeof BRANCH_OPERATIONS)[number];
 export const isBranchOperation = (value?: string): value is BranchOperation =>
   BRANCH_OPERATIONS.some((operation) => operation === value);
 
+/** Storage scopes accepted in microbenchmark verbs and dataops evidence (§4.3). */
+export const STORAGE_SCOPES = ['database', 'server', 'project'] as const;
+export type StorageScope = (typeof STORAGE_SCOPES)[number];
+const STORAGE_SCOPE_SET: ReadonlySet<string> = new Set(STORAGE_SCOPES);
+export const isStorageScope = (value: unknown): value is StorageScope =>
+  typeof value === 'string' && STORAGE_SCOPE_SET.has(value);
+
+export interface PaperAxisMeta {
+  readonly key: string;
+  readonly verb: BranchOperation;
+  readonly name: string;
+  /** Short condition label used in Figure 3 and Figure 4 headers. */
+  readonly conditionLabel: string;
+  readonly kind: 'single-client' | 'concurrent';
+  /** Canonical engine sweep values for fallback when an axis is absent from a partial grid. */
+  readonly defaultValues: readonly number[];
+  readonly defaultLabel: string;
+}
+
+const SCALES = [1, 2, 4, 8] as const;
+const ROWS = [1, 10, 100, 1_000, 10_000] as const;
+const POW2 = [1, 2, 4, 8, 16, 32, 64, 128] as const;
+const POW2_WITH_ZERO = [0, ...POW2] as const;
+const WRITTEN = [0, 100, 1_000, 10_000, 100_000] as const;
+const CONFLICTS = [0, 0.1, 0.25, 0.5, 1] as const;
+export const PARALLEL_DELETE_KS = [1, 2, 4, 8, 16, 32] as const;
+
 /**
- * Condition axes that are not one of the paper's 20 single-client operation–condition pairs (§5.3). The engine
- * declares 22 axes. This reading of the paper is a working interpretation: Appendix D is not available here.
+ * The paper's exact 20 single-client operation–condition pairs (§5.3, Appendix D,
+ * matching `APPENDIX` in `engine/scripts/plotting/plot_micro_tradeoff.py`).
  */
+export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
+  {
+    key: 'branch:scale',
+    verb: 'branch',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'branch:age',
+    verb: 'branch',
+    name: 'age',
+    conditionLabel: 'commits behind head',
+    kind: 'single-client',
+    defaultValues: POW2_WITH_ZERO,
+    defaultLabel: 'source commit age (commits behind head)',
+  },
+  {
+    key: 'branch:live',
+    verb: 'branch',
+    name: 'live',
+    conditionLabel: 'live branches',
+    kind: 'single-client',
+    defaultValues: POW2,
+    defaultLabel: 'live branches',
+  },
+  {
+    key: 'commit:rows',
+    verb: 'commit',
+    name: 'rows',
+    conditionLabel: 'rows changed',
+    kind: 'single-client',
+    defaultValues: ROWS,
+    defaultLabel: 'rows changed',
+  },
+  {
+    key: 'commit:scale',
+    verb: 'commit',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'diff:rows',
+    verb: 'diff',
+    name: 'rows',
+    conditionLabel: 'rows changed',
+    kind: 'single-client',
+    defaultValues: ROWS,
+    defaultLabel: 'rows changed',
+  },
+  {
+    key: 'diff:scale',
+    verb: 'diff',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'merge:rows',
+    verb: 'merge',
+    name: 'rows',
+    conditionLabel: 'rows changed per side',
+    kind: 'single-client',
+    defaultValues: ROWS,
+    defaultLabel: 'rows changed per side',
+  },
+  {
+    key: 'merge:scale',
+    verb: 'merge',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'merge:conflict',
+    verb: 'merge',
+    name: 'conflict',
+    conditionLabel: 'share of conflicting rows',
+    kind: 'single-client',
+    defaultValues: CONFLICTS,
+    defaultLabel: 'share of conflicting rows',
+  },
+  {
+    key: 'rebase:rows',
+    verb: 'rebase',
+    name: 'rows',
+    conditionLabel: 'rows changed',
+    kind: 'single-client',
+    defaultValues: ROWS,
+    defaultLabel: 'rows changed on the branch',
+  },
+  {
+    key: 'rebase:commits',
+    verb: 'rebase',
+    name: 'commits',
+    conditionLabel: 'commits on branch',
+    kind: 'single-client',
+    defaultValues: POW2,
+    defaultLabel: 'commits on the branch',
+  },
+  {
+    key: 'rebase:scale',
+    verb: 'rebase',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'reset:distance',
+    verb: 'reset',
+    name: 'distance',
+    conditionLabel: 'rows past target',
+    kind: 'single-client',
+    defaultValues: ROWS,
+    defaultLabel: 'rows written past the target',
+  },
+  {
+    key: 'reset:scale',
+    verb: 'reset',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'revert:rows',
+    verb: 'revert',
+    name: 'rows',
+    conditionLabel: 'rows reverted',
+    kind: 'single-client',
+    defaultValues: ROWS,
+    defaultLabel: 'rows in the reverted commit',
+  },
+  {
+    key: 'revert:scale',
+    verb: 'revert',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'delete:scale',
+    verb: 'delete',
+    name: 'scale',
+    conditionLabel: 'warehouses',
+    kind: 'single-client',
+    defaultValues: SCALES,
+    defaultLabel: 'data size (warehouses)',
+  },
+  {
+    key: 'delete:commits',
+    verb: 'delete',
+    name: 'commits',
+    conditionLabel: 'commits on branch',
+    kind: 'single-client',
+    defaultValues: POW2_WITH_ZERO,
+    defaultLabel: 'commits on the branch',
+  },
+  {
+    key: 'delete:written',
+    verb: 'delete',
+    name: 'written',
+    conditionLabel: 'rows written',
+    kind: 'single-client',
+    defaultValues: WRITTEN,
+    defaultLabel: 'rows written on the branch',
+  },
+] as const;
+
+/** Figure 4's concurrent branch deletion axis. */
+export const CONCURRENT_DELETE_AXIS: PaperAxisMeta = {
+  key: 'delete:parallel',
+  verb: 'delete',
+  name: 'parallel',
+  conditionLabel: 'branches deleted at once',
+  kind: 'concurrent',
+  defaultValues: PARALLEL_DELETE_KS,
+  defaultLabel: 'branches deleted at once',
+};
+
+/** Exact 21 paper branch axes: 20 single-client pairs plus Figure 4's `delete:parallel`. */
+export const PAPER_BRANCH_AXES: readonly PaperAxisMeta[] = [
+  ...PAPER_SINGLE_CLIENT_AXES,
+  CONCURRENT_DELETE_AXIS,
+];
+
+/** The 6 highlighted panels of paper Figure 3 in publication order. */
+export const FIGURE_3_HIGHLIGHTED_KEYS = [
+  'branch:live',
+  'branch:age',
+  'commit:rows',
+  'merge:scale',
+  'rebase:commits',
+  'delete:commits',
+] as const;
+
+const PAPER_AXIS_BY_KEY: ReadonlyMap<string, PaperAxisMeta> = new Map(
+  PAPER_BRANCH_AXES.map((axis) => [axis.key, axis]),
+);
+
+const SINGLE_CLIENT_AXIS_BY_KEY: ReadonlyMap<string, PaperAxisMeta> = new Map(
+  PAPER_SINGLE_CLIENT_AXES.map((axis) => [axis.key, axis]),
+);
+
+export const axisKey = (axis: {
+  readonly verb: string;
+  readonly name: string;
+}) => `${axis.verb}:${axis.name}`;
+
+export const isPaperBranchAxis = (axis: {
+  readonly verb: string;
+  readonly name: string;
+}): boolean => PAPER_AXIS_BY_KEY.has(axisKey(axis));
+
+export const isSingleClientPaperAxis = (axis: {
+  readonly verb: string;
+  readonly name: string;
+}): boolean => SINGLE_CLIENT_AXIS_BY_KEY.has(axisKey(axis));
+
+export const paperAxisMeta = (axis: {
+  readonly verb: string;
+  readonly name: string;
+}): PaperAxisMeta | undefined => PAPER_AXIS_BY_KEY.get(axisKey(axis));
+
+export const paperAxisMetaByKey = (key: string): PaperAxisMeta | undefined =>
+  PAPER_AXIS_BY_KEY.get(key);
+
+/** Axis-specific notes shown in the branch heatmap. */
 export const AXIS_NOTES: Readonly<Record<string, string>> = {
   'delete:parallel':
     'Figure 4. Each timed run deletes this many branches at once, one client per branch. The time is the whole batch’s wall-clock time, not one call’s latency.',
-  'delete:live':
-    'Additional engine axis. It is not among the paper’s 20 operation–condition pairs.',
 };
-export const axisNote = (axis: { verb: string; name: string }) =>
-  AXIS_NOTES[`${axis.verb}:${axis.name}`];
+
+export const axisNote = (axis: {
+  readonly verb: string;
+  readonly name: string;
+}) => AXIS_NOTES[axisKey(axis)];
+
 /** Whether an axis times a concurrent batch instead of one call from one client. */
-export const isBatchAxis = (axis: { verb: string; name: string }) =>
-  axis.verb === 'delete' && axis.name === 'parallel';
+export const isBatchAxis = (axis: {
+  readonly verb: string;
+  readonly name: string;
+}) => axis.verb === 'delete' && axis.name === 'parallel';

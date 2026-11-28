@@ -17,23 +17,39 @@ import { heatColumn } from '../../domain/heat';
 import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
 import { Disclosure } from '../macrobench/attempt';
-import type { VerbPoint, VerbRecord } from '../macrobench/types';
+import type { VerbPoint } from '../macrobench/types';
 import { DataOperations, DataOpsEvidencePanel } from './dataops';
 import { dataOpsKey, type DataOpsMeasurement } from './dataops-model';
 import { LatencyEvidence } from './evidence';
-import { count, latencyParts, latencyText, storageText } from './format';
+import { MicroFigures } from './figures';
+import {
+  conditionValue,
+  count,
+  latencyParts,
+  latencyText,
+  storageText,
+} from './format';
 import {
   branchLatency,
+  branchRecordMeasuresStorage,
+  branchStorageMedian,
+  branchStorageScope,
   cellKey,
   columnsFor,
   failedRuns,
   measurementsFor,
+  paperAxes,
   sourceKey,
   type Measurement,
   type SystemColumn,
   type VerbAxis,
 } from './model';
-import { axisNote, BRANCH_OPERATIONS, isBatchAxis } from './operations';
+import {
+  axisNote,
+  BRANCH_OPERATIONS,
+  isBatchAxis,
+  type StorageScope,
+} from './operations';
 import { STATISTICS, statisticOf, type Statistic } from './stats';
 
 export { MicroMethodology } from './methodology';
@@ -41,6 +57,12 @@ export { MicroMethodology } from './methodology';
 const number = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 3,
 });
+
+const SCOPE_NOUN: Readonly<Record<StorageScope, string>> = {
+  database: 'database',
+  server: 'server',
+  project: 'project',
+};
 
 /** The timed unit of a condition: one call, or one whole batch for the concurrent delete. */
 const timedUnit = (measurement: Measurement) =>
@@ -60,13 +82,13 @@ const timerText = (measurement: Measurement) =>
     ? `The timer covers one whole batch: ${count(measurement.value, 'delete')} issued at once, one client per branch. One batch is one latency sample. Preparation, storage readings and cleanup are outside the timer.`
     : `The timer covers one ${measurement.operation} call through the common API, including the adapter’s work. Preparation, storage readings and cleanup are outside the timer.`;
 
-const storageScopeText = (measurement: Measurement) =>
-  isBatchAxis(measurement.axis)
-    ? 'Batch measurement: the change of the database’s storage across the whole batch, not per deleted branch.'
-    : 'The database’s storage, read before and after each timed run, outside the timer.';
-
-const conditionValue = (axis: VerbAxis, value: number) =>
-  axis.name === 'scale' ? `R = ${number.format(value)}` : number.format(value);
+const storageScopeText = (measurement: Measurement) => {
+  const noun =
+    SCOPE_NOUN[branchStorageScope(measurement.record, measurement.point)];
+  return isBatchAxis(measurement.axis)
+    ? `Batch measurement: the change of the ${noun}’s storage across the whole batch, not per deleted branch.`
+    : `The ${noun}’s storage, read before and after each timed run, outside the timer.`;
+};
 
 const conditionText = (measurement: Measurement) =>
   `${measurement.axis.label}: ${conditionValue(measurement.axis, measurement.value)}`;
@@ -82,7 +104,13 @@ type MicroSelection =
   | { readonly lane: 'branch'; readonly measurement: Measurement }
   | { readonly lane: 'data'; readonly measurement: DataOpsMeasurement };
 
-function TimedRuns({ point }: { point: VerbPoint }) {
+function TimedRuns({
+  point,
+  storageMeasured,
+}: {
+  point: VerbPoint;
+  storageMeasured: boolean;
+}) {
   if (!point.reps?.length) return null;
   return (
     <Disclosure title={`Timed runs (${point.reps.length})`}>
@@ -96,7 +124,7 @@ function TimedRuns({ point }: { point: VerbPoint }) {
             <th scope="row">{index + 1}</th>
             <td>{rep.status ?? 'Not recorded'}</td>
             <td>{latencyText(rep.latency)}</td>
-            <td>{storageText(rep.storage_delta)}</td>
+            <td>{storageText(storageMeasured ? rep.storage_delta : null)}</td>
           </tr>
         ))}
       </DetailTable>
@@ -116,6 +144,8 @@ function EvidencePanel({
   const { record, point, operation } = measurement;
   const summary = branchLatency(point);
   const measuredLatency = latencyParts(statisticOf(summary, statistic));
+  const storageMedian = branchStorageMedian(record, point);
+  const storageMeasured = branchRecordMeasuresStorage(record);
   const reason = point.unsupported ?? point.errors?.[0];
   return (
     <EvidenceDrawer titleId="micro-evidence-title" onClose={onClose} micro>
@@ -182,14 +212,14 @@ function EvidencePanel({
                   ? `${number.format(measurement.value)}, one per branch`
                   : '1',
               ],
-              ['Median storage change', storageText(point.storage?.p50)],
+              ['Median storage change', storageText(storageMedian)],
               [
                 'Storage scope',
-                point.storage?.p50 === undefined
+                storageMedian === null
                   ? null
-                  : `${storageScopeText(measurement)} ${count(point.storage.n ?? 0, 'reading')}.`,
+                  : `${storageScopeText(measurement)} ${count(point.storage?.n ?? 0, 'reading')}.`,
               ],
-              ['Data size', `R = ${record.scale}`],
+              ['Data size', `W = ${record.scale}`],
               ['Mode', branchModeLabel(record.native_only)],
               ['Version', record.version],
             ]}
@@ -205,7 +235,7 @@ function EvidencePanel({
             Engine {record.engine_commit.slice(0, 7)}. Recorded {record.date}.
           </p>
           <div className="record-details">
-            <TimedRuns point={point} />
+            <TimedRuns point={point} storageMeasured={storageMeasured} />
             <Disclosure title="Run provenance">
               <MetaGrid
                 items={[
@@ -255,7 +285,8 @@ function MeasurementCell({
   const { point, record, operation } = measurement;
   const summary = branchLatency(point),
     value = statisticOf(summary, statistic),
-    measured = latencyParts(value);
+    measured = latencyParts(value),
+    storageMedian = branchStorageMedian(record, point);
   const level = heat.level(value);
   // A timed point without the selected statistic is a measured point, not a failed one.
   const timed = point.status === 'ok' && summary.count > 0;
@@ -273,7 +304,7 @@ function MeasurementCell({
             <strong>
               {measured.value} <span>{measured.unit}</span>
             </strong>
-            <small>{storageText(point.storage?.p50)}</small>
+            <small>{storageText(storageMedian)}</small>
           </>
         ) : timed ? (
           <small>No {statistic} recorded</small>
@@ -287,7 +318,7 @@ function MeasurementCell({
             : timed
               ? `No ${statistic} recorded.`
               : `Status ${pointKind(point)}.`}{' '}
-          Storage change {storageText(point.storage?.p50)}.
+          Storage change {storageText(storageMedian)}.
         </span>
       </button>
     </td>
@@ -295,21 +326,22 @@ function MeasurementCell({
 }
 
 function OperationHeatmap({
-  records,
+  measurements,
+  columns,
   grid,
   statistic,
   selected,
   onOpen,
 }: {
-  records: readonly VerbRecord[];
+  measurements: readonly Measurement[];
+  columns: readonly SystemColumn[];
   grid: readonly VerbAxis[];
   statistic: Statistic;
   selected: Measurement | null;
   onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
 }) {
-  const measurements = measurementsFor(records, grid);
-  const columns = columnsFor(measurements);
   if (!columns.length) return null;
+  const filteredGrid = paperAxes(grid);
   const byCell = new Map(
     measurements.map((measurement) => [cellKey(measurement), measurement]),
   );
@@ -364,7 +396,7 @@ function OperationHeatmap({
             </tr>
           </thead>
           {BRANCH_OPERATIONS.map((operation) => {
-            const axes = grid.filter((axis) => axis.verb === operation);
+            const axes = filteredGrid.filter((axis) => axis.verb === operation);
             return (
               <tbody key={operation} aria-label={operation}>
                 <tr className="micro-operation-row">
@@ -400,7 +432,7 @@ function OperationHeatmap({
                           ),
                         );
                       const native = heatForMode(true),
-                        fallbacks = heatForMode(false);
+                        simulated = heatForMode(false);
                       return (
                         <tr key={value}>
                           <th scope="row">{conditionValue(axis, value)}</th>
@@ -413,7 +445,7 @@ function OperationHeatmap({
                                 heat={
                                   measurement.record.native_only
                                     ? native
-                                    : fallbacks
+                                    : simulated
                                 }
                                 selected={
                                   selected !== null &&
@@ -460,7 +492,9 @@ export function MicrobenchView() {
     (record) =>
       matchesFilters(record, filters) && matchesSearch(record, search),
   );
-  const available = measurementsFor(records, bootstrap.verbsGrid);
+  const paperGrid = paperAxes(bootstrap.verbsGrid);
+  const available = measurementsFor(records, paperGrid);
+  const columns = columnsFor(available);
   const dataRecords = bootstrap.dataOps.filter(
     (record) =>
       onHost(record) &&
@@ -504,7 +538,7 @@ export function MicrobenchView() {
             Source: verified <code>microbench.verbs</code> records from the
             pinned BranchBench2 engine.
             {records.some((record) => !record.native_only) &&
-              ' Branch fallbacks use the real database when it has no native operation.'}
+              ' Under Simulation enabled (§4.4), the adapter supplies operation logic over the system’s own versioned read, snapshot, or clone without copying rows or state outside the database.'}
           </p>
         </div>
         <div className="micro-table-actions">
@@ -528,8 +562,9 @@ export function MicrobenchView() {
       </div>
       {available.length > 0 && (
         <OperationHeatmap
-          records={records}
-          grid={bootstrap.verbsGrid}
+          measurements={available}
+          columns={columns}
+          grid={paperGrid}
           statistic={statistic}
           selected={selected?.lane === 'branch' ? selected.measurement : null}
           onOpen={(measurement, opener) =>
@@ -556,7 +591,7 @@ export function MicrobenchView() {
       {available.length > 0 && (
         <div className="key" aria-label="Key">
           <p>
-            <Ramp /> Each condition and operation mode has its own latency
+            <Ramp /> Each condition and execution mode has its own latency
             scale. Darker cells are faster within that scale.
           </p>
           <p>
@@ -565,6 +600,13 @@ export function MicrobenchView() {
           </p>
           <p>— Not recorded</p>
         </div>
+      )}
+      {available.length > 0 && (
+        <MicroFigures
+          measurements={available}
+          columns={columns}
+          grid={paperGrid}
+        />
       )}
       <DataOperations
         records={dataRecords}

@@ -58,6 +58,13 @@ describe('latency statistics', () => {
     ).toBe(false);
   });
 
+  it('keeps concurrent-delete batch counts at n repetitions and shows the measurement note', () => {
+    // 10 batch wall-clock samples stays below CDF_MIN_SAMPLES even when each batch deletes k = 32 branches.
+    const batchSummary = latencySummary(samples(10), { n: 10, p50: 0.0145 });
+    expect(batchSummary.count).toBe(10);
+    expect(plotsDistribution(batchSummary)).toBe(false);
+  });
+
   it('steps the empirical distribution once per distinct value', () => {
     expect(ecdf([0.3, 0.1, 0.1, 0.2])).toEqual([
       { value: 0.1, share: 0.5 },

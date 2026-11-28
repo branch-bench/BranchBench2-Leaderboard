@@ -11,6 +11,7 @@ import {
   dataOpsColumns,
   dataOpsKey,
   dataOpsRows,
+  dataStorage,
   isThroughputPoint,
   pointOf,
   type DataOperation,
@@ -36,12 +37,14 @@ const TIMER =
   'The timer covers one call: one statement through the common API, including the adapter’s work. The connection, the storage readings and the warm-up calls are outside the timer.';
 
 /** Why a point has no storage change, or what its storage change covers. */
-const storageScopeText = (point: DataOpsPoint) =>
-  point.storage
-    ? `The ${point.storage.scope}’s storage, read before and after each call, outside the timer. ${count(point.storage.n, 'reading')}.`
+const storageScopeText = (point: DataOpsPoint) => {
+  const storage = dataStorage(point);
+  return storage
+    ? `The ${storage.scope}’s storage, read before and after each call, outside the timer. ${count(storage.n, 'reading')}.`
     : point.clients > 1
       ? 'With several clients, a storage change cannot be attributed to one call.'
       : 'The engine took no storage reading for this point.';
+};
 
 /** The evidence of one cell: its calls, its timed interval, how it was timed, and the raw record. */
 export function DataOpsEvidencePanel({
@@ -134,7 +137,7 @@ export function DataOpsEvidencePanel({
               ],
               [
                 'Median storage change per call',
-                storageText(point.storage?.p50),
+                storageText(dataStorage(point)?.p50),
               ],
               ['Storage scope', storageScopeText(point)],
               ['Table', record.workload.table],
@@ -221,7 +224,7 @@ function PointCell({
             ? `${fmt(point.failed)} of ${fmt(point.intended)} calls failed`
             : isThroughputPoint(point)
               ? throughputText(point.throughput_ops_per_sec)
-              : storageText(point.storage?.p50)}
+              : storageText(dataStorage(point)?.p50)}
         </small>
         <span className="sr-only">
           . {record.system}, {operationText(point)},{' '}

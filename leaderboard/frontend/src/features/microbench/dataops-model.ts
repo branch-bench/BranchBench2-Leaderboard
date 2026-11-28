@@ -1,5 +1,6 @@
 import type { PublishedRecord } from '../../data/types';
 import type { VerbQuantiles } from '../macrobench/types';
+import { isStorageScope, type StorageScope } from './operations';
 import { latencySummary, type LatencySummary } from './stats';
 
 /** The point and range data operations of the extension lane, in the order the table lists them. */
@@ -12,6 +13,14 @@ export const DATA_OPERATIONS = {
 export type DataOperation = keyof typeof DATA_OPERATIONS;
 export const isDataOperation = (value: string): value is DataOperation =>
   value in DATA_OPERATIONS;
+
+export interface DataOpsStorage {
+  readonly scope: StorageScope;
+  readonly n: number;
+  readonly p50: number;
+  readonly min: number;
+  readonly max: number;
+}
 
 /** One operation at one client count: its calls, its timed wall-clock interval and what follows from them. */
 export interface DataOpsPoint {
@@ -66,6 +75,28 @@ export const dataOpsKey = (measurement: DataOpsMeasurement) =>
 
 export const dataLatency = (point: DataOpsPoint): LatencySummary =>
   latencySummary(point.samples_sec ?? null, point.latency);
+
+/**
+ * Validated per-call storage reading for a single-client data operation point.
+ * Accepts `database`, `server`, and `project` scopes cleanly. Returns null for
+ * multi-client points where storage cannot be attributed to one call.
+ */
+export function dataStorage(point: DataOpsPoint): DataOpsStorage | null {
+  if (point.clients !== 1 || !point.storage) return null;
+  if (
+    !isStorageScope(point.storage.scope) ||
+    !Number.isFinite(point.storage.p50)
+  ) {
+    return null;
+  }
+  return {
+    scope: point.storage.scope,
+    n: point.storage.n,
+    p50: point.storage.p50,
+    min: point.storage.min,
+    max: point.storage.max,
+  };
+}
 
 /** One client measures latency. Several clients measure throughput. */
 export const isThroughputPoint = (point: DataOpsPoint) => point.clients > 1;

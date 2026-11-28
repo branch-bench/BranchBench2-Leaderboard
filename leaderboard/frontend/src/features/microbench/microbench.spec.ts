@@ -54,23 +54,34 @@ test('shows only the paper branch operations and engine condition grid', async (
   ).toBeVisible();
   await expect(headers.nth(0)).toHaveAccessibleName('Condition');
   await expect(headers.nth(1)).toHaveAccessibleName(
-    /Dolt v1.0, Branch fallbacks allowed/,
+    /Dolt v1.0, Simulation enabled/,
   );
   await expect(headers.nth(2)).toHaveAccessibleName(/Dolt v1.0, Native only/);
   await expect(headers.nth(3)).toHaveAccessibleName(
-    /Doltgres v1.0, Branch fallbacks allowed/,
+    /Doltgres v1.0, Simulation enabled/,
   );
   const branch = heatmap.getByRole('rowgroup', { name: 'branch' });
   await expect(branch).toContainText('data size (warehouses)');
   await expect(branch).toContainText('source commit age (commits behind head)');
   await expect(branch).toContainText('live branches');
-  await expect(branch).toContainText('R = 8');
+  await expect(branch).toContainText('W = 8');
   await expect(branch).toContainText('128');
+  // Non-paper delete:live axis is excluded from the heatmap.
+  await expect(
+    heatmap.getByRole('rowgroup', { name: 'delete' }),
+  ).not.toContainText('live branches');
   await expect(heatmap).toContainText('12.5 ms');
   await expect(heatmap).toContainText('+4 KiB');
   await expect(heatmap).toContainText('—');
   await expect(heatmap).not.toContainText(
     /data operations|exec|first query|best repeat|workload breakdown|score/i,
+  );
+  // Figures 3 and 4 stay locked to Median and render beside/below the branch heatmap.
+  await expect(view.locator('#micro-figure-3')).toContainText(
+    'Figure 3: Median latency vs. storage overhead',
+  );
+  await expect(view.locator('#micro-figure-4')).toContainText(
+    'Figure 4: Concurrent branch deletion',
   );
 });
 
@@ -331,7 +342,7 @@ test('opens engine evidence in the same sidebar pattern as Macrobench', async ({
     name: 'Branching operation costs',
   });
   const cell = table.getByRole('button', {
-    name: /Dolt, branch, data size \(warehouses\): R = 1/i,
+    name: /Dolt, branch, data size \(warehouses\): W = 1/i,
   });
   await cell.click();
   const sidebar = page.locator('.pair.ev.micro-evidence');
