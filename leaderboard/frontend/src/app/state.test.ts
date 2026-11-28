@@ -36,6 +36,7 @@ describe('microbenchmark filters', () => {
       phase: 'local',
       macroCampaigns: [],
       macroExcluded: [],
+      macroArchive: [],
       verbs: [],
       verbsGrid: [],
       verbsExcluded: [],

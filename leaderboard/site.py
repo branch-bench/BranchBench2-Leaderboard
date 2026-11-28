@@ -17,7 +17,9 @@ alpha carries every validated paper microbenchmark record and macro campaign on
 local carries the same validated records plus the launcher and architecture page.
 local also carries the validated data-operation records. That extension lane is
 not in publish.json, and the Alpha worker does not transport its records yet, so
-prod and alpha carry none of them.
+prod and alpha carry none of them. local also lists the imported engine runs of
+leaderboard/archive/ in a table of their own; they are historical evidence, not
+leaderboard records.
 
 All phases use the same page and the same ingestion; this module only selects and
 copies. Output goes only to <board>/.site/<phase>: it is prepared in a staging
@@ -37,7 +39,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from leaderboard import build_macro, dataops as dataops_lane, verbs as verbs_lane
+from leaderboard import build_macro, dataops as dataops_lane, imported, verbs as verbs_lane
 from leaderboard.connector import system_catalog
 from leaderboard.validation import BOARD
 from leaderboard.validate_macro import MACRO_SUITE, OUTCOMES, SCENARIOS, VERBS
@@ -243,6 +245,7 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         campaigns, macro_excluded = build_macro.build(board)
         verbs_entries, verbs_excluded = verbs_lane.build_verbs(board)
     dataops_entries, dataops_excluded = dataops_lane.build_dataops(board) if phase == "local" else ([], [])
+    archive_runs, archive_excluded = imported.build_archive(board) if phase == "local" else ([], [])
     target.parent.mkdir(exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{phase}-", dir=target.parent))
     try:
@@ -259,8 +262,14 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
                 ("dataOpsExcluded", dataops_excluded),
             ))
         )
-        (staging / "macro-data.js").write_text(js((("macroSuite", macro_suite), ("macroCampaigns", campaigns), ("macroExcluded", macro_excluded))))
+        (staging / "macro-data.js").write_text(js((
+            ("macroSuite", macro_suite),
+            ("macroCampaigns", campaigns),
+            ("macroExcluded", [*macro_excluded, *archive_excluded]),
+            ("macroArchive", archive_runs),
+        )))
         records = raw_files(campaigns, macro_excluded, phase, verbs_entries, verbs_excluded, dataops_entries, dataops_excluded)
+        records |= {item["source"] for item in [*archive_runs, *archive_excluded]}
         for rel in [*PAGES[phase], *sorted(records)]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):

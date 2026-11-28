@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type {
+  ArchiveRun,
   MacroRecord,
   VerbRecord,
   WorkflowKey,
@@ -39,6 +40,8 @@ export interface Bootstrap {
   readonly phase: Phase;
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly ExcludedRecord[];
+  /** Imported engine runs, listed apart from the leaderboard's own records. */
+  readonly macroArchive: readonly ArchiveRun[];
   readonly verbs: readonly VerbRecord[];
   readonly verbsGrid: readonly {
     readonly verb: string;

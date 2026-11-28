@@ -105,8 +105,8 @@ export function useResult({
   }, [current, row, sourceId]);
   const active = current !== null;
   useEffect(() => {
-    document.body.classList.toggle('has-ev', active);
     if (!active) return;
+    document.body.classList.add('has-ev');
     const escape = (event: KeyboardEvent) => {
       // An open dialog takes Escape first; the panel closes on the next press.
       if (event.key === 'Escape' && !document.querySelector('dialog[open]'))

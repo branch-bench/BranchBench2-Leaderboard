@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
+import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
 import { Ramp } from '../../components/marks';
@@ -8,6 +9,7 @@ import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed, plural } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
+import { HistoricalArchive } from './archive';
 import { completion, statusKind } from './domain';
 import { cellId, orderBy, statsFor } from './board';
 import { useCatalog, useMacroSelection } from './hooks';
@@ -15,7 +17,7 @@ import { PairedPanel } from './panel';
 import { RankChart } from './rankchart';
 import { useResult } from './result';
 import { Timetable } from './timetable';
-import type { WorkflowKey } from './types';
+import type { ArchiveRun, WorkflowKey } from './types';
 
 export { MacroMethodology } from './methodology';
 export { WorkflowExplorer } from './explorer';
@@ -43,6 +45,7 @@ export function MacrobenchView() {
     shown = new Set(matching),
     rows = orderBy(matching, stats[rank], macro.rankDesc),
     result = useResult({ rows: matching, stats, sourceId: cellId }),
+    archive = useCellEvidence<ArchiveRun>('archive-evidence-title'),
     [hover, setHover] = useState<string | null>(null),
     [pin, setPin] = useState<string | null>(null);
   const sortBy = (key: WorkflowKey) => {
@@ -158,7 +161,10 @@ export function MacrobenchView() {
               highlight={hover ?? pin}
               empty={empty}
               onSort={sortBy}
-              onOpen={(row, key, opener) => result.open(row, key, opener)}
+              onOpen={(row, key, opener) => {
+                archive.dismiss();
+                result.open(row, key, opener);
+              }}
               onHover={setHover}
             />
           </ScrollRegion>
@@ -212,6 +218,14 @@ export function MacrobenchView() {
             onPin={setPin}
           />
         )}
+        <HistoricalArchive
+          selection={archive.selection}
+          onOpen={(run, opener) => {
+            result.dismiss();
+            archive.open(run, opener);
+          }}
+          onClose={archive.close}
+        />
       </div>
     </>
   );

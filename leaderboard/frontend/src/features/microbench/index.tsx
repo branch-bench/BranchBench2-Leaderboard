@@ -1,12 +1,6 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
+import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
 import { DetailTable } from '../../components/detail-table';
 import { Icon } from '../../components/icon';
@@ -88,49 +82,6 @@ const pointKind = (point: VerbPoint) =>
 type MicroSelection =
   | { readonly lane: 'branch'; readonly measurement: Measurement }
   | { readonly lane: 'data'; readonly measurement: DataOpsMeasurement };
-
-function useMicroEvidence() {
-  const [selection, setSelection] = useState<MicroSelection | null>(null);
-  const focus = useRef<'title' | 'source' | null>(null);
-  const source = useRef<string | null>(null);
-  const open = (next: MicroSelection, opener: HTMLButtonElement) => {
-    source.current = opener.id;
-    focus.current = 'title';
-    setSelection(next);
-  };
-  const close = useCallback(() => {
-    focus.current = 'source';
-    setSelection(null);
-  }, []);
-  const dismiss = useCallback(() => {
-    focus.current = null;
-    setSelection(null);
-  }, []);
-  useLayoutEffect(() => {
-    const target = focus.current;
-    focus.current = null;
-    if (target === 'title')
-      document
-        .getElementById('micro-evidence-title')
-        ?.focus({ preventScroll: true });
-    if (target === 'source' && source.current)
-      document.getElementById(source.current)?.focus({ preventScroll: true });
-  }, [selection]);
-  useEffect(() => {
-    document.body.classList.toggle('has-ev', selection !== null);
-    if (!selection) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]'))
-        close();
-    };
-    addEventListener('keydown', escape);
-    return () => {
-      removeEventListener('keydown', escape);
-      document.body.classList.remove('has-ev');
-    };
-  }, [selection, close]);
-  return { selection, open, close, dismiss };
-}
 
 function TimedRuns({ point }: { point: VerbPoint }) {
   if (!point.reps?.length) return null;
@@ -498,7 +449,7 @@ export function MicrobenchView() {
     open: openEvidence,
     close: closeEvidence,
     dismiss: dismissEvidence,
-  } = useMicroEvidence();
+  } = useCellEvidence<MicroSelection>('micro-evidence-title');
   const [statistic, setStatistic] = useState<Statistic>('median');
   const onHost = (record: PublishedRecord) => hostKey(record) === state.host;
   const hostRecords = bootstrap.verbs.filter(onHost);

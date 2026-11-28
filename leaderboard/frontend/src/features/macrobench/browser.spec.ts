@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   installMacroFixture,
@@ -891,4 +892,97 @@ test('moving between the board and the ranking view focuses the page heading', a
     .click();
   await expect(page.locator('#macro-table')).toBeVisible();
   await expect(heading).toBeFocused();
+});
+
+test('lists imported engine runs apart from the board, without rank, with their original files', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const archive = page.locator('#macro-archive');
+  await expect(
+    archive.getByRole('heading', { name: 'Imported engine runs' }),
+  ).toBeVisible();
+  await expect(archive).toContainText(
+    'These runs did not go through the leaderboard runner, so the leaderboard has not verified them and they have no rank.',
+  );
+  await expect(archive).toContainText(
+    'Their files record no hardware, database version or engine revision.',
+  );
+  await expect(archive).toContainText('Every run is in simulation mode.');
+  const table = archive.getByRole('table', { name: 'Imported engine runs' });
+  await expect(table.getByRole('rowheader')).toHaveText([
+    /^Dolt\s*macro_20261110$/,
+    /^Neon\s*macro_20261110$/,
+  ]);
+  // An imported system is not a row of the leaderboard itself.
+  await expect(page.locator('#macro-table')).not.toContainText('Neon');
+  await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
+  await expect(table.locator('.rank, .h1, .h2, .h3, .h4, .h5')).toHaveCount(0);
+  // A workflow the archive does not hold is a dash.
+  await expect(
+    table.getByRole('row', { name: /Neon/ }).locator('td.missing'),
+  ).toHaveCount(5);
+  const failed = table.getByRole('button', {
+    name: /Neon, Operations agent: 108\.125 s Failed invariant: 8 of 10 passed \(imported run without rank\)/,
+  });
+  await expect(failed).toContainText('Failed invariant: 8 of 10 passed');
+  const cell = table.getByRole('button', {
+    name: /Dolt, Operations agent: 550\.250 s 10 of 10 passed \(imported run without rank\)/,
+  });
+  await expect(cell).toContainText('550.250 s');
+  await expect(cell).toContainText('10 of 10 passed');
+  await cell.click();
+  const sidebar = page.locator('.pair.ev.micro-evidence');
+  await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
+  await expect(sidebar).toContainText('550.250s');
+  await expect(sidebar).toContainText(
+    'Wall-clock elapsed time, as the engine recorded it. It has no rank.',
+  );
+  await expect(sidebar).toContainText('Paper correctness (Table 5)Met');
+  await expect(sidebar).toContainText('Leaderboard verificationNot verified');
+  await expect(sidebar).toContainText('Invariant checks10 of 10 passed');
+  await expect(sidebar).toContainText(
+    'Branch operations measured9 successful calls',
+  );
+  await expect(sidebar).toContainText('ModeSimulation enabled');
+  await expect(sidebar).toContainText('HardwareNot recorded');
+  await expect(sidebar).toContainText('Database versionNot recorded');
+  await expect(sidebar).toContainText('Engine revisionNot recorded');
+  await sidebar.getByText('Why the leaderboard cannot verify it (2)').click();
+  await expect(sidebar).toContainText(
+    'logical work counters are missing, negative or expect no work',
+  );
+  await expect(
+    sidebar.getByRole('link', { name: /Original engine summary JSON/ }),
+  ).toHaveAttribute(
+    'href',
+    'archive/macro/macro_20261110/dolt_mysql/macro_ops_agent_dolt_mysql_e2e_stats.json',
+  );
+  await page.keyboard.press('Escape');
+  await expect(sidebar).toHaveCount(0);
+  await expect(cell).toBeFocused();
+  // The page shows one evidence sidebar at a time, whichever table opened it.
+  const boardCell = page.locator('#macro-table tbody button').first();
+  const leftCell = table.getByRole('button', {
+    name: /Dolt, Agentic RL environment: 730\.500 s/,
+  });
+  await boardCell.click();
+  await expect(page.locator('#p-title')).toBeFocused();
+  await leftCell.click();
+  await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
+  await expect(sidebar).toContainText('730.500s');
+  await expect(page.locator('.pair.ev')).toHaveCount(1);
+  await expect(page.locator('body')).toHaveClass(/has-ev/);
+  await boardCell.click();
+  await expect(page.locator('#p-title')).toBeFocused();
+  await expect(sidebar).toHaveCount(0);
+  await expect(page.locator('.pair.ev')).toHaveCount(1);
+  await expect(page.locator('body')).toHaveClass(/has-ev/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pair.ev')).toHaveCount(0);
+  await expect(page.locator('body')).not.toHaveClass(/has-ev/);
+  expect(
+    (await new AxeBuilder({ page }).include('#macro-archive').analyze())
+      .violations,
+  ).toEqual([]);
 });

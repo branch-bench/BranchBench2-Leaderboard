@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import type {
+  ArchiveRun,
   Attempt,
   MacroRecord,
   Outcome,
@@ -297,7 +298,56 @@ export interface MacroFixture {
   };
   readonly macroCampaigns: readonly MacroRecord[];
   readonly macroExcluded: readonly unknown[];
+  readonly macroArchive: readonly ArchiveRun[];
 }
+
+/** One imported engine run: an older engine's summary, with counts and invariants and nothing else. */
+const archiveRun = (
+  backend: string,
+  system: string,
+  scenario: WorkflowKey,
+  elapsed: number,
+  failedChecks = 0,
+): ArchiveRun => ({
+  archive: 'macro_20261110',
+  source: `archive/macro/macro_20261110/${backend}/macro_${scenario}_${backend}_e2e_stats.json`,
+  backend: backend.toUpperCase(),
+  folder: backend,
+  system,
+  scenario,
+  elapsed_sec: elapsed,
+  evidence: {
+    run_id: `macro_${scenario}_${backend}`,
+    backend: backend.toUpperCase(),
+    scenario,
+    status: 'completed',
+    elapsed_sec: elapsed,
+    timed_out: false,
+    native_only: false,
+    setup: { setup_sec: 33.5, schema_failed: [], seed_commit: 'OK' },
+    unsupported_ops: [],
+    op_status_counts: {
+      BRANCH: { ok: 8, unsupported: 0, failed: 0 },
+      RESET: { ok: 1, unsupported: 0, failed: 0 },
+      EXEC: { ok: 400, unsupported: 0, failed: 7 },
+    },
+    invariants: {
+      enabled: true,
+      checked: 10,
+      passed: 10 - failedChecks,
+      failed: failedChecks,
+      not_applicable: 0,
+      results: Array.from({ length: 10 }, (_, index) => ({
+        name: `S5.${index + 1}`,
+        passed: index >= failedChecks,
+      })),
+    },
+  },
+  unverified: [
+    'the run did not go through the leaderboard runner: its hardware, database version, engine revision and cleanup verdict are not recorded',
+    'logical work counters are missing, negative or expect no work',
+  ],
+});
 
 export const macroFixture: MacroFixture = {
   macroSuite: { suite: 'macro-1', scenarios: SCENARIOS },
@@ -305,6 +355,11 @@ export const macroFixture: MacroFixture = {
     SYSTEMS.map((_, systemIndex) => fixtureCampaign(cpus, systemIndex)),
   ),
   macroExcluded: [],
+  macroArchive: [
+    archiveRun('dolt_mysql', 'Dolt', 'ops_agent', 550.25),
+    archiveRun('dolt_mysql', 'Dolt', 'rl_env', 730.5),
+    archiveRun('neon', 'Neon', 'ops_agent', 108.125, 2),
+  ],
 };
 
 const timedRuns = Array.from({ length: 10 }, (_, index) => ({

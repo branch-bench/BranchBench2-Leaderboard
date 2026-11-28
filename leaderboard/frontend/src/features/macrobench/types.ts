@@ -58,6 +58,23 @@ export interface MacroRecord extends PublishedRecord {
   readonly attempts: Readonly<Record<WorkflowKey, Attempt>>;
 }
 
+/**
+ * One run of an imported archive: a summary the engine wrote on its own, without the leaderboard runner. It has
+ * no hardware, database version, engine revision or cleanup verdict, and so no rank.
+ */
+export interface ArchiveRun {
+  readonly archive: string;
+  readonly source: string;
+  readonly backend: string;
+  readonly folder: string | null;
+  readonly system: string;
+  readonly scenario: WorkflowKey;
+  readonly elapsed_sec: number;
+  readonly evidence: Readonly<Record<string, unknown>>;
+  /** The recorded reasons the leaderboard cannot verify the run. */
+  readonly unverified: readonly string[];
+}
+
 export interface VerbRepetition {
   readonly status?: string;
   readonly latency?: number;

@@ -30,6 +30,7 @@ CODE_PATHS = [
     ":!leaderboard/*/macro/*",
     ":!leaderboard/*/verbs/*",
     ":!leaderboard/*/dataops/*",
+    ":!leaderboard/archive/*",
     ":!leaderboard/.site/*",
     ":!leaderboard/publish.json",
     ":!leaderboard/data.js",

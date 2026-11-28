@@ -90,6 +90,7 @@ const bootstrap: Bootstrap = {
     },
   ],
   macroExcluded: [],
+  macroArchive: [],
   verbs: [alpha, beta],
   verbsGrid: [],
   verbsExcluded: [],

@@ -19,6 +19,7 @@ declare const macroCampaigns: readonly RawRecord<
   Bootstrap['macroCampaigns'][number]
 >[];
 declare const macroExcluded: Bootstrap['macroExcluded'];
+declare const macroArchive: Bootstrap['macroArchive'];
 
 const root = createRoot(document.getElementById('app')!);
 // Python validates these generated records. Check the loading boundary before mounting.
@@ -46,6 +47,7 @@ else {
       typeof macroCampaigns === 'undefined' ? [] : macroCampaigns,
     ),
     macroExcluded: typeof macroExcluded === 'undefined' ? [] : macroExcluded,
+    macroArchive: typeof macroArchive === 'undefined' ? [] : macroArchive,
   };
   root.render(
     <StrictMode>

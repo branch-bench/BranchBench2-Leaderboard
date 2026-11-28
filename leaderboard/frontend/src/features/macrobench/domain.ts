@@ -215,6 +215,18 @@ export function branchOperations(attempt: Attempt) {
   };
 }
 
+/** The successful calls of the eight branch operations in evidence that holds counts without their summed latency. */
+export function branchCallCount(evidence: Attempt['evidence']) {
+  const counts = record(evidence?.op_status_counts);
+  const calls = VERBS.map((verb) => record(counts[verb.toUpperCase()]).ok);
+  return calls.some((ok) => typeof ok === 'number')
+    ? calls.reduce<number>(
+        (sum, ok) => sum + (typeof ok === 'number' ? ok : 0),
+        0,
+      )
+    : null;
+}
+
 /** Time spent waiting before a retried call. Worker time leaves it out. */
 export const retryWaitSeconds = (attempt: Attempt) =>
   opCounts(attempt)?.API_RETRY_WAIT?.ok_seconds ?? null;
@@ -232,8 +244,11 @@ export type PaperOutcome = keyof typeof PAPER_OUTCOMES;
  * The paper's correctness outcome (Table 5): a run is correct if it completes, reports no unsupported operation and
  * passes every invariant check. The leaderboard's verification is stricter and is reported separately.
  */
-export function paperOutcome(attempt: Attempt): PaperOutcome {
-  const evidence = attempt.evidence;
+export const paperOutcome = (attempt: Attempt): PaperOutcome =>
+  evidenceOutcome(attempt.evidence);
+
+/** The paper's correctness outcome of engine evidence, whoever ran the engine. */
+export function evidenceOutcome(evidence: Attempt['evidence']): PaperOutcome {
   if (!evidence) return 'missing';
   const checks = checkCounts(evidence),
     status = typeof evidence.status === 'string' ? evidence.status : '';

@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from leaderboard import site
+from leaderboard.imported import ARCHIVE_RE
 from leaderboard.connector import system_catalog
 from leaderboard.validation import BOARD, MACHINE_RE
 from leaderboard.validate_macro import ATTEMPT_RE, CAMPAIGN_FILE_RE, PRESETS
@@ -120,6 +121,7 @@ class Handler(SimpleHTTPRequestHandler):
                 )
             )
         )
+        result = result or bool(ARCHIVE_RE.fullmatch(path.removeprefix("/")))
         if ((path not in STATIC[self.phase] and not result)
                 or not Path(self.translate_path(path)).resolve().is_relative_to((site.SITE / self.phase).resolve())):
             self.send_error(404)

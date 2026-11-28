@@ -1,0 +1,52 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+
+/**
+ * The cell whose evidence sidebar is open. Opening moves focus to the sidebar title, Close and Escape return it to
+ * the cell that opened the sidebar, and dismiss closes it without moving focus.
+ */
+export function useCellEvidence<T>(titleId: string) {
+  const [selection, setSelection] = useState<T | null>(null);
+  const focus = useRef<'title' | 'source' | null>(null);
+  const source = useRef<string | null>(null);
+  const open = (next: T, opener: HTMLButtonElement) => {
+    source.current = opener.id;
+    focus.current = 'title';
+    setSelection(next);
+  };
+  const close = useCallback(() => {
+    focus.current = 'source';
+    setSelection(null);
+  }, []);
+  const dismiss = useCallback(() => {
+    focus.current = null;
+    setSelection(null);
+  }, []);
+  useLayoutEffect(() => {
+    const target = focus.current;
+    focus.current = null;
+    if (target === 'title')
+      document.getElementById(titleId)?.focus({ preventScroll: true });
+    if (target === 'source' && source.current)
+      document.getElementById(source.current)?.focus({ preventScroll: true });
+  }, [selection, titleId]);
+  useEffect(() => {
+    if (!selection) return;
+    document.body.classList.add('has-ev');
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]'))
+        close();
+    };
+    addEventListener('keydown', escape);
+    return () => {
+      removeEventListener('keydown', escape);
+      document.body.classList.remove('has-ev');
+    };
+  }, [selection, close]);
+  return { selection, open, close, dismiss };
+}

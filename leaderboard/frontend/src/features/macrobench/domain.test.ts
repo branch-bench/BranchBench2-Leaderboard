@@ -2,11 +2,13 @@ import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import { describe, expect, it } from 'vitest';
 import {
   analysisWorkerTime,
+  branchCallCount,
   branchOperations,
   campaignSlots,
   checkCounts,
   checkSummary,
   completion,
+  evidenceOutcome,
   groupStats,
   opCounts,
   outcomeLabel,
@@ -385,6 +387,56 @@ describe('paper correctness and leaderboard verification', () => {
     });
     expect(retryWaitSeconds(entry)).toBe(1.5);
     expect(branchOperations(attempt({ evidence: {} }))).toBeNull();
+  });
+});
+
+describe('imported engine evidence', () => {
+  const summary = {
+    status: 'completed',
+    timed_out: false,
+    unsupported_ops: [],
+    op_status_counts: {
+      BRANCH: { ok: 8, unsupported: 0, failed: 0 },
+      RESET: { ok: 1, unsupported: 0, failed: 0 },
+      EXEC: { ok: 400, unsupported: 0, failed: 7 },
+    },
+    invariants: {
+      enabled: true,
+      checked: 2,
+      passed: 1,
+      failed: 1,
+      not_applicable: 0,
+      results: [
+        { name: 'S5.4', passed: false },
+        { name: 'S5.1', passed: true },
+      ],
+    },
+  };
+  it('judges the paper outcome from the evidence alone, without an attempt record', () => {
+    expect(evidenceOutcome(summary)).toBe('invariant_failed');
+    expect(
+      evidenceOutcome({
+        ...summary,
+        invariants: {
+          ...summary.invariants,
+          passed: 2,
+          failed: 0,
+          results: summary.invariants.results.map((result) => ({
+            ...result,
+            passed: true,
+          })),
+        },
+      }),
+    ).toBe('met');
+    expect(evidenceOutcome(null)).toBe('missing');
+  });
+  it('counts branch calls from counts that have no summed latency', () => {
+    expect(branchCallCount(summary)).toBe(9);
+    expect(opCounts(attempt({ evidence: summary }))).toBeNull();
+    expect(
+      branchCallCount({ op_status_counts: { EXEC: { ok: 3 } } }),
+    ).toBeNull();
+    expect(branchCallCount({})).toBeNull();
   });
 });
 
