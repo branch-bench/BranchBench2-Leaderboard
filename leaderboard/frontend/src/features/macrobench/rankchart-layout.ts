@@ -5,7 +5,8 @@ import type { TimetableRow, WorkflowKey } from './types';
 
 export type Mode = 'rank' | 'gap';
 export const TOP = 64,
-  ROW = 32;
+  ROW = 32,
+  LABEL_STEP = 26;
 const GAPS = [1.5, 2, 3, 4, 6, 8, 10, 15, 20];
 
 /**
@@ -19,6 +20,8 @@ export function rankScale<Row extends TimetableRow>(
 ) {
   const lane = TOP + rows.length * ROW + 24,
     lows = keys.map((key) => stats[key].fastest);
+  const leftMissing = rows.length - stats[keys[0]].timed.length,
+    rightMissing = rows.length - stats[keys.at(-1)!].timed.length;
   const widest = Math.max(
     1,
     ...keys.map((key) => {
@@ -45,7 +48,7 @@ export function rankScale<Row extends TimetableRow>(
     );
   return {
     lane,
-    height: lane + 30,
+    height: lane + 16 + Math.max(leftMissing, rightMissing - 1, 0) * LABEL_STEP,
     lows,
     yGap,
     target,
@@ -54,26 +57,27 @@ export function rankScale<Row extends TimetableRow>(
   };
 }
 
-/** Where each right-hand name sits: beside its last dot, at least 15px apart in gap view, or in the lane. */
-export function rightLabels<Row extends TimetableRow>(
+/** Separate the names around tied or close times, and keep them above the no-time lane. */
+export function endLabels<Row extends TimetableRow>(
   rows: readonly Row[],
   ys: readonly (readonly number[])[],
-  last: number,
-  inLane: readonly Row[],
+  column: number,
   lane: number,
-  mode: Mode,
+  hasLaneTitle: boolean,
 ): ReadonlyMap<Row, number> {
   const placed = new Map<Row, number>();
-  rows
-    .map((row, i) => [row, (ys[i]?.[last] ?? lane) + 4] as const)
-    .filter(([row]) => !inLane.includes(row))
-    .sort((a, b) => a[1] - b[1])
-    .reduce((floor, [row, y]) => {
-      const at = mode === 'gap' ? Math.max(y, floor + 15) : y;
-      placed.set(row, at);
-      return at;
-    }, -Infinity);
-  inLane.forEach((row, k) => placed.set(row, lane + 4 + k * 15));
+  const ends = rows.map((row, i) => [row, ys[i]?.[column] ?? lane] as const);
+  const timed = ends.filter(([, y]) => y < lane).sort((a, b) => a[1] - b[1]);
+  let last = -Infinity;
+  timed.forEach(([row, y], i) => {
+    const ceiling = lane + 4 - (timed.length - i) * LABEL_STEP;
+    last = Math.min(Math.max(y + 4, last + LABEL_STEP), ceiling);
+    placed.set(row, last);
+  });
+  const inLane = ends.filter(([, y]) => y === lane);
+  inLane.forEach(([row], i) =>
+    placed.set(row, lane + 4 + (i + Number(hasLaneTitle)) * LABEL_STEP),
+  );
   return placed;
 }
 

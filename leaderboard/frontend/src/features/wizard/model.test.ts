@@ -118,12 +118,15 @@ describe('wizard scripts', () => {
     expect(script).toContain('"credentials": []');
     expect(script).toContain('uv run --frozen python -m pytest');
     expect(script).toContain(
-      'GitHub serializes alpha workflow runs. Do not run the local CLI while that workflow is active.',
+      'GitHub serializes Prod workflow runs. Do not run the AWS command while it is active.',
     );
     expect(script.indexOf('adapter.py')).toBeLessThan(
-      script.indexOf('Alpha benchmark workflow updates the engine pin'),
+      script.indexOf('Prod workflow updates the engine pin'),
     );
     expect(script).not.toContain('leaderboard/systems/');
+    expect(script).toMatch(
+      /^# AWS_PROFILE=daplab .+ --preset mini --systems acmedb$/m,
+    );
   });
 
   it('keeps hosted contributions separate from automatic benchmark launch', () => {

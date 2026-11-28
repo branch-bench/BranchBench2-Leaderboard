@@ -3,6 +3,7 @@ import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
 import { DetailTable } from '../../components/detail-table';
+import { EvidenceDrawer } from '../../components/evidence-drawer';
 import { Icon } from '../../components/icon';
 import { Ramp } from '../../components/marks';
 import { MetaGrid } from '../../components/meta';
@@ -117,10 +118,7 @@ function EvidencePanel({
   const measuredLatency = latencyParts(statisticOf(summary, statistic));
   const reason = point.unsupported ?? point.errors?.[0];
   return (
-    <section
-      className="pair ev micro-evidence"
-      aria-labelledby="micro-evidence-title"
-    >
+    <EvidenceDrawer titleId="micro-evidence-title" onClose={onClose} micro>
       <div className="pair-box">
         <div className="pair-in">
           <div className="p-top">
@@ -234,7 +232,7 @@ function EvidencePanel({
           </div>
         </div>
       </div>
-    </section>
+    </EvidenceDrawer>
   );
 }
 
@@ -390,16 +388,19 @@ function OperationHeatmap({
                       const row = columns.map((column) =>
                         byCell.get(lookupKey(column, axis, value)),
                       );
-                      const heat = heatColumn(
-                        row.map((measurement) =>
-                          measurement
-                            ? statisticOf(
-                                branchLatency(measurement.point),
-                                statistic,
-                              )
-                            : null,
-                        ),
-                      );
+                      const heatForMode = (nativeOnly: boolean) =>
+                        heatColumn(
+                          row.map((measurement) =>
+                            measurement?.record.native_only === nativeOnly
+                              ? statisticOf(
+                                  branchLatency(measurement.point),
+                                  statistic,
+                                )
+                              : null,
+                          ),
+                        );
+                      const native = heatForMode(true),
+                        fallbacks = heatForMode(false);
                       return (
                         <tr key={value}>
                           <th scope="row">{conditionValue(axis, value)}</th>
@@ -409,7 +410,11 @@ function OperationHeatmap({
                                 key={columns[index].key}
                                 measurement={measurement}
                                 statistic={statistic}
-                                heat={heat}
+                                heat={
+                                  measurement.record.native_only
+                                    ? native
+                                    : fallbacks
+                                }
                                 selected={
                                   selected !== null &&
                                   sourceKey(selected) === sourceKey(measurement)
@@ -551,7 +556,8 @@ export function MicrobenchView() {
       {available.length > 0 && (
         <div className="key" aria-label="Key">
           <p>
-            <Ramp /> Five color steps per condition. Darker cells are faster.
+            <Ramp /> Each condition and operation mode has its own latency
+            scale. Darker cells are faster within that scale.
           </p>
           <p>
             <span className="na-chip" aria-hidden="true" /> Unsupported or

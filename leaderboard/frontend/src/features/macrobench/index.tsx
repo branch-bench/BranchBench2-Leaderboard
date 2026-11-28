@@ -7,7 +7,7 @@ import { Ramp } from '../../components/marks';
 import { ScrollRegion } from '../../components/scroll-region';
 import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
-import { fixed, plural } from '../../domain/format';
+import { branchModeLabel, fixed, plural } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
 import { ArchiveEvidencePanel } from './archive';
 import { archiveOptions, archiveRowId, archiveRows } from './archive-model';
@@ -148,7 +148,7 @@ function MacroBoard() {
             <h2 id="macro-title">Agent workflows</h2>
             <p>
               {preview
-                ? 'BB2 archive preview'
+                ? 'BB2 archive preview · Hardware not recorded'
                 : 'Each workflow ranks on its own, so there is no overall score.'}
             </p>
           </div>
@@ -156,22 +156,27 @@ function MacroBoard() {
             <span id="macro-shown">
               {search.trim() ? `${matching.length} of ` : ''}
               {plural(records.length, 'system')}
-              {preview ? (
-                ` · ${preview.mode}`
-              ) : (
-                <>
-                  {filtered ? ' after filters' : ''} on this host configuration
-                  {group.nativeOnly ? ', native-only mode' : ''}
-                </>
-              )}
+              {preview
+                ? ` · ${preview.mode}`
+                : filtered
+                  ? ' after filters'
+                  : ''}
               {search.trim() ? ' match the search' : ''}.
             </span>{' '}
             {!preview && (
-              <span id="macro-updated">
-                {latest
-                  ? `Last run ${latest}.`
-                  : 'No runs for this host configuration.'}
-              </span>
+              <>
+                {selection.selected[0] && (
+                  <span>
+                    {selection.selected[0].preset} workload ·{' '}
+                    {branchModeLabel(group.nativeOnly)}.{' '}
+                  </span>
+                )}
+                <span id="macro-updated">
+                  {latest
+                    ? `Last run ${latest}.`
+                    : 'No runs for this host configuration.'}
+                </span>
+              </>
             )}
           </p>
         </div>

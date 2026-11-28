@@ -1,5 +1,5 @@
 import { group, groups } from 'd3-array';
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import { macroComparisonKey } from '../../domain/host';
 import { ranksBy } from '../../domain/rank';
 import { STATUS_LABELS, type StatusKind } from '../../domain/status';
@@ -53,8 +53,8 @@ export const record = (value: unknown): Readonly<Record<string, unknown>> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
     : {};
-const counter = z.int().nonnegative();
-const seconds = z.number().nonnegative();
+const counter = z.int().check(z.nonnegative());
+const seconds = z.number().check(z.nonnegative());
 export const duration = (value: unknown): value is number =>
   seconds.safeParse(value).success;
 const statusOf = (campaign: MacroRecord, key: WorkflowKey) =>
@@ -83,15 +83,15 @@ export const unsupportedOps = (evidence: Attempt['evidence']): string[] =>
       ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     : [];
 const work = z.object({
-  expected: counter.positive(),
+  expected: counter.check(z.positive()),
   succeeded: counter,
   failed: counter,
   skipped: counter,
 });
 const checkResult = z.object({
   name: z.string(),
-  passed: z.boolean().nullable(),
-  detail: z.string().optional().catch(undefined),
+  passed: z.nullable(z.boolean()),
+  detail: z.catch(z.optional(z.string()), undefined),
 });
 const checkList = z.object({ results: z.array(checkResult) });
 const OUTCOMES = { passed: true, failed: false, not_applicable: null } as const;
@@ -104,20 +104,22 @@ const checks = z
     not_applicable: counter,
     results: z.array(checkResult),
   })
-  .refine((c) => {
-    // Up to 400 results are recorded: below that they must match the counts, above it they are a sample within them.
-    const total = c.checked + c.not_applicable;
-    return (
-      c.checked === c.passed + c.failed &&
-      c.results.length === Math.min(total, 400) &&
-      (Object.keys(OUTCOMES) as (keyof typeof OUTCOMES)[]).every((key) => {
-        const tally = c.results.filter(
-          (result) => result.passed === OUTCOMES[key],
-        ).length;
-        return total <= 400 ? tally === c[key] : tally <= c[key];
-      })
-    );
-  });
+  .check(
+    z.refine((c) => {
+      // Up to 400 results are recorded: below that they must match the counts, above it they are a sample within them.
+      const total = c.checked + c.not_applicable;
+      return (
+        c.checked === c.passed + c.failed &&
+        c.results.length === Math.min(total, 400) &&
+        (Object.keys(OUTCOMES) as (keyof typeof OUTCOMES)[]).every((key) => {
+          const tally = c.results.filter(
+            (result) => result.passed === OUTCOMES[key],
+          ).length;
+          return total <= 400 ? tally === c[key] : tally <= c[key];
+        })
+      );
+    }),
+  );
 const opStatusCounts = z.record(
   z.string(),
   z.object({
@@ -131,7 +133,7 @@ const workerTime = z.object({
   branch_sec: seconds,
   data_sec: seconds,
   total_sec: seconds,
-  spine_sec: seconds.optional(),
+  spine_sec: z.optional(seconds),
 });
 
 export const workCounts = (evidence: Attempt['evidence']) =>

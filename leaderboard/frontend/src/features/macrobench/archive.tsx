@@ -1,3 +1,4 @@
+import { EvidenceDrawer } from '../../components/evidence-drawer';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
 import { branchModeLabel, fixed, fmt } from '../../domain/format';
@@ -36,10 +37,7 @@ export function ArchiveEvidencePanel({
     calls = branchCallCount(evidence),
     unsupported = unsupportedOps(evidence);
   return (
-    <section
-      className="pair ev micro-evidence"
-      aria-labelledby="archive-evidence-title"
-    >
+    <EvidenceDrawer titleId="archive-evidence-title" onClose={onClose}>
       <div className="pair-box">
         <div className="pair-in">
           <div className="p-top">
@@ -117,6 +115,6 @@ export function ArchiveEvidencePanel({
           </div>
         </div>
       </div>
-    </section>
+    </EvidenceDrawer>
   );
 }

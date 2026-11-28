@@ -19,12 +19,7 @@ import {
 } from './domain';
 import { heatFor, tableRowId, type Stats } from './board';
 import { useCatalog } from './hooks';
-import {
-  rankScale,
-  rightLabels,
-  storyText,
-  type Mode,
-} from './rankchart-layout';
+import { endLabels, rankScale, storyText, type Mode } from './rankchart-layout';
 import type { TimetableRow, WorkflowKey } from './types';
 
 interface Geometry {
@@ -51,7 +46,7 @@ function measure(box: HTMLDivElement, columns: number): Geometry {
         ),
       );
   // Each side fits the longest name, its 22px offset, and room for the bold highlight. Columns fit the widest head.
-  const pad = widest('.lbl.left') + 32,
+  const pad = widest('.lbl.left text') + 32,
     heads = [...document.querySelectorAll('#macro-table thead th.wf')],
     scroller = document.querySelector('#macro-table')?.parentElement,
     origin = box.getBoundingClientRect().left;
@@ -246,6 +241,49 @@ function DotTip<Row extends TimetableRow>({
   );
 }
 
+function RankLabel({
+  system,
+  side,
+  x,
+  y,
+  width,
+  pressed,
+  hidden = false,
+  onKeyDown,
+}: {
+  system: string;
+  side: 'left' | 'right';
+  x: number;
+  y: number;
+  width: number;
+  pressed: boolean;
+  hidden?: boolean;
+  onKeyDown: (event: KeyboardEvent) => void;
+}) {
+  return (
+    <g
+      className={`lbl ${side}`}
+      role="button"
+      tabIndex={hidden ? -1 : 0}
+      aria-hidden={hidden || undefined}
+      aria-label={`Follow ${system}`}
+      aria-pressed={pressed}
+      onKeyDown={onKeyDown}
+    >
+      <rect
+        className="label-hit"
+        x={side === 'left' ? x + 4 - width : x - 4}
+        y={y - 16}
+        width={width}
+        height={24}
+      />
+      <text x={x} y={y} textAnchor={side === 'left' ? 'end' : 'start'}>
+        {system}
+      </text>
+    </g>
+  );
+}
+
 /**
  * System rank by workflow: each system is one line through its rank in every workflow, with names at both ends and each
  * dot in its cell's ColorBrewer class. Rank and Gap to fastest morph into each other, and the chart draws itself once.
@@ -306,13 +344,10 @@ export function RankChart<Row extends TimetableRow>({
     sortedIndex = Math.max(0, keys.indexOf(sorted)),
     band =
       keys.length > 1 ? Math.min(112, (xs[1] ?? 0) - (xs[0] ?? 0) - 10) : 112;
-  const laneLeft = rows.filter(
-      (row) => timetableSeconds(row, keys[0] ?? '') === null,
-    ),
-    laneRight = rows.filter(
-      (row) => timetableSeconds(row, keys[last] ?? '') === null,
-    ),
-    rightY = rightLabels(rows, ys, last, laneRight, lane, mode);
+  const leftX = (xs[0] ?? 0) - 22,
+    rightX = (xs[last] ?? 0) + 22,
+    leftY = endLabels(rows, ys, 0, lane, true),
+    rightY = endLabels(rows, ys, last, lane, false);
   const toggle = (id: string) => onPin(pin === id ? null : id);
   // The followed system draws last, so its line sits on top.
   const order = rows
@@ -520,34 +555,25 @@ export function RankChart<Row extends TimetableRow>({
                     </text>
                   );
                 })}
-                <text
-                  className="lbl left"
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Follow ${row.system}`}
-                  textAnchor="end"
-                  x={(xs[0] ?? 0) - 22}
-                  y={
-                    laneLeft.includes(row)
-                      ? lane + 20 + laneLeft.indexOf(row) * 15
-                      : (Number(y(0)) + 4).toFixed(1)
-                  }
+                <RankLabel
+                  system={row.system}
+                  side="left"
+                  x={leftX}
+                  y={leftY.get(row) ?? lane}
+                  width={leftX}
+                  hidden={mode === 'gap'}
+                  pressed={pin === id}
                   onKeyDown={keyDown}
-                >
-                  {row.system}
-                </text>
-                <text
-                  className="lbl right"
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`Follow ${row.system}`}
-                  textAnchor="start"
-                  x={(xs[last] ?? 0) + 22}
-                  y={(rightY.get(row) ?? lane).toFixed(1)}
+                />
+                <RankLabel
+                  system={row.system}
+                  side="right"
+                  x={rightX}
+                  y={rightY.get(row) ?? lane}
+                  width={width - rightX}
+                  pressed={pin === id}
                   onKeyDown={keyDown}
-                >
-                  {row.system}
-                </text>
+                />
               </g>
             );
           })}
@@ -558,7 +584,7 @@ export function RankChart<Row extends TimetableRow>({
           <span className="dot-key" aria-hidden="true" />
           Each dot takes the colour of its cell in the table
         </p>
-        <p>Point at a line, a name or a table row to follow one system</p>
+        <p>Select a system name or line to keep that system highlighted.</p>
         <p>
           Dashed: {preview ? 'no preview time' : 'no verified attempt'} in that
           workflow

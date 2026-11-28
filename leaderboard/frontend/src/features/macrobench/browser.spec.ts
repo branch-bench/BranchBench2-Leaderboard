@@ -62,7 +62,7 @@ test('history selection replaces one campaign and restores the selected run from
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-id', 'newer-run');
   await page.locator('#cell-newer-run-rl_env').click();
-  const panel = page.locator('section.pair');
+  const panel = page.locator('.pair');
   await panel
     .getByText('Other runs on this machine (2)', { exact: true })
     .click();
@@ -116,7 +116,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(cell.locator('..')).toHaveClass(/\bna\b/);
   await expect(cell.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
   await cell.click();
-  const panel = page.locator('section.pair');
+  const panel = page.locator('.pair');
   await expect(panel).toHaveClass(/\bev\b/);
   await expect(page.locator('#p-title')).toBeFocused();
   await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
@@ -151,7 +151,7 @@ test('Escape closes the integrated evidence panel', async ({ page }) => {
     .nth(1)
     .locator('button.cell')
     .first();
-  const panel = page.locator('section.pair');
+  const panel = page.locator('.pair');
   await cell.click();
   await expect(
     panel.getByText('Attempt details', { exact: true }),
@@ -168,7 +168,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   page,
 }) => {
   await page.goto('/#agent-workflows');
-  const panel = page.locator('section.pair'),
+  const panel = page.locator('.pair'),
     diagram = panel.locator('figure.diagram'),
     position = panel.locator('.stepper .pos'),
     next = panel.getByRole('button', { name: 'Next workflow' });
@@ -318,13 +318,12 @@ test('the workflow diagram leads the panel and the table controls stay with the 
   await expect(page.locator('#page-description')).toHaveText(
     'Our evaluation reveals substantial differences in branching semantics and performance. It also shows that fast branch creation alone does not establish suitability for agent workloads: history manipulation, reconciliation, and ordinary data processing all determine end-to-end cost and correctness.',
   );
-  expect(
-    await page
-      .locator('#leaderboard-title')
-      .evaluate((title) => Number.parseFloat(getComputedStyle(title).fontSize)),
-  ).toBeGreaterThan(60);
+  await expect(page.locator('#leaderboard-title')).toHaveCSS(
+    'font-size',
+    '32px',
+  );
   const heading = page.locator('#macro-view > .t-head'),
-    panel = page.locator('section.pair'),
+    panel = page.locator('.pair'),
     table = page.locator('#macro-view > .tbl'),
     tableTools = table.locator('.table-tools'),
     resultTable = page.locator('#macro-table');
@@ -467,7 +466,7 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await page.goto('/#agent-workflows');
   const rows = page.locator('#macro-table tbody tr'),
     cell = (row: number) => rows.nth(row).locator('button.cell').first(),
-    panel = page.locator('section.pair'),
+    panel = page.locator('.pair'),
     position = panel.locator('.stepper .pos');
   await cell(1).click();
   await expect(panel).toHaveClass(/\bev\b/);
@@ -503,7 +502,7 @@ test('desktop cell evidence opens as a right sidebar and closes back to the work
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#agent-workflows');
-  const panel = page.locator('section.pair'),
+  const panel = page.locator('.pair'),
     table = page.locator('#macro-view > .tbl');
   const expectAbove = async () => {
     const [pair, results] = await Promise.all([
@@ -531,6 +530,9 @@ test('desktop cell evidence opens as a right sidebar and closes back to the work
   expect(sidebar!.y).toBe(0);
   expect(Math.abs(sidebar!.height - 800)).toBeLessThan(2);
   expect(sidebar!.width).toBeLessThanOrEqual(416);
+  const tableBox = (await table.boundingBox())!;
+  expect(tableBox.x + tableBox.width).toBeLessThan(sidebar!.x);
+  await expect(page.locator('.pair.ev:modal')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(panel).not.toHaveClass(/\bev\b/);
   await expectAbove();
@@ -548,6 +550,20 @@ test('a measurement tooltip cannot follow its removed trigger to another suite',
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 });
 
+test('a measurement tooltip can be hovered and dismissed with Escape', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const cell = page.locator('#macro-table button.cell').first();
+  await cell.hover();
+  const tip = page.locator('main').getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  await tip.hover();
+  await expect(page.locator('.tip:hover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+});
+
 test('phone ranking shows elapsed seconds and recorded evidence', async ({
   page,
 }) => {
@@ -559,11 +575,38 @@ test('phone ranking shows elapsed seconds and recorded evidence', async ({
   await expect(seconds).toHaveText('38.400');
   const box = (await seconds.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(320);
-  await row.locator('.name-btn').click();
+  const operations = page.getByRole('region', {
+    name: 'Mean time per branch operation',
+  });
+  await expect(operations).toHaveAttribute('tabindex', '0');
   await expect(
-    page.locator('.pair.ev').getByRole('link', { name: /Raw record JSON/ }),
+    operations.getByRole('columnheader', { name: 'Branch (ms)' }),
+  ).toBeVisible();
+  await operations.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect
+    .poll(() => operations.evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(0);
+  const opener = row.locator('.name-btn');
+  await opener.click();
+  const drawer = page.locator('dialog.pair.ev:modal');
+  await expect(
+    drawer.getByRole('link', { name: /Raw record JSON/ }),
   ).toHaveAttribute('href', /test-fixtures/);
   await expect(page.locator('#open-record')).toHaveCount(0);
+  for (let tab = 0; tab < 10; tab++) {
+    await page.keyboard.press('Tab');
+    expect(
+      await drawer.evaluate(
+        (el) =>
+          document.activeElement === document.body ||
+          el.contains(document.activeElement),
+      ),
+    ).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(opener).toBeFocused();
 });
 
 test('reduced motion shows the final branch history and moves rows and lines at once', async ({
@@ -670,7 +713,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
     ).toHaveText(copied);
   }
   await page.locator('#sort-s8_new').click();
-  const panel = page.locator('section.pair');
+  const panel = page.locator('.pair');
   await expect(page.locator('#p-title')).toHaveText('S8 Another');
   await expect(panel.locator('.stepper .pos')).toHaveText('8 of 9');
   await expect(panel.locator('figure.diagram')).toHaveCount(0);
@@ -715,7 +758,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   });
   await page.goto('/#agent-workflows');
   const rows = page.locator('#macro-table tbody tr'),
-    panel = page.locator('section.pair'),
+    panel = page.locator('.pair'),
     search = page.getByRole('searchbox', {
       name: 'Search systems and configurations',
     });
@@ -819,7 +862,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await systems.getByRole('checkbox', { name: 'Chronos' }).uncheck();
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(7);
   await page
-    .locator('section.pair')
+    .locator('.pair')
     .getByRole('button', { name: 'End-to-end performance' })
     .click();
   await expect(page).toHaveURL(/#ranking\?workflow=ops_agent&systems=/);
@@ -831,7 +874,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   ).toHaveAttribute('aria-selected', 'true');
   const view = page.locator('#ranking-view'),
     table = view.locator('.rank-t tbody');
-  const about = view.locator('section.pair');
+  const about = view.locator('.pair');
   await expect(about.locator('#p-title')).toHaveText('About this workflow');
   const story = (await about.locator('.story').boundingBox())!,
     diagram = (await about.locator('figure.diagram').boundingBox())!;
@@ -881,7 +924,7 @@ test('moving between the board and the ranking view focuses the page heading', a
   await page.goto('/#agent-workflows');
   const heading = page.locator('#leaderboard-title');
   await page
-    .locator('section.pair')
+    .locator('.pair')
     .getByRole('button', { name: 'End-to-end performance' })
     .click();
   await expect(page.locator('#ranking-view')).toBeVisible();
@@ -907,7 +950,9 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(table).toBeVisible();
   await expect(page.locator('#macro-view table')).toHaveCount(1);
   await expect(
-    page.getByText('BB2 archive preview', { exact: true }),
+    page.getByText('BB2 archive preview · Hardware not recorded', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(page.locator('#macro-view .table-caption')).toContainText(
     'one archived run per system and workflow',
@@ -927,6 +972,11 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     .getByRole('button', { name: 'Gap to fastest', exact: true })
     .click();
   await expect(chart.locator('.rk')).toHaveClass(/mode-gap/);
+  await expect(chart.locator('.lbl.left[tabindex="0"]')).toHaveCount(0);
+  const name = chart.getByRole('button', { name: 'Follow Neon', exact: true });
+  expect((await name.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  await name.press('Enter');
+  await expect(name).toHaveAttribute('aria-pressed', 'true');
   await expect(
     page.getByRole('heading', { name: 'Imported engine runs' }),
   ).toHaveCount(0);
@@ -953,7 +1003,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     table.getByRole('row', { name: /Neon/ }).locator('td.na'),
   ).toHaveCount(6);
   await dolt.click();
-  const sidebar = page.locator('section.pair.ev');
+  const sidebar = page.locator('.pair.ev');
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('Recorded wall-clock elapsed time');
   await expect(sidebar).toContainText('Invariant checks10 of 10 passed');

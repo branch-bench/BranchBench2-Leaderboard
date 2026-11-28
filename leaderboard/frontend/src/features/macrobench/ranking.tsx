@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useApp } from '../../app/context';
 import { Ramp, SystemName } from '../../components/marks';
+import { ScrollRegion } from '../../components/scroll-region';
 import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed } from '../../domain/format';
@@ -53,7 +54,7 @@ function OperationTable({
           runs.
         </p>
       </div>
-      <div className="scroll">
+      <ScrollRegion label="Mean time per branch operation">
         <table className="timetable ops-t" aria-labelledby="ops-title">
           <colgroup>
             <col className="c-sys" />
@@ -70,6 +71,7 @@ function OperationTable({
                 <th key={verb} scope="col">
                   {verb[0]?.toUpperCase()}
                   {verb.slice(1)}
+                  {' (ms)'}
                 </th>
               ))}
             </tr>
@@ -122,7 +124,7 @@ function OperationTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <div className="key">
         <p>
           <Ramp />
@@ -182,7 +184,7 @@ export function WorkflowRanking() {
         }}
       >
         <td className="rank">
-          {time !== null ? stats[key].rank.get(campaign) : ''}
+          {time !== null ? stats[key].rank.get(campaign) : '—'}
         </td>
         <th scope="row" className="sys">
           <button
@@ -236,7 +238,7 @@ export function WorkflowRanking() {
         </p>
       </div>
       <div className="main">
-        <div className="scroll">
+        <ScrollRegion label="Workflow completion time by system">
           <table className="rank-t" aria-labelledby="ranking-title">
             <colgroup>
               <col className="c-rank" />
@@ -283,7 +285,7 @@ export function WorkflowRanking() {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
         <div className="key">
           {fastest !== null && (
             <p>

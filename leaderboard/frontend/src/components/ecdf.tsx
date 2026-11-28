@@ -2,7 +2,7 @@ import { ecdf } from '../features/microbench/stats';
 
 const WIDTH = 320,
   HEIGHT = 150,
-  PAD = { left: 34, right: 10, top: 8, bottom: 26 };
+  PAD = { left: 42, right: 10, top: 12, bottom: 28 };
 
 /** The empirical cumulative distribution of raw latency samples, as a step line from the fastest to the slowest. */
 export function EmpiricalCdf({

@@ -13,7 +13,7 @@ createRoot(root).render(
     {data ? (
       <RunWizard data={data} />
     ) : (
-      <main className="shell" id="wizard">
+      <main className="shell" id="wizard" tabIndex={-1}>
         <h1 className="page-title">Run a benchmark</h1>
         <p role="alert">
           data.js is missing or invalid. From the repository root, run: python

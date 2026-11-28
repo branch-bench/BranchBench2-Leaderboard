@@ -102,7 +102,7 @@ export function RunWizard({ data }: { readonly data: WizardData }) {
   const busy = launcher.launch.kind === 'opening',
     opened = launcher.launch.kind === 'opened';
   return (
-    <main className="shell" id="wizard">
+    <main className="shell" id="wizard" tabIndex={-1}>
       <Intro settings={settings} />
       <form
         ref={formRef}

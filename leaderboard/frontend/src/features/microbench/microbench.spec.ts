@@ -111,6 +111,21 @@ test('keeps records with other sampling in their own columns with their real cou
   await expect(sidebar).toContainText('Median latency9 s');
 });
 
+test('does not shade a native-only result against fallback timings', async ({
+  page,
+}) => {
+  await page.goto('/#microbench');
+  const branch = page.getByRole('rowgroup', { name: 'branch', exact: true });
+  const live = branch.getByRole('row').filter({
+    has: page.getByRole('button', {
+      name: /Nine-run DB, branch, live branches: 1/,
+    }),
+  });
+  await expect(live.locator('td').nth(0)).toHaveClass(/\bh5\b/);
+  await expect(live.locator('td').nth(1).getByRole('button')).toBeVisible();
+  await expect(live.locator('td').nth(1)).not.toHaveClass(/\bh[1-5]\b/);
+});
+
 test('switches every latency between the median and the mean of the same timed runs', async ({
   page,
 }) => {
@@ -329,7 +344,7 @@ test('opens engine evidence in the same sidebar pattern as Macrobench', async ({
   await expect(sidebar).toContainText('Latency of one call from one client.');
   await expect(sidebar).toContainText('Median storage change+4 KiB');
   await expect(sidebar).toContainText('Timed runs10');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('dialog:modal')).toHaveCount(0);
   await sidebar.getByText('Timed runs (10)').click();
   await expect(
     sidebar.getByRole('table', { name: 'Timed runs' }).getByRole('row'),
@@ -381,7 +396,10 @@ test('links the paper measurement rule to the methodology page', async ({
     .click();
   const methodology = page.locator('#micro-methodology');
   await expect(methodology).toContainText(
-    'Each cell reports the median latency and the signed median storage change over its timed runs.',
+    'The heatmap defaults to median latency. Mean uses the same successful timed repetitions from one record.',
+  );
+  await expect(methodology).toContainText(
+    'Storage change stays the signed median. The default is 3 untimed warm-ups and 10 timed repetitions.',
   );
   await expect(methodology).toContainText(
     'branch, commit, reset, diff, merge, rebase, revert, delete',

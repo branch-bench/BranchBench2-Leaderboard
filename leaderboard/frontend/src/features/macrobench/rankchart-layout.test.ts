@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { statsFor } from './board';
 import {
+  endLabels,
+  LABEL_STEP,
   rankScale,
-  rightLabels,
   ROW,
   storyText,
   TOP,
@@ -68,36 +69,31 @@ describe('rank chart layout', () => {
     expect(scale.guides).toEqual([1, 1.5, 2, 3]);
   });
 
-  it('keeps right-hand names 15px apart in the gap view and stacks the lane below', () => {
-    const labels = rightLabels(
+  it('separates tied or close names and stacks missing names below the lane title', () => {
+    const labels = endLabels(
       rows,
       [
         [0, 100],
         [0, 104],
-        [0, 0],
+        [0, 500],
       ],
       1,
-      [slow],
       500,
-      'gap',
+      false,
     );
     expect(labels.get(fast)).toBe(104);
-    expect(labels.get(tied)).toBe(119);
+    expect(labels.get(tied)).toBe(104 + LABEL_STEP);
     expect(labels.get(slow)).toBe(504);
-    expect(
-      rightLabels(
-        rows,
-        [
-          [0, 100],
-          [0, 104],
-          [0, 0],
-        ],
-        1,
-        [slow],
-        500,
-        'rank',
-      ).get(tied),
-    ).toBe(108);
+  });
+
+  it('fits every unranked name when both ends have no times', () => {
+    const missing = rows.map((row) => campaign(row.system, [null, null]));
+    const plot = rankScale(missing, keys, statsFor(missing, keys));
+    const labels = endLabels(missing, plot.target('rank'), 0, plot.lane, true);
+    expect([...labels.values()]).toEqual(
+      missing.map((_, i) => plot.lane + 4 + (i + 1) * LABEL_STEP),
+    );
+    expect(Math.max(...labels.values()) + 8).toBeLessThan(plot.height);
   });
 
   it('introduces the leader until the reader follows a system', () => {

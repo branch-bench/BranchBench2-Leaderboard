@@ -1,10 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useEvidenceDrawer } from '../../app/cell-evidence';
 import { orderBy, rowKey, type Pick, type Stats } from './board';
 import type { MacroRecord, WorkflowKey } from './types';
 
@@ -89,6 +84,7 @@ export function useResult({
     source.current = sourceId(next, current.key);
     setPick({ id: rowKey(next), key: current.key });
   };
+  useEvidenceDrawer(current !== null, close);
   useLayoutEffect(() => {
     const target = focus.current;
     focus.current = null;
@@ -98,26 +94,14 @@ export function useResult({
       title?.scrollIntoView({ block: 'nearest' });
       title?.focus({ preventScroll: true });
     }
-    if (target === 'source' && source.current)
-      document.getElementById(source.current)?.focus({ preventScroll: true });
-    if (current && row)
+    if (target === 'source' && source.current) {
+      const opener = document.getElementById(source.current);
+      reveal(opener);
+      opener?.focus({ preventScroll: true });
+    }
+    if (current && row && !document.querySelector('.pair.ev:modal'))
       reveal(document.getElementById(sourceId(row, current.key)));
   }, [current, row, sourceId]);
-  const active = current !== null;
-  useEffect(() => {
-    if (!active) return;
-    document.body.classList.add('has-ev');
-    const escape = (event: KeyboardEvent) => {
-      // An open dialog takes Escape first; the panel closes on the next press.
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]'))
-        close();
-    };
-    addEventListener('keydown', escape);
-    return () => {
-      removeEventListener('keydown', escape);
-      document.body.classList.remove('has-ev');
-    };
-  }, [active, close]);
   return { pick: current, row, sequence, open, close, dismiss, step };
 }
 export type Result = ReturnType<typeof useResult>;

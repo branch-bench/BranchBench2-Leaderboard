@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * The cell whose evidence sidebar is open. Opening moves focus to the sidebar title, Close and Escape return it to
@@ -27,6 +21,7 @@ export function useCellEvidence<T>(titleId: string) {
     focus.current = null;
     setSelection(null);
   }, []);
+  useEvidenceDrawer(selection !== null, close);
   useLayoutEffect(() => {
     const target = focus.current;
     focus.current = null;
@@ -35,18 +30,28 @@ export function useCellEvidence<T>(titleId: string) {
     if (target === 'source' && source.current)
       document.getElementById(source.current)?.focus({ preventScroll: true });
   }, [selection, titleId]);
-  useEffect(() => {
-    if (!selection) return;
+  return { selection, open, close, dismiss };
+}
+
+/** Reserves the evidence drawer's space and handles Escape when the drawer is non-modal. */
+export function useEvidenceDrawer(active: boolean, close: () => void) {
+  useLayoutEffect(() => {
+    if (!active) return;
     document.body.classList.add('has-ev');
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]'))
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog:modal')
+      ) {
+        event.preventDefault();
         close();
+      }
     };
     addEventListener('keydown', escape);
     return () => {
       removeEventListener('keydown', escape);
       document.body.classList.remove('has-ev');
     };
-  }, [selection, close]);
-  return { selection, open, close, dismiss };
+  }, [active, close]);
 }

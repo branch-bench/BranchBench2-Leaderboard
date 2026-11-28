@@ -1,3 +1,4 @@
+import { EvidenceDrawer } from '../../components/evidence-drawer';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
 import { ScrollRegion } from '../../components/scroll-region';
@@ -56,10 +57,7 @@ export function DataOpsEvidencePanel({
     summary = dataLatency(point),
     latency = latencyParts(statisticOf(summary, statistic));
   return (
-    <section
-      className="pair ev micro-evidence"
-      aria-labelledby="micro-evidence-title"
-    >
+    <EvidenceDrawer titleId="micro-evidence-title" onClose={onClose} micro>
       <div className="pair-box">
         <div className="pair-in">
           <div className="p-top">
@@ -181,7 +179,7 @@ export function DataOpsEvidencePanel({
           </div>
         </div>
       </div>
-    </section>
+    </EvidenceDrawer>
   );
 }
 

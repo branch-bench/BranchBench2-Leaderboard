@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { TipProvider } from '../components/tip';
 import type { Bootstrap, Evidence } from '../data/types';
 import {
@@ -43,18 +43,26 @@ function MethodologyView() {
 
 function Shell() {
   const { state, hash } = useApp(),
-    view = viewFor(hash);
+    view = viewFor(hash),
+    main = useRef<HTMLElement>(null);
   // Layout effects of the views run first, so a view mounts while the body still names the previous view.
   useLayoutEffect(() => {
     document.body.dataset.view = view;
   }, [view]);
   return (
     <>
-      <a className="skip-link" href="#main-content">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          main.current?.focus();
+        }}
+      >
         Skip to content
       </a>
       <TopBar />
-      <main className="page" id="main-content">
+      <main className="page" id="main-content" ref={main} tabIndex={-1}>
         <div id="leaderboard">
           <div className="workspace-heading">
             <PageHead view={view} />

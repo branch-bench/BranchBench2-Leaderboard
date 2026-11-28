@@ -33,10 +33,18 @@ export function MicroMethodology() {
           <div>
             <dt>Reported result</dt>
             <dd>
-              Each cell reports the median latency and the signed median storage
-              change over its timed runs. The paper uses 10 timed runs. Each
-              cell’s evidence states the timed and warm-up runs that its record
-              really used. One condition varies at a time (§5.3).
+              The heatmap defaults to median latency. Mean uses the same
+              successful timed repetitions from one record. Storage change stays
+              the signed median. The default is 3 untimed warm-ups and 10 timed
+              repetitions. The evidence shows the recorded counts.
+            </dd>
+          </div>
+          <div>
+            <dt>Comparison</dt>
+            <dd>
+              One condition varies at a time (§5.3). The data size sweep uses 1,
+              2, 4, and 8 warehouses. Other axes use one warehouse. Color scales
+              are separate for each condition and operation mode.
             </dd>
           </div>
           <div>

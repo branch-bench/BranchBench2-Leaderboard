@@ -40,10 +40,18 @@ export function MacroMethodology() {
             <div>
               <dt>Rank</dt>
               <dd>
-                By one workflow’s completion time at a time, among systems run
-                with the same workload, operation mode (native-only or
-                simulation enabled), benchmark revision, runtime and machine.
-                Tied times share a rank. There is no overall score.
+                Verified results rank by one workflow’s completion time at a
+                time. Compare systems on the same workload, operation mode,
+                benchmark revision, runtime and hardware. Tied times share a
+                rank. There is no overall score.
+              </dd>
+            </div>
+            <div>
+              <dt>Operation mode</dt>
+              <dd>
+                Branch fallbacks allowed means the engine may compose commands
+                on the real database when it has no native operation. Native
+                only disables those fallbacks.
               </dd>
             </div>
             <div>
@@ -72,8 +80,8 @@ export function MacroMethodology() {
               <dd>
                 The paper ran the driver and each database on separate
                 c8i.4xlarge instances. Results here come from the host named in
-                the hardware selector. They are new measurements with the
-                paper’s metrics, not the paper’s numbers.
+                the source selector. A BB2 archive preview uses recorded engine
+                timings and correctness checks without verified hardware.
               </dd>
             </div>
             <div>

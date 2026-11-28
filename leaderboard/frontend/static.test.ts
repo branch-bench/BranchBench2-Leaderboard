@@ -134,7 +134,7 @@ describe('architecture and hardware documentation', () => {
       '--daplab-account-id &lt;account&gt;',
       '{project}-{owner}-{purpose}',
       'On-Demand t3a.xlarge',
-      'GitHub serializes alpha workflow runs. Local CLI runs are not serialized with the workflow.',
+      'Manual calls to the AWS CLI wrapper are not serialized with the workflow.',
     ])
       expect(architecture).toContain(text);
     for (const text of [
@@ -151,7 +151,7 @@ describe('architecture and hardware documentation', () => {
       'PreparedTarget',
       'SuiteRequest',
       'Adapters, connectors, metadata',
-      'Alpha benchmark workflow',
+      'Prod workflow',
       'Pin commit to main',
       'Controller runner',
       'Fresh EC2 worker',
@@ -161,30 +161,25 @@ describe('architecture and hardware documentation', () => {
       expect(architecture).toContain(text);
   });
 
-  it('distinguishes the fixed production target from alpha and future fleet automation', () => {
-    expect(architecture).toContain(
-      'The planned launcher assigns one On-Demand <code>m7a.2xlarge</code> to each self-hosted database. Each worker has a dedicated 200 GiB <code>gp3</code> data volume.',
+  it('documents the same two phases and default workload as the specification', () => {
+    expect(read('../requirements/README.md')).toContain(
+      'There are two phases: **Local**',
+    );
+    expect(architecture).toContain('5 stages in 2 phases');
+    expect(architecture).not.toMatch(
+      /path-alpha|AWS Alpha|m7a\.2xlarge|publish\.json/,
     );
     expect(architecture).toContain(
-      'A future per-database map may override it. Different profiles must use separate hardware cohorts.',
+      'Opening an engine pull request does not start Prod.',
+    );
+    expect(architecture).toContain('There is no separate promotion step.');
+    expect(architecture).toContain('three warm-ups and ten timed repetitions');
+    expect(architecture).toContain(
+      'All six Macro workflows use <code>mini</code>',
     );
     expect(architecture).toContain(
-      'low-cost smoke profile is fixed to <code>t3a.xlarge</code>. Not eligible for official production ranking.',
+      'Different hardware profiles use separate cohorts.',
     );
-    const readme = read('README.md');
-    expect(readme).toContain(
-      'All workers in one ranked cohort use this fixed profile.',
-    );
-    expect(readme).toContain("`project` tag and the operator's `billing-tag1`");
-    expect(readme).toContain(
-      'does not call a password manager or store AWS credentials',
-    );
-    expect(readme).toContain('The alpha phase is fixed to `us-east-1`');
-    const requirements = read('requirements/README.md');
-    expect(requirements).toContain(
-      'one On-Demand `m7a.2xlarge` worker for each database system.',
-    );
-    expect(requirements).toContain('dedicated 200 GiB `gp3` data volume');
   });
 
   it('keeps labels within the smallest containing box in all four architecture diagrams', () => {

@@ -11,7 +11,10 @@ import {
 import { createPortal } from 'react-dom';
 
 interface TipTarget {
-  readonly onPointerEnter: (event: { currentTarget: Element }) => void;
+  readonly onPointerEnter: (event: {
+    currentTarget: Element;
+    pointerType: string;
+  }) => void;
   readonly onPointerDown: () => void;
   readonly onPointerLeave: () => void;
   readonly onFocus: (event: { currentTarget: Element }) => void;
@@ -28,7 +31,7 @@ interface Shown {
 }
 const TipContext = createContext<TipValue | null>(null);
 
-/** Hover and focus help for one mark: the tip sits above its anchor and never takes the pointer. */
+/** Hover and focus help for one mark. */
 export function useTip() {
   const value = useContext(TipContext);
   if (!value) throw new Error('Tip context is missing');
@@ -38,46 +41,86 @@ export function useTip() {
 export function TipProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  const hide = useCallback(() => setShown(null), []);
+  const timer = useRef(0);
+  const keep = useCallback(() => window.clearTimeout(timer.current), []);
+  const hide = useCallback(() => {
+    keep();
+    setShown(null);
+  }, [keep]);
+  const leave = useCallback(() => {
+    keep();
+    timer.current = window.setTimeout(hide, 250);
+  }, [hide, keep]);
   const value = useMemo<TipValue>(() => {
     const show = (
       event: { currentTarget: Element },
       content: () => ReactNode,
-    ) => setShown({ anchor: event.currentTarget, content: content() });
+    ) => {
+      keep();
+      setShown({ anchor: event.currentTarget, content: content() });
+    };
     return {
       hide,
       target: (content) => ({
-        onPointerEnter: (event) => show(event, content),
+        onPointerEnter: (event) => {
+          if (event.pointerType !== 'touch') show(event, content);
+        },
         onPointerDown: hide,
-        onPointerLeave: hide,
+        onPointerLeave: leave,
         onFocus: (event) => show(event, content),
         onBlur: hide,
       }),
     };
-  }, [hide]);
+  }, [hide, keep, leave]);
   useLayoutEffect(() => {
     const tip = ref.current;
     if (!tip || !shown) return;
-    const box = shown.anchor.getBoundingClientRect(),
-      width = tip.offsetWidth;
-    tip.style.left = `${Math.min(innerWidth - width - 8, Math.max(8, box.left + box.width / 2 - width / 2)) + scrollX}px`;
-    tip.style.top = `${box.top + scrollY - tip.offsetHeight - 8}px`;
+    const position = () => {
+      const box = shown.anchor.getBoundingClientRect(),
+        width = tip.offsetWidth,
+        above = box.top - tip.offsetHeight - 4;
+      tip.style.left = `${Math.min(innerWidth - width - 8, Math.max(8, box.left + box.width / 2 - width / 2))}px`;
+      tip.style.top = `${above >= 8 ? above : box.bottom + 4}px`;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      hide();
+      // A hovered mark can still show a tip while keyboard focus is in the evidence drawer.
+      if (!document.activeElement?.closest('dialog[open]'))
+        event.preventDefault();
+    };
+    position();
+    addEventListener('scroll', position, true);
+    addEventListener('resize', position);
+    addEventListener('keydown', escape, true);
     // Removing a focused or hovered mark does not dispatch blur or pointerleave.
     const observer = new MutationObserver(() => {
       if (!shown.anchor.isConnected) hide();
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [shown, hide]);
+    return () => {
+      observer.disconnect();
+      removeEventListener('scroll', position, true);
+      removeEventListener('resize', position);
+      removeEventListener('keydown', escape, true);
+      keep();
+    };
+  }, [shown, hide, keep]);
   return (
     <TipContext value={value}>
       {children}
       {shown &&
         createPortal(
-          <div ref={ref} className="tip" role="tooltip">
+          <div
+            ref={ref}
+            className="tip"
+            role="tooltip"
+            onPointerEnter={keep}
+            onPointerLeave={leave}
+          >
             {shown.content}
           </div>,
-          document.body,
+          document.getElementById('main-content')!,
         )}
     </TipContext>
   );

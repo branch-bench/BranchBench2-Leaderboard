@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { EvidenceDrawer } from '../../components/evidence-drawer';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
 import { StatusChip } from '../../components/status';
@@ -377,7 +378,8 @@ export function PairedPanel({
         ? {
             system: leading.campaign.system,
             time: leading.time,
-            open: () => result.open(leading.campaign, workflowKey),
+            open: (opener: HTMLButtonElement) =>
+              result.open(leading.campaign, workflowKey, opener),
           }
         : null
       : archiveLead;
@@ -395,15 +397,15 @@ export function PairedPanel({
       event.key === 'ArrowRight' ? 1 : -1,
     );
   };
-  return (
-    <section
-      className={result.row ? 'pair ev' : 'pair'}
-      aria-labelledby="p-title"
-      onKeyDown={keyDown}
-    >
-      <div className="pair-box">
-        {result.row && result.pick ? (
-          <div className="pair-in" key="ev" ref={fade}>
+  if (result.row && result.pick)
+    return (
+      <EvidenceDrawer
+        titleId="p-title"
+        onClose={result.close}
+        onKeyDown={keyDown}
+      >
+        <div className="pair-box">
+          <div className="pair-in" ref={fade}>
             <EvidencePanel
               row={result.row}
               workflowKey={result.pick.key}
@@ -416,18 +418,22 @@ export function PairedPanel({
               onClose={result.close}
             />
           </div>
-        ) : (
-          <div className="pair-in" key="wf" ref={fade}>
-            <WorkflowPanel
-              workflowKey={workflowKey}
-              best={lead}
-              detail={detail}
-              preview={archiveLead !== undefined}
-              onStep={onStepWorkflow}
-              onRank={onRank}
-            />
-          </div>
-        )}
+        </div>
+      </EvidenceDrawer>
+    );
+  return (
+    <section className="pair" aria-labelledby="p-title" onKeyDown={keyDown}>
+      <div className="pair-box">
+        <div className="pair-in" ref={fade}>
+          <WorkflowPanel
+            workflowKey={workflowKey}
+            best={lead}
+            detail={detail}
+            preview={archiveLead !== undefined}
+            onStep={onStepWorkflow}
+            onRank={onRank}
+          />
+        </div>
       </div>
     </section>
   );

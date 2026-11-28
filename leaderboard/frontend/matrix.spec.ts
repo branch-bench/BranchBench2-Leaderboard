@@ -61,6 +61,26 @@ test('explorer navigation preserves copied host links and heading focus', async 
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
 });
 
+test('skip links focus the current content without changing the leaderboard view', async ({
+  page,
+}) => {
+  for (const [route, main] of [
+    ['/#workflows', '#main-content'],
+    ['/#ranking', '#main-content'],
+    ['/#methodology', '#main-content'],
+    ['/architecture.html', '#main-content'],
+    ['/run.html#agent-workflows', '#wizard'],
+  ]) {
+    await page.goto(route);
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator(main)).toBeFocused();
+    if (!route.includes('.html')) {
+      expect(new URL(page.url()).hash).toBe(route.slice(1));
+    }
+  }
+});
+
 test('the timetable keeps its sideways scroll across explorer navigation and resets after a suite switch', async ({
   page,
 }) => {

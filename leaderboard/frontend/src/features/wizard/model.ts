@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 
 const strings = z.array(z.string());
 const systemInfo = z.object({
@@ -92,7 +92,7 @@ export function launchStatus({
           : !script.ok
             ? script.error
             : submit
-              ? 'Complete the engine system package and open one engine PR. After merge, the Alpha benchmark workflow updates the pin and benchmarks changed self-hosted systems.'
+              ? 'Open one engine pull request. After merge, the Prod workflow updates the pin and benchmarks changed self-hosted systems.'
               : remote?.kind === 'error'
                 ? remote.error
                 : prepared
@@ -238,11 +238,12 @@ export function submissionScaffold(
       'uv run --frozen python -m microbench.verbs --help',
       'uv run --frozen python -m pytest',
       '# The database maker opens only this engine PR.',
-      '# After merge, the Alpha benchmark workflow updates the engine pin and lockfile.',
+      '# After merge, the Prod workflow updates the engine pin and lockfile.',
       '# Changed self-hosted systems run automatically when the controller is online.',
-      '# Hosted services need a separately configured run. Maintainers can also run alpha manually:',
-      `AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account-id> --preset mini --lane micro --systems ${cleanSlug}`,
-      '# GitHub serializes alpha workflow runs. Do not run the local CLI while that workflow is active.',
+      '# Hosted services need a separately configured run.',
+      '# Maintainers can run the AWS command from the leaderboard checkout:',
+      `# AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account-id> --preset mini --systems ${cleanSlug}`,
+      '# GitHub serializes Prod workflow runs. Do not run the AWS command while it is active.',
     ].join('\n'),
   };
 }

@@ -71,8 +71,8 @@ function ExternalIcon() {
 export function Intro({ settings }: { settings: Settings }) {
   const macro = settings.suite === 'macro';
   const dataset = macro
-    ? `${presetName(settings.preset)} workloads on the CH-benCHmark schema, with data generated for each workflow. Each workflow runs in its own bb_<id> database, which the runner creates, seeds and deletes; attempts are saved under leaderboard/<system>/macro/<date>/. ${settings.preset === 'full' ? 'A publishable Full run uses 1 dedicated VM per database.' : 'Quick runs verify your adapter on this machine. A publishable Full run uses 1 dedicated VM per database.'}`
-    : 'Measure branching operation costs on CH-benCHmark data at scale factors W = 1, 2, 4, and 8.';
+    ? `${presetName(settings.preset)} workloads use the CH-benCHmark schema. The runner creates, seeds, and deletes a separate database for each of the six workflows.`
+    : 'The script measures branch operations at 1, 2, 4, and 8 CH-benCHmark warehouses. Each condition uses 3 untimed warm-ups and 10 timed repetitions.';
   return (
     <header className="wizard-intro">
       <h1 className="page-title">
@@ -82,9 +82,8 @@ export function Intro({ settings }: { settings: Settings }) {
         </span>
       </h1>
       <p className="section-description">
-        Run a single database in isolation on this machine, or prepare engine
-        support and leaderboard registration for the official{' '}
-        <code>1 DB = 1 VM</code> leaderboard.
+        Verify a database on this machine or prepare a BranchBench2 engine
+        submission for the AWS leaderboard.
       </p>
       <p className="run-dataset">
         <span id="run-dataset">{dataset}</span>{' '}
@@ -97,7 +96,7 @@ export function Intro({ settings }: { settings: Settings }) {
         </a>
         ,{' '}
         <a className="text-link" href="architecture.html">
-          1 DB = 1 VM architecture
+          Local and Prod architecture
         </a>
       </p>
     </header>
@@ -235,13 +234,12 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
       <h2 id="custom-db-title">Your database metadata</h2>
       <p className="wizard-description">
         Submit the adapter, connector, metadata, lifecycle scripts, and tests in
-        one engine PR. After merge, the Alpha benchmark workflow updates the
-        engine pin and lockfile. It benchmarks changed self-hosted systems when
-        the controller is online. Hosted services need a separately configured
-        run. Do not submit local timing JSONs. The production target assigns
-        each self-hosted system to its own dedicated cloud VM (
-        <code>1 DB = 1 VM</code>), but the fleet launcher is not implemented
-        yet.
+        one engine pull request. The Prod workflow checks engine main every five
+        minutes. After merge, it benchmarks changed self-hosted systems when the
+        controller is online. It runs the full Micro grid and all six Macro
+        workflows with the mini preset and branch fallbacks allowed. Hosted
+        services need a separately configured run. Do not submit local timing
+        records.
       </p>
       <div className="wizard-fields">
         <label htmlFor="custom-name">
@@ -289,7 +287,7 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
             value: 'no',
             id: 'custom-hosted-no',
             title: 'Self-hosted',
-            text: 'Targets 1 dedicated reference VM for a production run.',
+            text: 'Eligible for automatic benchmarking after the engine merge.',
           },
           {
             value: 'yes',
@@ -315,9 +313,8 @@ export function PresetSection({ settings, onChange }: SectionProps) {
     >
       <h2 id="macro-title">Workload size</h2>
       <p className="wizard-description">
-        Every run covers all six workflows and starts only from committed
-        sources. Use Quick locally to verify your adapter. A publishable Full
-        run targets an isolated reference VM.
+        Each preset covers all six workflows and starts from committed sources.
+        The automatic Prod workflow uses Quick (<code>mini</code>).
       </p>
       <Choice
         legend="Workload size"
@@ -336,7 +333,7 @@ export function PresetSection({ settings, onChange }: SectionProps) {
             value: 'full',
             id: 'preset-full',
             title: 'Full',
-            text: 'Paper-size workload required for publication. Target: 1 dedicated VM per database.',
+            text: 'Paper-size workloads. Compare Full results only with other Full results.',
           },
         ]}
       />
@@ -525,7 +522,7 @@ export function ReviewSection({
         </details>
         <p className="wizard-run-note" id="run-note">
           {macro
-            ? 'Commit source changes first: a run from uncommitted sources fails validation and does not start. The local leaderboard is rebuilt even when a run fails. One engine PR adds the complete database package. After merge, the Alpha benchmark workflow updates the engine pin and lockfile. Production execution remains a separate maintainer step until fleet automation exists.'
+            ? 'Commit source changes first. The runner rejects uncommitted sources. It rebuilds the local leaderboard even when a run fails. Local timings do not publish to Prod.'
             : 'Run the copied script from the repository root with the pinned engine installed. This measures branch operations on the selected database.'}
         </p>
       </div>
