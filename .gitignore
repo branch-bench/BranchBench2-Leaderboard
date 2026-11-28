@@ -1,8 +1,32 @@
+# Secrets and local environment
 .env
-.pytest_cache/
-.serena/
+.env.*
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# Python
 .venv/
 __pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node and tests
 node_modules/
+coverage/
 test-results/
 playwright-report/
+.playwright-mcp/
+
+# Local agent and design-tool scratch
+.serena/
+.hallmark/salt
+leaderboard/.hallmark/
+.impeccable/review/

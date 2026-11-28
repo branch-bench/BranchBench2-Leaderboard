@@ -1,2 +1,11 @@
+# Generated site builds and runner state
 .runs/
 .site/
+data.js
+macro-data.js
+
+# Local benchmark outputs and imported archives (never commit workstation timings)
+archive/
+*/macro/
+*/verbs/
+*/dataops/
