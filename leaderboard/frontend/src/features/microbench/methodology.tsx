@@ -36,17 +36,16 @@ export function MicroMethodology() {
             <dt>Untimed setup</dt>
             <dd>
               Setup builds a branch history of the specified size and shape and
-              populates it with seed data (§4.2).
+              populates it with seed data.
             </dd>
           </div>
           <div>
             <dt>Timed phase</dt>
             <dd>
               After warm-up, the driver issues calls of one operation type from
-              one client (§4.2). The concurrent delete condition is the
-              exception: each timed run deletes several branches at once, one
-              client per branch, and reports the whole batch’s wall-clock time
-              (Figure 4).
+              one client. The concurrent delete condition is the exception: each
+              timed run deletes several branches at once, one client per branch,
+              and reports the whole batch’s wall-clock time.
             </dd>
           </div>
           <div>
@@ -61,7 +60,7 @@ export function MicroMethodology() {
           <div>
             <dt>Comparison</dt>
             <dd>
-              One condition varies at a time (§5.3). The data size sweep uses{' '}
+              One condition varies at a time. The data size sweep uses{' '}
               <code>W = 1, 2, 4, 8</code> CH-benCHmark warehouses. Other
               conditions run at <code>W = 1</code>. Color scales are separate
               for each condition, execution mode (Native only and Simulation
@@ -72,52 +71,51 @@ export function MicroMethodology() {
             <dt>Execution mode</dt>
             <dd>
               Native only runs only operations that the database performs
-              natively with §2.2 semantics. Under Simulation enabled (§4.4), the
-              adapter supplies operation logic over the system’s own versioned
-              read, snapshot, or clone without copying rows or state outside the
-              database.
+              natively with the benchmark’s operation semantics. Under
+              Simulation enabled, the adapter supplies operation logic over the
+              system’s own versioned read, snapshot, or clone without copying
+              rows or state outside the database.
             </dd>
           </div>
           <div>
             <dt>Storage overhead</dt>
             <dd>
               Immediate storage overhead is read outside the latency timer at
-              the filesystem’s 4 KB block resolution (§5.3), so a small write
-              can read as 0 B when post-setup storage is measured. A record
-              without valid storage instrumentation or a cell without a storage
-              reading says “Not measured”. It is never shown as zero. Scopes may
-              be database, server, or project.
+              the filesystem’s 4 KB block resolution, so a small write can read
+              as 0 B when post-setup storage is measured. A record without valid
+              storage instrumentation or a cell without a storage reading says
+              “Not measured”. It is never shown as zero. Scopes may be database,
+              server, or project.
             </dd>
           </div>
           <div>
             <dt>Grid coverage</dt>
             <dd>
-              The heatmap covers the paper’s 20 single-client
-              operation–condition pairs plus Figure 4’s concurrent delete,
-              matching the paper’s appendix grid. Extra diagnostic conditions
-              outside the paper’s grid are excluded from the heatmap and
-              figures. A dash marks a condition without a record.
+              The branch microbenchmark covers 20 single-client
+              operation–condition sweeps plus concurrent branch deletion. Extra
+              diagnostic conditions outside this grid are excluded from the
+              heatmap and charts. A dash marks a condition without a record.
             </dd>
           </div>
           <div>
-            <dt>Paper figures</dt>
+            <dt>Scaling plots</dt>
             <dd>
-              Figure 3 plots median latency against signed median immediate
-              storage overhead (omitting unmeasured storage points) across the
-              six highlighted pairs or any of the 20 single-client pairs. Figure
-              4 plots median batch wall-clock elapsed time against concurrent
-              deletes <code>k = 1, 2, 4, 8, 16, 32</code>. Both figures remain
-              locked to Median even when the heatmap switches to Mean.
+              Latency vs. storage plots show median latency against signed
+              median immediate storage overhead (omitting unmeasured storage
+              points) across all 20 single-client sweeps. Concurrent branch
+              deletion plots median batch wall-clock elapsed time against
+              concurrent deletes <code>k = 1, 2, 4, 8, 16, 32</code>. Both plots
+              remain locked to Median even when the heatmap switches to Mean.
             </dd>
           </div>
           <div>
             <dt>Hardware</dt>
             <dd>
-              In the paper (§5.1), the driver and every self-hosted database ran
-              on separate <code>c8i.4xlarge</code> EC2 instances, while Neon ran
-              as a hosted service in <code>us-east-1</code>. Results here come
-              from the host named in the hardware selector. They are new
-              measurements with the paper’s metrics, not the paper’s numbers.
+              In the reference benchmark topology, the driver and every
+              self-hosted database run on separate <code>c8i.4xlarge</code> EC2
+              instances, while Neon runs as a hosted service in{' '}
+              <code>us-east-1</code>. Results here come from the host named in
+              the hardware selector.
             </dd>
           </div>
         </dl>
@@ -139,9 +137,8 @@ export function MicroMethodology() {
             <div>
               <dt>Status</dt>
               <dd>
-                An extension lane. The paper defines the protocol (§4.2) and
-                publishes no point or range results, so these numbers have no
-                paper counterpart.
+                An extension lane measuring point and range SQL operations
+                outside the eight branch operations.
               </dd>
             </div>
             <div>

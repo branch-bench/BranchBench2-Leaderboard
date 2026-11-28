@@ -31,9 +31,9 @@ export interface MacroState extends Narrowing {
 }
 export interface MicroState extends Narrowing {
   readonly statistic: 'median' | 'mean';
-  readonly operation: string; // '' = all operations
-  readonly condition: string; // '' = all conditions (axis name)
-  readonly figure3: string; // '' = default 6 highlighted pairs, or 'verb:axis'
+  readonly simulation: boolean;
+  readonly operation: string; // '' = Overview, BranchOperation, or 'data'
+  readonly condition: string; // axis name within operation, or 'verb:axis' on Overview
 }
 export interface AppState {
   readonly host: string;
@@ -64,9 +64,9 @@ export function initialState(bootstrap: Bootstrap): AppState {
       filters: filtersFor([...bootstrap.verbs, ...bootstrap.dataOps]),
       filtersOpen: false,
       statistic: 'median',
+      simulation: true,
       operation: '',
       condition: '',
-      figure3: '',
     },
   };
 }
@@ -92,7 +92,7 @@ export type AppAction =
   | {
       readonly type: 'microView';
       readonly patch: Partial<
-        Pick<MicroState, 'statistic' | 'operation' | 'condition' | 'figure3'>
+        Pick<MicroState, 'statistic' | 'simulation' | 'operation' | 'condition'>
       >;
     }
   /** Ranks by a workflow; the order stays unless a direction is given. */

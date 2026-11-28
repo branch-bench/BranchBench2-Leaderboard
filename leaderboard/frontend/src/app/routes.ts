@@ -10,6 +10,7 @@ import { hostsFor } from '../domain/host';
 import { archiveOptions } from '../features/macrobench/archive-model';
 import { workflowKeys } from '../features/macrobench/definitions';
 import { macroSelection } from '../features/macrobench/selection';
+import { isBranchOperation } from '../features/microbench/operations';
 import type { AppState, MacroState, MicroState, ViewName } from './state';
 
 type Params = Readonly<Record<string, string>>;
@@ -86,14 +87,16 @@ function readMacro(
 }
 
 function readMicro(micro: MicroState, params: Params): MicroState {
+  const op =
+    params.op === 'data' || isBranchOperation(params.op) ? params.op : '';
   return {
     ...micro,
     filters: readFilters(micro.filters, params),
     search: params.q ?? '',
     statistic: params.stat === 'mean' ? 'mean' : 'median',
-    operation: params.op ?? '',
+    simulation: params.mode !== 'native',
+    operation: op,
     condition: params.cond ?? '',
-    figure3: params.fig3 ?? '',
   };
 }
 
@@ -219,9 +222,9 @@ export function boardHash(
   }
   if (state.suite === 'micro') {
     add('stat', state.micro.statistic === 'mean' && 'mean');
+    add('mode', !state.micro.simulation && 'native');
     add('op', state.micro.operation);
     add('cond', state.micro.condition);
-    add('fig3', state.micro.figure3);
   }
   add('q', shown.search);
   for (const key of FILTER_KEYS) {

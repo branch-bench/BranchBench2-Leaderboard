@@ -34,15 +34,15 @@ export const DRIVER_TERMS: readonly (readonly [string, string])[] = [
   ],
   [
     'Data scale',
-    'The data scale W (number of TPC-C warehouses; Table 3 paper default W = 1) sets how large the database is.',
+    'The data scale W (number of TPC-C warehouses; default W = 1) sets how large the database is.',
   ],
   [
     'Branch intensity',
-    'The branch intensity multiplier (Table 3 paper default 1) sets how many branch operations the scenario issues.',
+    'The branch intensity multiplier (default 1) sets how many branch operations the scenario issues.',
   ],
   [
     'Data intensity',
-    'The data intensity multiplier (Table 3 paper default 1) sets how much SQL runs on each branch.',
+    'The data intensity multiplier (default 1) sets how much SQL runs on each branch.',
   ],
 ];
 

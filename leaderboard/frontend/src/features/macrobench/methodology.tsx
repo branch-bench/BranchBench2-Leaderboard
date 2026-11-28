@@ -24,8 +24,7 @@ export function MacroMethodology() {
               <dd>
                 Starts once the schema and seed data are in place. Stops when
                 the last scenario step has finished and any background traffic
-                has stopped. Seed-data setup is neither timed nor reported
-                (§4.1).
+                has stopped. Seed-data setup is neither timed nor reported.
               </dd>
             </div>
             <div>
@@ -41,29 +40,29 @@ export function MacroMethodology() {
             <div>
               <dt>Rank</dt>
               <dd>
-                Correct runs (Table 5 ✓) rank by one scenario’s wall-clock
-                elapsed time at a time. Compare systems on the same workload,
-                execution mode, benchmark revision, runtime and hardware. Tied
-                times share a rank. There is no overall score.
+                Correct runs (✓) rank by one scenario’s wall-clock elapsed time
+                at a time. Compare systems on the same workload, execution mode,
+                benchmark revision, runtime and hardware. Tied times share a
+                rank. There is no overall score.
               </dd>
             </div>
             <div>
-              <dt>Execution mode (§4.4, Table 4)</dt>
+              <dt>Execution mode</dt>
               <dd>
                 Native only executes only the engine’s native primitives
                 directly, which may report unsupported or fail correctness
-                checks when native semantics differ from §2.2 (marked with † in
-                paper Table 4). Simulation enabled allows the adapter to supply
-                operation logic over the system’s own versioned read, snapshot,
-                or clone without copying rows or state outside the database when
-                native support is missing or has different semantics (Table 4).
-                When a data source records only one execution mode, the
-                unrecorded mode is labeled Not run without inferring native-only
-                outcomes.
+                checks when native semantics differ from the benchmark’s
+                operation semantics (marked with †). Simulation enabled allows
+                the adapter to supply operation logic over the system’s own
+                versioned read, snapshot, or clone without copying rows or state
+                outside the database when native support is missing or has
+                different semantics. When a data source records only one
+                execution mode, the unrecorded mode is labeled Not run without
+                inferring native-only outcomes.
               </dd>
             </div>
             <div>
-              <dt>Correctness (Table 5)</dt>
+              <dt>Correctness</dt>
               <dd>
                 A scenario run is correct (✓) when it completes with no
                 unsupported operations, evaluates at least one invariant check,
@@ -75,7 +74,7 @@ export function MacroMethodology() {
               </dd>
             </div>
             <div>
-              <dt>Worker time (Figure 5)</dt>
+              <dt>Worker time</dt>
               <dd>
                 Wall-clock elapsed time is in seconds. Worker-seconds sum branch
                 and data operation latencies across concurrent workers
@@ -85,7 +84,7 @@ export function MacroMethodology() {
               </dd>
             </div>
             <div>
-              <dt>Storage (§4.3)</dt>
+              <dt>Storage</dt>
               <dd>
                 When post-setup storage is measured, evidence reports storage
                 before and after branch deletion, after garbage collection (when
@@ -98,12 +97,12 @@ export function MacroMethodology() {
             <div>
               <dt>Hardware</dt>
               <dd>
-                In the paper (§5.1), all systems except hosted Neon ran with the
-                driver and database on separate c8i.4xlarge EC2 instances in
-                us-east-1, while Neon ran as a hosted service in us-east-1.
-                Results here come from the host named in the source selector. A
-                BB2 archive preview uses recorded engine timings and correctness
-                checks without verified hardware.
+                In the reference benchmark topology, all systems except hosted
+                Neon run with the driver and database on separate c8i.4xlarge
+                EC2 instances in us-east-1, while Neon runs as a hosted service
+                in us-east-1. Results here come from the host named in the
+                source selector. A BB2 archive preview uses recorded engine
+                timings and correctness checks without verified hardware.
               </dd>
             </div>
             <div>

@@ -238,10 +238,9 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
         every five minutes and benchmarks changed self-hosted systems when the
         controller is online. The current automated AWS alpha workflow runs
         Quick (mini) smoke checks; the target Prod publication path requires the
-        full Micro grid and all six Macro scenarios at Table 3 Full
-        configuration in both Native only and Simulation enabled modes. Hosted
-        services need a separately configured run. Do not submit local timing
-        records.
+        full Micro grid and all six Macro scenarios at Full configuration in
+        both Native only and Simulation enabled modes. Hosted services need a
+        separately configured run. Do not submit local timing records.
       </p>
       <div className="wizard-fields">
         <label htmlFor="custom-name">

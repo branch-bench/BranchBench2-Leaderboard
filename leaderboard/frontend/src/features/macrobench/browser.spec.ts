@@ -259,7 +259,7 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
   const stage = page.locator('.explorer-stage'),
     diagram = stage.locator('figure.diagram');
   await expect(diagram.locator('.fig-foot > span')).toHaveText(
-    'Figure 1: Example branch shapes for the six scenarios. Each panel shows a small instance of the scenario’s branch history; the driver settings in Table 3 control its scale. Thick edges mark heavy read or write traffic.',
+    'Example branch shapes for the six scenarios. Each panel shows a small instance of the scenario’s branch history; the default driver settings control its scale. Thick edges mark heavy read or write traffic.',
   );
   await expect(diagram.locator('.node-read')).toHaveCount(6);
   await expect(diagram.locator('.deleted')).toHaveCount(1);
@@ -303,7 +303,7 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
   );
   await expect(
     stage.getByRole('heading', {
-      name: 'Paper defaults (Table 3, W = 1, intensity = 1)',
+      name: 'Full driver settings (W = 1, intensity = 1)',
     }),
   ).toBeVisible();
   await expect(stage.locator('.driver-settings')).toContainText(
@@ -315,9 +315,7 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
   await expect(stage.locator('.driver-terms')).toContainText(
     'A data operation exec(O, S) that executes an ordered list O of queries, transactions, data mutations, or schema changes against state references S',
   );
-  await expect(stage.locator('.driver-terms')).toContainText(
-    'Table 3 paper default W = 1',
-  );
+  await expect(stage.locator('.driver-terms')).toContainText('default W = 1');
   await expect(stage.locator('.driver-terms')).not.toContainText('Rollouts');
 
   await page.locator('#workflow-context_mgmt').click();

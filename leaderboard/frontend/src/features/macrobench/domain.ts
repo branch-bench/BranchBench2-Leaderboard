@@ -17,7 +17,7 @@ import type {
 
 export const STATUS_RULES = {
   verified:
-    'The scenario completed, reported no unsupported operation, and passed every evaluated invariant check (Table 5 ✓). Only this state receives a time and rank.',
+    'The scenario completed, reported no unsupported operation, and passed every evaluated invariant check (✓). Only this state receives a time and rank.',
   failed:
     'Setup, a worker, an operation, or an invariant check failed, or the run did not complete with evaluated checks (✗ Failed).',
   unsupported:

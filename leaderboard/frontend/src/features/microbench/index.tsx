@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useId } from 'react';
+import { clsx } from 'clsx';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
@@ -10,6 +18,7 @@ import { MetaGrid } from '../../components/meta';
 import { Modes } from '../../components/modes';
 import { ScrollRegion } from '../../components/scroll-region';
 import { StatusChip } from '../../components/status';
+import { useTip } from '../../components/tip';
 import type { PublishedRecord } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
 import { branchModeLabel } from '../../domain/format';
@@ -22,7 +31,16 @@ import type { VerbPoint } from '../macrobench/types';
 import { DataOperations, DataOpsEvidencePanel } from './dataops';
 import { dataOpsKey, type DataOpsMeasurement } from './dataops-model';
 import { LatencyEvidence } from './evidence';
-import { MicroFigures } from './figures';
+import {
+  buildFigure3Panel,
+  buildFigure4Data,
+  collectLegendEntries,
+  ConcurrentDeletePlot,
+  LatencyStoragePlot,
+  resolvePaperAxis,
+  SeriesLegend,
+  sharedFigure3LatencyValues,
+} from './figures';
 import {
   conditionValue,
   count,
@@ -31,7 +49,6 @@ import {
   storageText,
 } from './format';
 import {
-  axisFilterOptions,
   branchLatency,
   branchProtocolKey,
   branchRecordMeasuresStorage,
@@ -40,7 +57,6 @@ import {
   cellKey,
   columnsFor,
   failedRuns,
-  filterGridAxes,
   isOkBranchPoint,
   isTimedRep,
   measurementsFor,
@@ -51,10 +67,18 @@ import {
   type VerbAxis,
 } from './model';
 import {
+  axisKey,
   axisNote,
   BRANCH_OPERATIONS,
+  CONCURRENT_DELETE_AXIS,
+  FIGURE_3_HIGHLIGHTED_KEYS,
   isBatchAxis,
   isBranchOperation,
+  matchOperationCondition,
+  OPERATION_DESCRIPTIONS,
+  operationAxesMeta,
+  PAPER_SINGLE_CLIENT_AXES,
+  paperAxisMeta,
   type BranchOperation,
   type StorageScope,
 } from './operations';
@@ -72,7 +96,12 @@ const SCOPE_NOUN: Readonly<Record<StorageScope, string>> = {
   project: 'project',
 };
 
-/** The timed unit of a condition: one call, or one whole batch for the concurrent delete. */
+const SIMULATION_HELP_TEXT =
+  'When checked, the benchmark adapter may implement missing or differing branch operations over the database’s own snapshots or clones without copying rows outside the database. Uncheck to view native-only runs.';
+
+type MicroTab = '' | BranchOperation | 'data';
+
+/** The timed unit of a condition: one call, or one whole batch for concurrent delete. */
 const timedUnit = (measurement: Measurement) =>
   isBatchAxis(measurement.axis)
     ? (['batch', 'batches'] as const)
@@ -314,9 +343,9 @@ function MeasurementCell({
     value = ok ? statisticOf(summary, statistic) : null,
     measured = ok ? latencyParts(value) : null,
     storageMedian = branchStorageMedian(record, point),
+    storageQuiet = storageMedian === null || storageMedian === 0,
     kind = pointKind(point);
   const level = ok ? heat.level(value) : undefined;
-  // A timed point without the selected statistic is a measured point, not a failed one.
   const timed = ok && summary.count > 0;
   return (
     <td className={`tile ${level ? `h${level}` : timed ? '' : 'na'}`}>
@@ -332,10 +361,12 @@ function MeasurementCell({
             <strong>
               {measured.value} <span>{measured.unit}</span>
             </strong>
-            <small>{storageText(storageMedian)}</small>
+            <small className={storageQuiet ? 'is-quiet' : undefined}>
+              {storageText(storageMedian)}
+            </small>
           </>
         ) : timed ? (
-          <small>No {statistic} recorded</small>
+          <small className="is-quiet">No {statistic} recorded</small>
         ) : (
           <span className="rank-status">
             <span className="outcome-mark outcome-fail" aria-hidden="true">
@@ -358,59 +389,97 @@ function MeasurementCell({
   );
 }
 
-function OperationHeatmap({
+/** Shared protocol summary when every visible column ran the same timed/warm-up counts. */
+function sharedProtocolSummary(
+  columns: readonly SystemColumn[],
+): string | null {
+  if (!columns.length) return null;
+  const first = columns[0]!.record;
+  const same = columns.every(
+    ({ record }) =>
+      record.reps === first.reps && record.warmup === first.warmup,
+  );
+  if (!same) return null;
+  return `${count(first.reps, 'timed repetition')} after ${count(first.warmup, 'warm-up')}`;
+}
+
+/** Focused 4-to-9-row sweep heatmap for one (operation, condition) axis. */
+function SweepHeatmap({
+  axis,
   measurements,
   columns,
-  grid,
   statistic,
   selected,
+  showOperationInHead = false,
+  hoverValue = null,
+  onHoverValue,
   onOpen,
+  scrollKey,
 }: {
+  axis: VerbAxis;
   measurements: readonly Measurement[];
   columns: readonly SystemColumn[];
-  grid: readonly VerbAxis[];
   statistic: Statistic;
   selected: Measurement | null;
+  showOperationInHead?: boolean;
+  hoverValue?: number | null;
+  onHoverValue?: (value: number | null) => void;
   onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
+  scrollKey: string;
 }) {
   if (!columns.length) return null;
-  const filteredGrid = paperAxes(grid);
+  const meta = paperAxisMeta(axis);
+  const titleLabel = meta?.titleLabel ?? axis.label;
+  const headLabel = showOperationInHead
+    ? `${axis.verb} · ${titleLabel}`
+    : titleLabel;
   const byCell = new Map(
     measurements.map((measurement) => [cellKey(measurement), measurement]),
   );
-  const duplicateConfigurations = new Set(
+  const sharedProtocol = sharedProtocolSummary(columns);
+  const duplicateSystems = new Set(
     columns
       .filter(
         (column) =>
           columns.filter(
-            (other) =>
-              other.record.system === column.record.system &&
-              other.record.native_only === column.record.native_only,
+            (other) => other.record.system === column.record.system,
           ).length > 1,
       )
-      .map(
-        (column) => `${column.record.system}\u0000${column.record.native_only}`,
-      ),
+      .map((column) => column.record.system),
   );
+  const colWidthRem = columns.length <= 3 ? 11 : 9.5;
+  const condWidthRem = 11;
+
   return (
-    <section className="micro-heatmap">
+    <div className="micro-sweep-wrap">
       <ScrollRegion
-        label={`Branching operation costs: ${statistic} latency and storage overhead`}
-        remember={{ group: 'micro-all', key: 'operations' }}
+        label={`${axis.verb} ${titleLabel}: ${statistic} latency and storage overhead`}
+        remember={{ group: 'micro-sweep', key: scrollKey }}
       >
         <table
-          className="micro-matrix"
-          aria-label="Branching operation costs"
-          style={{ width: `${13 + columns.length * 9.5}rem` }}
+          className="micro-matrix micro-sweep-table"
+          aria-label={`Branching operation costs: ${axis.verb}, ${titleLabel}`}
+          style={{ width: `${condWidthRem + columns.length * colWidthRem}rem` }}
         >
+          <colgroup>
+            <col style={{ width: `${condWidthRem}rem` }} />
+            {columns.map((column) => (
+              <col key={column.key} style={{ width: `${colWidthRem}rem` }} />
+            ))}
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col">Condition</th>
+              <th scope="col">{headLabel}</th>
               {columns.map(({ key, record }) => {
-                const showMachine = duplicateConfigurations.has(
-                  `${record.system}\u0000${record.native_only}`,
-                );
+                const showMachine = duplicateSystems.has(record.system);
                 const sampling = `${count(record.reps, 'timed repetition')} after ${count(record.warmup, 'warm-up')}`;
+                const metaLine = [
+                  `v${record.version}`,
+                  showMachine ? record.machine : null,
+                  sharedProtocol === null ? `${record.reps} runs` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
                 return (
                   <th
                     scope="col"
@@ -418,108 +487,234 @@ function OperationHeatmap({
                     aria-label={`${record.system} v${record.version}, ${branchModeLabel(record.native_only)}${showMachine ? `, ${record.machine}` : ''}, ${sampling}`}
                   >
                     <span>{record.system}</span>
-                    <small>
-                      v{record.version} · {branchModeLabel(record.native_only)}
-                      {showMachine ? `, ${record.machine}` : ''}
-                    </small>
-                    <small>{sampling}</small>
+                    <small>{metaLine}</small>
                   </th>
                 );
               })}
             </tr>
           </thead>
-          {BRANCH_OPERATIONS.map((operation) => {
-            const axes = filteredGrid.filter((axis) => axis.verb === operation);
-            if (!axes.length) return null;
-            return (
-              <tbody key={operation} aria-label={operation}>
-                <tr className="micro-operation-row">
-                  <th scope="rowgroup" colSpan={columns.length + 1}>
-                    {operation}
-                  </th>
+          <tbody aria-label={`${axis.verb} ${titleLabel}`}>
+            {axis.values.map((value) => {
+              const row = columns.map((column) =>
+                byCell.get(lookupKey(column, axis, value)),
+              );
+              const protocolKeys = columns.map((column) =>
+                branchProtocolKey(column.record),
+              );
+              const heatByProtocol = new Map<
+                string,
+                ReturnType<typeof heatColumn>
+              >();
+              for (const protocolKey of new Set(protocolKeys)) {
+                heatByProtocol.set(
+                  protocolKey,
+                  heatColumn(
+                    row.map((measurement, index) =>
+                      measurement &&
+                      isOkBranchPoint(measurement.point) &&
+                      protocolKeys[index] === protocolKey
+                        ? statisticOf(
+                            branchLatency(measurement.point),
+                            statistic,
+                          )
+                        : null,
+                    ),
+                  ),
+                );
+              }
+              return (
+                <tr
+                  key={value}
+                  className={hoverValue === value ? 'is-hl' : undefined}
+                  onPointerEnter={() => onHoverValue?.(value)}
+                  onPointerLeave={() => onHoverValue?.(null)}
+                >
+                  <th scope="row">{conditionValue(axis, value)}</th>
+                  {row.map((measurement, index) =>
+                    measurement ? (
+                      <MeasurementCell
+                        key={columns[index]!.key}
+                        measurement={measurement}
+                        statistic={statistic}
+                        heat={heatByProtocol.get(protocolKeys[index]!)!}
+                        selected={
+                          selected !== null &&
+                          sourceKey(selected) === sourceKey(measurement)
+                        }
+                        onOpen={onOpen}
+                      />
+                    ) : (
+                      <td key={columns[index]!.key} className="tile missing">
+                        <span aria-label="Not recorded">—</span>
+                      </td>
+                    ),
+                  )}
                 </tr>
-                {axes.map((axis) => (
-                  <Fragment key={axis.name}>
-                    <tr className="micro-axis-row">
-                      <th scope="rowgroup" colSpan={columns.length + 1}>
-                        {axis.label}
-                        {axisNote(axis) && (
-                          <small className="micro-axis-note">
-                            {axisNote(axis)}
-                          </small>
-                        )}
-                      </th>
-                    </tr>
-                    {axis.values.map((value) => {
-                      const row = columns.map((column) =>
-                        byCell.get(lookupKey(column, axis, value)),
-                      );
-                      const protocolKeys = columns.map((column) =>
-                        branchProtocolKey(column.record),
-                      );
-                      const heatByProtocol = new Map<
-                        string,
-                        ReturnType<typeof heatColumn>
-                      >();
-                      for (const protocolKey of new Set(protocolKeys)) {
-                        heatByProtocol.set(
-                          protocolKey,
-                          heatColumn(
-                            row.map((measurement, index) =>
-                              measurement &&
-                              isOkBranchPoint(measurement.point) &&
-                              protocolKeys[index] === protocolKey
-                                ? statisticOf(
-                                    branchLatency(measurement.point),
-                                    statistic,
-                                  )
-                                : null,
-                            ),
-                          ),
-                        );
-                      }
-                      return (
-                        <tr key={value}>
-                          <th scope="row">{conditionValue(axis, value)}</th>
-                          {row.map((measurement, index) =>
-                            measurement ? (
-                              <MeasurementCell
-                                key={columns[index].key}
-                                measurement={measurement}
-                                statistic={statistic}
-                                heat={heatByProtocol.get(protocolKeys[index])!}
-                                selected={
-                                  selected !== null &&
-                                  sourceKey(selected) === sourceKey(measurement)
-                                }
-                                onOpen={onOpen}
-                              />
-                            ) : (
-                              <td
-                                key={columns[index].key}
-                                className="tile missing"
-                              >
-                                <span aria-label="Not recorded">—</span>
-                              </td>
-                            ),
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
-                ))}
-              </tbody>
-            );
-          })}
+              );
+            })}
+          </tbody>
         </table>
       </ScrollRegion>
-    </section>
+      {axisNote(axis) && <p className="micro-sweep-note">{axisNote(axis)}</p>}
+    </div>
+  );
+}
+
+function HeatmapKey({ sharedProtocol }: { sharedProtocol: string | null }) {
+  return (
+    <div className="key micro-key" aria-label="Key">
+      <p>
+        <Ramp /> Darker is faster within each row and protocol.
+      </p>
+      {sharedProtocol && <p>{sharedProtocol}</p>}
+      <p>
+        <span className="na-chip" aria-hidden="true" />
+        <span className="outcome-mark outcome-fail" aria-hidden="true">
+          ✗
+        </span>{' '}
+        Unsupported, failed, or timed out
+      </p>
+      <p>— Not recorded</p>
+    </div>
+  );
+}
+
+function SimulationCheckbox({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const id = useId();
+  const helpId = useId();
+  const tip = useTip();
+  const tipContent = () => (
+    <>
+      <b>Simulation</b>
+      {SIMULATION_HELP_TEXT}
+    </>
+  );
+  const hoverTarget = tip.target(tipContent);
+  return (
+    <div
+      className="micro-sim-control"
+      onPointerEnter={hoverTarget.onPointerEnter}
+      onPointerLeave={hoverTarget.onPointerLeave}
+    >
+      <label className="micro-sim-label" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          className="micro-sim-check"
+          checked={checked}
+          aria-describedby={helpId}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span>Simulation</span>
+      </label>
+      <button
+        type="button"
+        className="micro-info-btn"
+        aria-label="About simulation mode"
+        aria-describedby={helpId}
+        onFocus={hoverTarget.onFocus}
+        onBlur={hoverTarget.onBlur}
+        onClick={(event) => {
+          hoverTarget.onFocus({ currentTarget: event.currentTarget });
+        }}
+      >
+        <span aria-hidden="true">?</span>
+      </button>
+      <span id={helpId} className="sr-only">
+        {SIMULATION_HELP_TEXT}
+      </span>
+    </div>
+  );
+}
+
+function OperationTabBar({
+  tabs,
+  active,
+  onSelect,
+}: {
+  tabs: readonly {
+    readonly id: MicroTab;
+    readonly label: string;
+    readonly separated?: boolean;
+  }[];
+  active: MicroTab;
+  onSelect: (tab: MicroTab) => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Map<MicroTab, HTMLButtonElement>>(new Map());
+
+  useEffect(() => {
+    const el = tabRefs.current.get(active);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [active]);
+
+  const onKeyDown = (
+    index: number,
+    event: KeyboardEvent<HTMLButtonElement>,
+  ) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft')
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const target = tabs[nextIndex]!;
+    onSelect(target.id);
+    tabRefs.current.get(target.id)?.focus();
+  };
+
+  return (
+    <div className="micro-op-bar">
+      <div
+        ref={listRef}
+        className="micro-op-tabs"
+        role="tablist"
+        aria-label="Branch operations"
+      >
+        {tabs.map((tab, index) => {
+          const isSelected = tab.id === active;
+          return (
+            <button
+              key={tab.id || 'overview'}
+              ref={(node) => {
+                if (node) tabRefs.current.set(tab.id, node);
+                else tabRefs.current.delete(tab.id);
+              }}
+              type="button"
+              role="tab"
+              id={`micro-tab-${tab.id || 'overview'}`}
+              className={clsx(
+                'micro-op-tab',
+                tab.separated && 'has-sep',
+                tab.id !== '' && tab.id !== 'data' && 'is-verb',
+              )}
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => onSelect(tab.id)}
+              onKeyDown={(event) => onKeyDown(index, event)}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
 export function MicrobenchView() {
   const { bootstrap, state, dispatch } = useApp();
-  const { filters, search, statistic, operation, condition, figure3 } =
+  const { filters, search, statistic, simulation, operation, condition } =
     state.micro;
   const {
     selection: evidenceSelection,
@@ -527,61 +722,224 @@ export function MicrobenchView() {
     close: closeEvidence,
     dismiss: dismissEvidence,
   } = useCellEvidence<MicroSelection>('micro-evidence-title');
-  const operationSelectId = useId();
-  const conditionSelectId = useId();
+  const [hoverValue, setHoverValue] = useState<number | null>(null);
+  const [hoverParallel, setHoverParallel] = useState<number | null>(null);
+
   const onHost = (record: PublishedRecord) => hostKey(record) === state.host;
   const hostRecords = bootstrap.verbs.filter(onHost);
-  const records = hostRecords.filter(
+  const hostHasDataOps = bootstrap.dataOps.some(onHost);
+  const matchingRecords = hostRecords.filter(
     (record) =>
       matchesFilters(record, filters) && matchesSearch(record, search),
   );
-  const paperGrid = paperAxes(bootstrap.verbsGrid);
-  const operationFilter: BranchOperation | 'all' = isBranchOperation(operation)
-    ? operation
-    : 'all';
-  const conditionOptions = axisFilterOptions(paperGrid, operationFilter);
-  const effectiveCondition =
-    condition && conditionOptions.some((option) => option.name === condition)
-      ? condition
-      : '';
-  const visibleGrid = filterGridAxes(
-    paperGrid,
-    operationFilter,
-    effectiveCondition || 'all',
+  const modeRecords = matchingRecords.filter(
+    (record) => record.native_only !== simulation,
   );
-  const rowFiltered = operationFilter !== 'all' || effectiveCondition !== '';
-  const available = measurementsFor(records, paperGrid);
-  const columns = columnsFor(available);
+  const otherModeExists = matchingRecords.some(
+    (record) => record.native_only === simulation,
+  );
+
+  const paperGrid = useMemo(
+    () => paperAxes(bootstrap.verbsGrid),
+    [bootstrap.verbsGrid],
+  );
+  const available = useMemo(
+    () => measurementsFor(modeRecords, paperGrid),
+    [modeRecords, paperGrid],
+  );
+  const columns = useMemo(() => columnsFor(available), [available]);
+  const sharedProtocol = useMemo(
+    () => sharedProtocolSummary(columns),
+    [columns],
+  );
+
   const dataRecords = bootstrap.dataOps.filter(
     (record) =>
       onHost(record) &&
       matchesFilters(record, filters) &&
       matchesSearch(record, search),
   );
+
+  const activeTab: MicroTab =
+    operation === 'data' && hostHasDataOps
+      ? 'data'
+      : isBranchOperation(operation)
+        ? operation
+        : '';
+
+  const tabs = useMemo(() => {
+    const list: {
+      readonly id: MicroTab;
+      readonly label: string;
+      readonly separated?: boolean;
+    }[] = [
+      { id: '', label: 'Overview' },
+      ...BRANCH_OPERATIONS.map((op, index) => ({
+        id: op as MicroTab,
+        label: op,
+        separated: index === 0,
+      })),
+    ];
+    if (hostHasDataOps) {
+      list.push({ id: 'data', label: 'Data ops', separated: true });
+    }
+    return list;
+  }, [hostHasDataOps]);
+
+  // Compute one shared log-decade latency scale across all 20 single-client sweeps.
+  const allSingleClientPanels = useMemo(
+    () =>
+      PAPER_SINGLE_CLIENT_AXES.map((meta) =>
+        resolvePaperAxis(meta.key, paperGrid),
+      )
+        .filter((axis): axis is VerbAxis => axis !== null)
+        .map((axis) => buildFigure3Panel(axis, available, columns)),
+    [available, columns, paperGrid],
+  );
+  const panelByKey = useMemo(
+    () => new Map(allSingleClientPanels.map((p) => [p.meta.key, p])),
+    [allSingleClientPanels],
+  );
+  const sharedLatencyValues = useMemo(
+    () => sharedFigure3LatencyValues(allSingleClientPanels),
+    [allSingleClientPanels],
+  );
+  const fig4Data = useMemo(
+    () => buildFigure4Data(available, columns, paperGrid),
+    [available, columns, paperGrid],
+  );
+  const parallelAxis = useMemo(
+    () => resolvePaperAxis(CONCURRENT_DELETE_AXIS.key, paperGrid)!,
+    [paperGrid],
+  );
+
+  // Resolve the active condition for Overview or an Operation sheet.
+  const overviewPanels = useMemo(
+    () =>
+      FIGURE_3_HIGHLIGHTED_KEYS.map((key) => panelByKey.get(key)).filter(
+        (panel): panel is NonNullable<typeof panel> => panel !== undefined,
+      ),
+    [panelByKey],
+  );
+  const activeOverviewKey = FIGURE_3_HIGHLIGHTED_KEYS.some(
+    (key) => key === condition,
+  )
+    ? condition
+    : FIGURE_3_HIGHLIGHTED_KEYS[0];
+  const activeOverviewPanel =
+    panelByKey.get(activeOverviewKey) ?? overviewPanels[0] ?? null;
+
+  const opAxisMetas = useMemo(
+    () =>
+      activeTab !== '' && activeTab !== 'data'
+        ? operationAxesMeta(activeTab)
+        : [],
+    [activeTab],
+  );
+  const activeOpMeta = useMemo(() => {
+    if (!opAxisMetas.length) return null;
+    return (
+      opAxisMetas.find((meta) => meta.name === condition) ?? opAxisMetas[0]!
+    );
+  }, [opAxisMetas, condition]);
+  const activeOpAxis = useMemo(
+    () => (activeOpMeta ? resolvePaperAxis(activeOpMeta.key, paperGrid) : null),
+    [activeOpMeta, paperGrid],
+  );
+
+  // Track the currently visible axis key so switching operations preserves condition family.
+  const currentAxisKey =
+    activeTab === ''
+      ? activeOverviewKey
+      : activeTab === 'data'
+        ? null
+        : (activeOpMeta?.key ?? null);
+
+  const selectTab = (nextTab: MicroTab) => {
+    setHoverValue(null);
+    setHoverParallel(null);
+    if (nextTab === '' || nextTab === 'data') {
+      dispatch({
+        type: 'microView',
+        patch: { operation: nextTab, condition: '' },
+      });
+      return;
+    }
+    const nextCond = matchOperationCondition(nextTab, currentAxisKey);
+    dispatch({
+      type: 'microView',
+      patch: { operation: nextTab, condition: nextCond },
+    });
+  };
+
+  // Validate open evidence drawer against currently displayed tab/records.
   const shown =
     evidenceSelection?.lane === 'branch'
-      ? available.some(
+      ? activeTab !== 'data' &&
+        available.some(
           (measurement) =>
             sourceKey(measurement) ===
               sourceKey(evidenceSelection.measurement) &&
-            visibleGrid.some(
-              (axis) =>
-                axis.verb === measurement.operation &&
-                axis.name === measurement.axis.name,
-            ),
+            (activeTab === ''
+              ? axisKey(measurement.axis) === activeOverviewKey ||
+                axisKey(measurement.axis) === CONCURRENT_DELETE_AXIS.key
+              : activeOpAxis !== null &&
+                axisKey(measurement.axis) === axisKey(activeOpAxis)),
         )
       : evidenceSelection?.lane === 'data'
-        ? dataRecords.includes(evidenceSelection.measurement.record)
+        ? activeTab === 'data' &&
+          dataRecords.includes(evidenceSelection.measurement.record)
         : false;
   const selected = shown ? evidenceSelection : null;
   useEffect(() => {
     if (evidenceSelection && !selected) dismissEvidence();
   }, [dismissEvidence, evidenceSelection, selected]);
-  const empty = !hostRecords.length
+
+  const overviewLegend = useMemo(
+    () => collectLegendEntries([...overviewPanels, fig4Data]),
+    [overviewPanels, fig4Data],
+  );
+  const opPanels = useMemo(
+    () =>
+      opAxisMetas
+        .filter((meta) => meta.kind === 'single-client')
+        .map((meta) => panelByKey.get(meta.key))
+        .filter(
+          (panel): panel is NonNullable<typeof panel> => panel !== undefined,
+        ),
+    [opAxisMetas, panelByKey],
+  );
+  const opLegend = useMemo(
+    () =>
+      collectLegendEntries(
+        activeTab === 'delete' ? [...opPanels, fig4Data] : opPanels,
+      ),
+    [activeTab, opPanels, fig4Data],
+  );
+  const opOmittedStorage = useMemo(
+    () =>
+      opPanels.reduce((sum, panel) => sum + panel.omittedUnmeasuredStorage, 0),
+    [opPanels],
+  );
+  const overviewOmittedStorage = useMemo(
+    () =>
+      overviewPanels.reduce(
+        (sum, panel) => sum + panel.omittedUnmeasuredStorage,
+        0,
+      ),
+    [overviewPanels],
+  );
+
+  const emptyMessage = !hostRecords.length
     ? 'No branch-operation records are published for this host configuration.'
-    : !records.length
+    : !matchingRecords.length
       ? 'No branch-operation records match the search and filters.'
-      : 'No branch-operation measurements are recorded in this selection.';
+      : simulation
+        ? 'No simulation-enabled branch-operation records are published for this host configuration.'
+        : 'No native-only branch-operation records are published for this host configuration.';
+
+  const activeTabId = `micro-tab-${activeTab || 'overview'}`;
+
   return (
     <section
       className="suite-view microbench"
@@ -590,14 +948,17 @@ export function MicrobenchView() {
       aria-labelledby="tab-micro"
     >
       <div className="micro-table-tools">
-        <div>
+        <div className="micro-intro-copy">
           <p className="table-caption">
             Each cell shows {statistic} latency and signed median storage
             overhead from one run. Select a cell for evidence and raw JSON.
           </p>
           <p className="micro-source">
             Source: verified branch-operation records from the pinned
-            BranchBench2 engine.
+            BranchBench2 engine ·{' '}
+            <a className="micro-inline-link" href="#methodology">
+              Measurement rules
+            </a>
           </p>
         </div>
         <div className="micro-table-actions">
@@ -605,6 +966,7 @@ export function MicrobenchView() {
             <span id="micro-statistic-label">Latency</span>
             <Modes
               label="Latency statistic"
+              variant="segmented"
               options={Object.entries(STATISTICS) as [Statistic, string][]}
               value={statistic}
               onChange={(next) =>
@@ -612,152 +974,363 @@ export function MicrobenchView() {
               }
             />
           </div>
-          <a className="link" href="#methodology">
-            Methodology
-          </a>
-          {(hostRecords.length > 0 ||
-            bootstrap.dataOps.some((record) => onHost(record))) && (
-            <BoardControls />
+          {activeTab !== 'data' && (
+            <SimulationCheckbox
+              checked={simulation}
+              onChange={(next) => {
+                setHoverValue(null);
+                setHoverParallel(null);
+                dispatch({ type: 'microView', patch: { simulation: next } });
+              }}
+            />
           )}
+          {(hostRecords.length > 0 || hostHasDataOps) && <BoardControls />}
         </div>
       </div>
-      {available.length > 0 && (
-        <div
-          className="micro-row-filters"
-          role="group"
-          aria-label="Heatmap row filters"
-        >
-          <div className="micro-row-filter">
-            <label htmlFor={operationSelectId}>Operation</label>
-            <select
-              id={operationSelectId}
-              className="micro-filter-select"
-              value={operationFilter === 'all' ? '' : operationFilter}
-              onChange={(event) => {
-                const nextOp = isBranchOperation(event.target.value)
-                  ? event.target.value
-                  : '';
-                const nextCondition =
-                  condition &&
-                  axisFilterOptions(paperGrid, nextOp || 'all').some(
-                    (option) => option.name === condition,
-                  )
-                    ? condition
-                    : '';
-                dispatch({
-                  type: 'microView',
-                  patch: { operation: nextOp, condition: nextCondition },
-                });
-              }}
-            >
-              <option value="">All operations</option>
-              {BRANCH_OPERATIONS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="micro-row-filter">
-            <label htmlFor={conditionSelectId}>Condition</label>
-            <select
-              id={conditionSelectId}
-              className="micro-filter-select"
-              value={effectiveCondition}
-              onChange={(event) =>
-                dispatch({
-                  type: 'microView',
-                  patch: { condition: event.target.value },
-                })
-              }
-            >
-              <option value="">All conditions</option>
-              {conditionOptions.map((option) => (
-                <option key={option.name} value={option.name}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {rowFiltered && (
-            <button
-              type="button"
-              className="chip-reset"
-              onClick={() =>
-                dispatch({
-                  type: 'microView',
-                  patch: { operation: '', condition: '' },
-                })
-              }
-            >
-              Reset rows
-            </button>
-          )}
-        </div>
+
+      {(hostRecords.length > 0 || hostHasDataOps) && (
+        <OperationTabBar tabs={tabs} active={activeTab} onSelect={selectTab} />
       )}
-      {available.length > 0 && (
-        <OperationHeatmap
-          measurements={available}
-          columns={columns}
-          grid={visibleGrid}
-          statistic={statistic}
-          selected={selected?.lane === 'branch' ? selected.measurement : null}
-          onOpen={(measurement, opener) =>
-            openEvidence({ lane: 'branch', measurement }, opener)
-          }
-        />
-      )}
-      {!available.length && (
-        <ScrollRegion
-          label="Branching operation costs"
-          remember={{ group: 'micro-all', key: 'operations' }}
-        >
+
+      <div
+        className="micro-stage"
+        key={activeTab || 'overview'}
+        role="tabpanel"
+        aria-labelledby={activeTabId}
+      >
+        {activeTab === 'data' ? (
+          <DataOperations
+            records={dataRecords}
+            statistic={statistic}
+            selected={selected?.lane === 'data' ? selected.measurement : null}
+            onOpen={(measurement, opener) =>
+              openEvidence({ lane: 'data', measurement }, opener)
+            }
+          />
+        ) : !available.length ? (
           <div className="micro-empty" role="status">
-            <strong>No verified engine results.</strong>
-            <span>{empty}</span>
-            {bootstrap.phase === 'local' && (
-              <a className="link" href="run.html#microbench">
-                Run the microbenchmark
-              </a>
+            <strong>
+              {otherModeExists
+                ? simulation
+                  ? 'No simulation records for this host.'
+                  : 'No native-only records for this host.'
+                : 'No verified engine results.'}
+            </strong>
+            <span>{emptyMessage}</span>
+            {otherModeExists ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() =>
+                  dispatch({
+                    type: 'microView',
+                    patch: { simulation: !simulation },
+                  })
+                }
+              >
+                {simulation
+                  ? 'Switch to native-only runs'
+                  : 'Enable simulation'}
+              </button>
+            ) : (
+              bootstrap.phase === 'local' && (
+                <a className="link" href="run.html#microbench">
+                  Run the microbenchmark
+                </a>
+              )
             )}
           </div>
-        </ScrollRegion>
-      )}
-      {available.length > 0 && (
-        <div className="key" aria-label="Key">
-          <p>
-            <Ramp /> Each condition, execution mode, and sampling protocol has
-            its own latency scale. Darker cells are faster within that scale.
-          </p>
-          <p>
-            <span className="na-chip" aria-hidden="true" />
-            <span className="outcome-mark outcome-fail" aria-hidden="true">
-              ✗
-            </span>{' '}
-            Unsupported, failed, or timed out
-          </p>
-          <p>— Not recorded</p>
-        </div>
-      )}
-      {available.length > 0 && (
-        <MicroFigures
-          measurements={available}
-          columns={columns}
-          grid={paperGrid}
-          figure3={figure3}
-          onFigure3Change={(next) =>
-            dispatch({ type: 'microView', patch: { figure3: next } })
-          }
-        />
-      )}
-      <DataOperations
-        records={dataRecords}
-        statistic={statistic}
-        selected={selected?.lane === 'data' ? selected.measurement : null}
-        onOpen={(measurement, opener) =>
-          openEvidence({ lane: 'data', measurement }, opener)
-        }
-      />
+        ) : activeTab === '' ? (
+          <div className="micro-overview" id="micro-overview">
+            <div className="micro-sheet-head">
+              <div>
+                <h2>Key sweeps</h2>
+                <p className="micro-op-desc">
+                  Median latency against signed immediate storage overhead
+                  across six primary sweeps. Select a plot to inspect its
+                  measurements below.
+                </p>
+              </div>
+              <SeriesLegend
+                entries={overviewLegend}
+                showSizeKey={overviewLegend.length > 0}
+                medianNote={statistic === 'mean'}
+              />
+            </div>
+            <div
+              className="micro-plate-grid is-overview"
+              id="micro-tradeoff-grid"
+            >
+              {overviewPanels.map((panel) => {
+                const isSelected = panel.meta.key === activeOverviewKey;
+                const pick = () => {
+                  setHoverValue(null);
+                  dispatch({
+                    type: 'microView',
+                    patch: { condition: panel.meta.key },
+                  });
+                };
+                return (
+                  <figure
+                    key={panel.meta.key}
+                    className={clsx('micro-plate', isSelected && 'is-active')}
+                  >
+                    <button
+                      type="button"
+                      className="micro-plate-btn"
+                      aria-pressed={isSelected}
+                      onClick={pick}
+                    >
+                      <span className="micro-plate-op">{panel.meta.verb}</span>
+                      <span className="micro-plate-title">
+                        {panel.meta.titleLabel}
+                      </span>
+                    </button>
+                    <div className="micro-plate-plot" onClick={pick}>
+                      <LatencyStoragePlot
+                        data={panel}
+                        sharedLatencyValues={sharedLatencyValues}
+                        compact
+                        hoverValue={isSelected ? hoverValue : null}
+                        onHoverValue={isSelected ? setHoverValue : undefined}
+                      />
+                    </div>
+                  </figure>
+                );
+              })}
+            </div>
+            {overviewOmittedStorage > 0 && (
+              <p className="micro-fig-note">
+                Omitted {count(overviewOmittedStorage, 'point')} where storage
+                was not measured.
+              </p>
+            )}
+            {activeOverviewPanel && (
+              <section
+                className="micro-sweep-section"
+                key={activeOverviewPanel.meta.key}
+              >
+                <div className="micro-sweep-bar">
+                  <p className="micro-sweep-label">
+                    <strong>{activeOverviewPanel.meta.verb}</strong>
+                    <span> · {activeOverviewPanel.meta.titleLabel}</span>
+                  </p>
+                  <button
+                    type="button"
+                    className="micro-inline-btn"
+                    onClick={() =>
+                      dispatch({
+                        type: 'microView',
+                        patch: {
+                          operation: activeOverviewPanel.meta.verb,
+                          condition: activeOverviewPanel.meta.name,
+                        },
+                      })
+                    }
+                  >
+                    All{' '}
+                    {count(
+                      operationAxesMeta(activeOverviewPanel.meta.verb).length,
+                      'condition',
+                    )}{' '}
+                    for {activeOverviewPanel.meta.verb}
+                  </button>
+                </div>
+                <SweepHeatmap
+                  axis={activeOverviewPanel.axis}
+                  measurements={available}
+                  columns={columns}
+                  statistic={statistic}
+                  selected={
+                    selected?.lane === 'branch' ? selected.measurement : null
+                  }
+                  showOperationInHead
+                  hoverValue={hoverValue}
+                  onHoverValue={setHoverValue}
+                  onOpen={(measurement, opener) =>
+                    openEvidence({ lane: 'branch', measurement }, opener)
+                  }
+                  scrollKey={`overview-${activeOverviewPanel.meta.key}`}
+                />
+                <HeatmapKey sharedProtocol={sharedProtocol} />
+              </section>
+            )}
+
+            <section
+              className="micro-concurrent-band"
+              id="micro-concurrent-delete"
+              aria-labelledby="micro-concurrent-title"
+            >
+              <div className="micro-sheet-head">
+                <div>
+                  <h2 id="micro-concurrent-title">
+                    Concurrent branch deletion
+                  </h2>
+                  <p className="micro-op-desc">
+                    Median batch wall-clock elapsed time against <em>k</em>{' '}
+                    branches deleted at once, one client per branch (
+                    <code>W = 1</code>, 100 rows and one commit per branch).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="micro-inline-btn"
+                  onClick={() =>
+                    dispatch({
+                      type: 'microView',
+                      patch: { operation: 'delete', condition: 'parallel' },
+                    })
+                  }
+                >
+                  Open delete sheet
+                </button>
+              </div>
+              <div
+                className={clsx(
+                  'micro-concurrent-layout',
+                  columns.length <= 3 && 'is-split',
+                )}
+              >
+                <div className="micro-concurrent-plot">
+                  <ConcurrentDeletePlot
+                    data={fig4Data}
+                    hoverValue={hoverParallel}
+                    onHoverValue={setHoverParallel}
+                  />
+                </div>
+                <div className="micro-concurrent-table">
+                  <SweepHeatmap
+                    axis={parallelAxis}
+                    measurements={available}
+                    columns={columns}
+                    statistic={statistic}
+                    selected={
+                      selected?.lane === 'branch' ? selected.measurement : null
+                    }
+                    hoverValue={hoverParallel}
+                    onHoverValue={setHoverParallel}
+                    onOpen={(measurement, opener) =>
+                      openEvidence({ lane: 'branch', measurement }, opener)
+                    }
+                    scrollKey="overview-parallel"
+                  />
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : (
+          <div className="micro-op-sheet" id={`micro-sheet-${activeTab}`}>
+            <div className="micro-sheet-head">
+              <div>
+                <h2>{activeTab}</h2>
+                <p className="micro-op-desc">
+                  {OPERATION_DESCRIPTIONS[activeTab]}
+                </p>
+              </div>
+              <SeriesLegend
+                entries={opLegend}
+                showSizeKey={opPanels.some((p) => p.series.length > 0)}
+                medianNote={statistic === 'mean'}
+              />
+            </div>
+
+            <div
+              className={clsx(
+                'micro-plate-grid',
+                `is-cols-${opAxisMetas.length}`,
+              )}
+            >
+              {opAxisMetas.map((meta) => {
+                const isSelected = activeOpMeta?.key === meta.key;
+                const isParallel = meta.kind === 'concurrent';
+                const pick = () => {
+                  setHoverValue(null);
+                  dispatch({
+                    type: 'microView',
+                    patch: { condition: meta.name },
+                  });
+                };
+                const panel = isParallel ? null : panelByKey.get(meta.key);
+                return (
+                  <figure
+                    key={meta.key}
+                    className={clsx(
+                      'micro-plate',
+                      isSelected && 'is-active',
+                      isParallel && 'is-batch',
+                    )}
+                  >
+                    <button
+                      type="button"
+                      className="micro-plate-btn"
+                      aria-pressed={isSelected}
+                      onClick={pick}
+                    >
+                      <span className="micro-plate-title">
+                        {meta.titleLabel}
+                      </span>
+                      {isParallel && (
+                        <span className="micro-plate-sub">
+                          Batch wall-clock
+                        </span>
+                      )}
+                    </button>
+                    <div className="micro-plate-plot" onClick={pick}>
+                      {isParallel ? (
+                        <ConcurrentDeletePlot
+                          data={fig4Data}
+                          compact
+                          hoverValue={isSelected ? hoverValue : null}
+                          onHoverValue={isSelected ? setHoverValue : undefined}
+                        />
+                      ) : panel ? (
+                        <LatencyStoragePlot
+                          data={panel}
+                          sharedLatencyValues={sharedLatencyValues}
+                          compact={opAxisMetas.length >= 3}
+                          hoverValue={isSelected ? hoverValue : null}
+                          onHoverValue={isSelected ? setHoverValue : undefined}
+                        />
+                      ) : null}
+                    </div>
+                  </figure>
+                );
+              })}
+            </div>
+            {opOmittedStorage > 0 && (
+              <p className="micro-fig-note">
+                Omitted {count(opOmittedStorage, 'point')} where storage was not
+                measured.
+              </p>
+            )}
+
+            {activeOpAxis && (
+              <section
+                className="micro-sweep-section"
+                key={axisKey(activeOpAxis)}
+              >
+                <SweepHeatmap
+                  axis={activeOpAxis}
+                  measurements={available}
+                  columns={columns}
+                  statistic={statistic}
+                  selected={
+                    selected?.lane === 'branch' ? selected.measurement : null
+                  }
+                  hoverValue={hoverValue}
+                  onHoverValue={setHoverValue}
+                  onOpen={(measurement, opener) =>
+                    openEvidence({ lane: 'branch', measurement }, opener)
+                  }
+                  scrollKey={`op-${axisKey(activeOpAxis)}`}
+                />
+                <HeatmapKey sharedProtocol={sharedProtocol} />
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+
       {selected?.lane === 'branch' && (
         <EvidencePanel
           measurement={selected.measurement}

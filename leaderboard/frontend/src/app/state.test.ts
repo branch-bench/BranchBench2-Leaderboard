@@ -49,25 +49,25 @@ describe('microbenchmark filters', () => {
     expect(micro.filters.machines).toEqual({ 'data-only-box': true });
     expect(matchesFilters(dataRecord, micro.filters)).toBe(true);
     expect(micro.statistic).toBe('median');
+    expect(micro.simulation).toBe(true);
     expect(micro.operation).toBe('');
     expect(micro.condition).toBe('');
-    expect(micro.figure3).toBe('');
 
     const reduce = appReducer(bootstrap);
     const updated = reduce(initialState(bootstrap), {
       type: 'microView',
       patch: {
         statistic: 'mean',
+        simulation: false,
         operation: 'branch',
         condition: 'live',
-        figure3: 'branch:live',
       },
     });
     expect(updated.micro).toMatchObject({
       statistic: 'mean',
+      simulation: false,
       operation: 'branch',
       condition: 'live',
-      figure3: 'branch:live',
     });
   });
 });

@@ -167,7 +167,7 @@ export function WorkflowExplorer() {
               {current.settings.length > 0 && (
                 <section aria-labelledby={`workflow-settings-${key}`}>
                   <h3 id={`workflow-settings-${key}`}>
-                    Paper defaults (Table 3, W = 1, intensity = 1)
+                    Full driver settings (W = 1, intensity = 1)
                   </h3>
                   <dl className="driver-settings">
                     {current.settings.map(([term, value]) => (
@@ -208,7 +208,7 @@ export function WorkflowExplorer() {
                     Preset: <strong>{presetText}</strong> ·{' '}
                     {branchModeLabel(group.nativeOnly)}.
                     {preset !== 'full' &&
-                      ` Measured times used the ${presetText} configuration rather than Table 3 full settings.`}
+                      ` Measured times used the ${presetText} configuration rather than full workload settings.`}
                   </p>
                 )}
                 {effectiveParams.length > 0 && (

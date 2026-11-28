@@ -59,7 +59,7 @@ function labelContent(text: string): ReactNode {
 function Figure1Legend() {
   const arrowId = `legend-arrow-${useId().replaceAll(':', '')}`;
   return (
-    <ul className="diagram-legend" aria-label="Figure 1 legend">
+    <ul className="diagram-legend" aria-label="Branch history legend">
       <li>
         <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
           <circle className="legend-start" cx="9" cy="7" r="4.5" />
@@ -350,10 +350,10 @@ export function BranchDiagram({
       <figcaption className={clsx('fig-foot', !showCaption && 'controls-only')}>
         {showCaption && (
           <span>
-            Figure 1: Example branch shapes for the six scenarios. Each panel
-            shows a small instance of the scenario’s branch history; the driver
-            settings in Table 3 control its scale. Thick edges mark heavy read
-            or write traffic.
+            Example branch shapes for the six scenarios. Each panel shows a
+            small instance of the scenario’s branch history; the default driver
+            settings control its scale. Thick edges mark heavy read or write
+            traffic.
           </span>
         )}
         <div className="diagram-controls">

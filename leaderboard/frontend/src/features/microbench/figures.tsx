@@ -1,17 +1,10 @@
 import { scaleLog, scaleSymlog } from 'd3-scale';
-import {
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTip } from '../../components/tip';
-import { branchModeLabel, capitalize } from '../../domain/format';
+import { branchModeLabel } from '../../domain/format';
 import {
   axisBytesText,
   axisLatencyText,
-  compactConditionValue,
   conditionValue,
   count,
   latencyText,
@@ -28,16 +21,12 @@ import {
 } from './model';
 import {
   axisKey,
-  BRANCH_OPERATIONS,
   CONCURRENT_DELETE_AXIS,
-  FIGURE_3_HIGHLIGHTED_KEYS,
   isSingleClientPaperAxis,
-  PAPER_SINGLE_CLIENT_AXES,
   paperAxisMetaByKey,
   type PaperAxisMeta,
 } from './operations';
 
-export const FIGURE_3_VIEW_HIGHLIGHTED = '' as const;
 export const MARKER_RADIUS_MIN = 2.5;
 export const MARKER_RADIUS_MAX = 6.5;
 
@@ -47,8 +36,8 @@ export type MarkerShape =
   | 'triangle'
   | 'diamond'
   | 'triangle-down'
-  | 'pentagon'
-  | 'hexagon';
+  | 'plus'
+  | 'cross';
 
 export interface FigureSeriesStyle {
   readonly color: string;
@@ -112,7 +101,13 @@ export interface StorageScaleResult extends ContinuousScaleResult {
   readonly hasNegative: boolean;
 }
 
-/** Paper system palette (defined as :root tokens in styles.css, adapted from plot_micro_tradeoff.py). */
+export interface LegendEntry {
+  readonly key: string;
+  readonly label: string;
+  readonly style: FigureSeriesStyle;
+}
+
+/** Benchmark series palette (defined as :root tokens in styles.css). */
 const SYSTEM_COLORS: Readonly<Record<string, string>> = {
   doltgres: 'var(--series-doltgres)',
   dolt: 'var(--series-dolt)',
@@ -141,8 +136,8 @@ const SYSTEM_SHAPES: Readonly<Record<string, MarkerShape>> = {
   matrixone: 'diamond',
   file_copy: 'triangle-down',
   'postgresql (file_copy)': 'triangle-down',
-  seekdb: 'pentagon',
-  neon: 'hexagon',
+  seekdb: 'plus',
+  neon: 'cross',
 };
 
 const FALLBACK_SHAPES: readonly MarkerShape[] = [
@@ -151,8 +146,8 @@ const FALLBACK_SHAPES: readonly MarkerShape[] = [
   'triangle',
   'diamond',
   'triangle-down',
-  'pentagon',
-  'hexagon',
+  'plus',
+  'cross',
 ];
 
 const LATENCY_CANDIDATES: readonly number[] = [
@@ -186,10 +181,10 @@ export function seriesStyle(
   return {
     color:
       SYSTEM_COLORS[normalized] ??
-      FALLBACK_COLORS[index % FALLBACK_COLORS.length],
+      FALLBACK_COLORS[index % FALLBACK_COLORS.length]!,
     shape:
       SYSTEM_SHAPES[normalized] ??
-      FALLBACK_SHAPES[index % FALLBACK_SHAPES.length],
+      FALLBACK_SHAPES[index % FALLBACK_SHAPES.length]!,
     dashed: column.record.native_only,
     hollow: column.record.native_only,
   };
@@ -200,15 +195,22 @@ export function seriesLabel(
   allColumns: readonly SystemColumn[],
 ): string {
   const { record } = column;
-  const duplicates = allColumns.filter(
-    (other) =>
-      other.record.system === record.system &&
-      other.record.native_only === record.native_only,
-  ).length;
-  const mode = branchModeLabel(record.native_only);
-  const suffix =
-    duplicates > 1 ? `, ${record.machine}, ${record.reps} reps` : '';
-  return `${record.system} (${mode}${suffix})`;
+  const mixedModes =
+    new Set(allColumns.map((other) => other.record.native_only)).size > 1;
+  const sameSystem = allColumns.filter(
+    (other) => other.record.system === record.system,
+  );
+  const sameModeSystem = sameSystem.filter(
+    (other) => other.record.native_only === record.native_only,
+  );
+  const parts: string[] = [];
+  if (mixedModes) parts.push(branchModeLabel(record.native_only));
+  if (sameModeSystem.length > 1) {
+    parts.push(record.machine, `${record.reps} runs`);
+  }
+  return parts.length
+    ? `${record.system} (${parts.join(', ')})`
+    : record.system;
 }
 
 /** Pick evenly spaced candidate ticks bracketing [lo, hi]. */
@@ -220,11 +222,11 @@ function bracketTicks(
 ): readonly number[] {
   let iLo = 0;
   for (let i = 0; i < candidates.length; i += 1) {
-    if (candidates[i] <= lo) iLo = i;
+    if (candidates[i]! <= lo) iLo = i;
   }
   let iHi = candidates.length - 1;
   for (let i = candidates.length - 1; i >= 0; i -= 1) {
-    if (candidates[i] >= hi) iHi = i;
+    if (candidates[i]! >= hi) iHi = i;
   }
   if (iLo === iHi) {
     iLo = Math.max(0, iLo - 1);
@@ -248,14 +250,16 @@ function bracketTicks(
     if (best) {
       const out: number[] = [];
       for (let i = best.first; i <= best.last; i += step)
-        out.push(candidates[i]);
+        out.push(candidates[i]!);
       return out;
     }
   }
-  return iLo === iHi ? [candidates[iLo]] : [candidates[iLo], candidates[iHi]];
+  return iLo === iHi
+    ? [candidates[iLo]!]
+    : [candidates[iLo]!, candidates[iHi]!];
 }
 
-/** Log10 scale (via d3-scale) for positive median latencies in seconds using paper base-10 decades. */
+/** Log10 scale (via d3-scale) for positive median latencies in seconds using base-10 decades. */
 export function buildLatencyScale(
   values: readonly number[],
   range: readonly [number, number],
@@ -267,8 +271,8 @@ export function buildLatencyScale(
   const lo = positive.length ? Math.min(...positive) : 0.001;
   const hi = positive.length ? Math.max(...positive) : 1;
   const ticks = bracketTicks(LATENCY_CANDIDATES, lo, hi, maxTicks);
-  const domainLo = Math.min(ticks[0], lo) / 1.35;
-  const domainHi = Math.max(ticks[ticks.length - 1], hi) * 1.35;
+  const domainLo = Math.min(ticks[0]!, lo) / 1.35;
+  const domainHi = Math.max(ticks[ticks.length - 1]!, hi) * 1.35;
   const scale = scaleLog()
     .base(10)
     .domain([domainLo, domainHi])
@@ -295,8 +299,8 @@ export function buildStorageScale(
 
   if (finite.length > 0 && minVal > 0) {
     const ticks = bracketTicks(BYTE_CANDIDATES, minVal, maxVal, maxTicks);
-    const domainLo = Math.min(ticks[0], minVal) / 1.5;
-    const domainHi = Math.max(ticks[ticks.length - 1], maxVal) * 1.5;
+    const domainLo = Math.min(ticks[0]!, minVal) / 1.5;
+    const domainHi = Math.max(ticks[ticks.length - 1]!, maxVal) * 1.5;
     const scale = scaleLog()
       .base(2)
       .domain([domainLo, domainHi])
@@ -353,10 +357,10 @@ export function buildStorageScale(
       ...pos,
     ];
     domainLo = neg.length
-      ? -Math.max(neg[neg.length - 1], negMax) * 1.6
+      ? -Math.max(neg[neg.length - 1]!, negMax) * 1.6
       : -SYMLOG_CONSTANT_BYTES;
     domainHi = pos.length
-      ? Math.max(pos[pos.length - 1], posMax) * 1.6
+      ? Math.max(pos[pos.length - 1]!, posMax) * 1.6
       : SYMLOG_CONSTANT_BYTES;
   }
 
@@ -374,7 +378,7 @@ export function buildStorageScale(
   };
 }
 
-/** Log2 scale (via d3-scale) for Figure 4's k concurrent branches deleted at once. */
+/** Log2 scale (via d3-scale) for concurrent branch deletion counts k. */
 export function buildParallelKScale(
   kValues: readonly number[],
   range: readonly [number, number],
@@ -383,8 +387,8 @@ export function buildParallelKScale(
     (value) => Number.isFinite(value) && value > 0,
   );
   const ticks = positive.length ? [...positive].sort((a, b) => a - b) : [1, 32];
-  const domainLo = ticks[0] / 1.35;
-  const domainHi = ticks[ticks.length - 1] * 1.35;
+  const domainLo = ticks[0]! / 1.35;
+  const domainHi = ticks[ticks.length - 1]! * 1.35;
   const scale = scaleLog()
     .base(2)
     .domain([domainLo, domainHi])
@@ -396,7 +400,7 @@ export function buildParallelKScale(
   };
 }
 
-/** Resolve a paper axis from the engine grid, or construct its canonical definition when absent. */
+/** Resolve a canonical axis from the engine grid, or construct its definition when absent. */
 export function resolvePaperAxis(
   key: string,
   grid: readonly VerbAxis[],
@@ -414,7 +418,7 @@ export function resolvePaperAxis(
 }
 
 /**
- * Extract Figure 3 scatter-path series for one single-client paper axis.
+ * Extract scatter-path series for one single-client branch axis.
  * Strictly locked to Median latency and signed median immediate storage overhead.
  * Omits points where storage is unmeasured (never plots unmeasured storage at 0 B).
  */
@@ -432,6 +436,8 @@ export function buildFigure3Panel(
         verb: 'branch',
         name: axis.name,
         conditionLabel: axis.label,
+        titleLabel: axis.label,
+        family: 'rows',
         kind: 'single-client',
         defaultValues: axis.values,
         defaultLabel: axis.label,
@@ -453,7 +459,6 @@ export function buildFigure3Panel(
       const key = `${column.key}\u0000${axis.verb}\u0000${axis.name}\u0000${value}`;
       const measurement = byCell.get(key);
       if (!measurement || !isOkBranchPoint(measurement.point)) return;
-      // Figure 3 is strictly locked to the paper's Median latency (§5.3).
       const latencySec = branchLatency(measurement.point).median;
       if (
         latencySec === null ||
@@ -493,7 +498,7 @@ export function buildFigure3Panel(
 }
 
 /**
- * Extract Figure 4 concurrent branch deletion (`delete:parallel`) series.
+ * Extract concurrent branch deletion (`delete:parallel`) series.
  * Strictly locked to Median batch wall-clock latency across timed repetitions.
  */
 export function buildFigure4Data(
@@ -514,7 +519,6 @@ export function buildFigure4Data(
       const key = `${column.key}\u0000${axis.verb}\u0000${axis.name}\u0000${k}`;
       const measurement = byCell.get(key);
       if (!measurement || !isOkBranchPoint(measurement.point)) continue;
-      // Figure 4 is strictly locked to the paper's Median batch wall-clock latency.
       const latencySec = branchLatency(measurement.point).median;
       if (
         latencySec === null ||
@@ -558,18 +562,20 @@ function MarkerGraphic({
   cx,
   cy,
   r,
-  fill,
-  stroke,
-  strokeWidth,
+  color,
+  hollow,
 }: {
   shape: MarkerShape;
   cx: number;
   cy: number;
   r: number;
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
+  color: string;
+  hollow: boolean;
 }) {
+  const fill = hollow ? 'var(--paper)' : color;
+  const stroke = hollow ? color : 'var(--paper)';
+  const strokeWidth = hollow ? 1.75 : 1.1;
+
   switch (shape) {
     case 'circle':
       return (
@@ -623,24 +629,50 @@ function MarkerGraphic({
           strokeWidth={strokeWidth}
         />
       );
-    case 'pentagon':
+    case 'plus': {
+      const arm = r * 1.1;
+      const d = `M${(cx - arm).toFixed(2)} ${cy.toFixed(2)}H${(cx + arm).toFixed(2)}M${cx.toFixed(2)} ${(cy - arm).toFixed(2)}V${(cy + arm).toFixed(2)}`;
       return (
-        <polygon
-          points={polygonPoints(cx, cy, r * 1.1, 5, -90)}
-          fill={fill}
-          stroke={stroke}
-          strokeWidth={strokeWidth}
-        />
+        <g>
+          <path
+            d={d}
+            fill="none"
+            stroke="var(--paper)"
+            strokeWidth={hollow ? 3.5 : 4}
+            strokeLinecap="round"
+          />
+          <path
+            d={d}
+            fill="none"
+            stroke={color}
+            strokeWidth={hollow ? 1.7 : 2.1}
+            strokeLinecap="round"
+          />
+        </g>
       );
-    case 'hexagon':
+    }
+    case 'cross': {
+      const arm = r * 0.92;
+      const d = `M${(cx - arm).toFixed(2)} ${(cy - arm).toFixed(2)}L${(cx + arm).toFixed(2)} ${(cy + arm).toFixed(2)}M${(cx + arm).toFixed(2)} ${(cy - arm).toFixed(2)}L${(cx - arm).toFixed(2)} ${(cy + arm).toFixed(2)}`;
       return (
-        <polygon
-          points={polygonPoints(cx, cy, r * 1.1, 6, -30)}
-          fill={fill}
-          stroke={stroke}
-          strokeWidth={strokeWidth}
-        />
+        <g>
+          <path
+            d={d}
+            fill="none"
+            stroke="var(--paper)"
+            strokeWidth={hollow ? 3.5 : 4}
+            strokeLinecap="round"
+          />
+          <path
+            d={d}
+            fill="none"
+            stroke={color}
+            strokeWidth={hollow ? 1.7 : 2.1}
+            strokeLinecap="round"
+          />
+        </g>
       );
+    }
     default: {
       const exhaustive: never = shape;
       return exhaustive;
@@ -648,7 +680,7 @@ function MarkerGraphic({
   }
 }
 
-/** Collect all plotted median latency values across Figure 3 panels for a shared Y-axis scale. */
+/** Collect all plotted median latency values across panels for a shared Y-axis scale. */
 export function sharedFigure3LatencyValues(
   panels: readonly Figure3PanelData[],
 ): readonly number[] {
@@ -659,7 +691,7 @@ export function sharedFigure3LatencyValues(
   );
 }
 
-/** Roving tabindex state for one SVG panel: one Tab stop per panel, arrows and Home/End move between markers. */
+/** Roving tabindex state for one SVG plot: one Tab stop per plot, arrows and Home/End move between markers. */
 function useRovingMarkers(markerCount: number) {
   const [activeIndex, setActiveIndex] = useState(0);
   const markerRefs = useRef<(SVGGElement | null)[]>([]);
@@ -716,11 +748,14 @@ function Marker({
   r,
   color,
   hollow,
+  highlighted = false,
   title,
   tipTarget,
   tabIndex = 0,
   markerRef,
   onActivate,
+  onHover,
+  onLeave,
   onKeyDown,
 }: {
   shape: MarkerShape;
@@ -729,50 +764,67 @@ function Marker({
   r: number;
   color: string;
   hollow: boolean;
+  highlighted?: boolean;
   title?: string;
   tipTarget?: TipTargetProps;
   tabIndex?: number;
   markerRef?: (node: SVGGElement | null) => void;
   onActivate?: () => void;
+  onHover?: () => void;
+  onLeave?: () => void;
   onKeyDown?: (event: KeyboardEvent<SVGGElement>) => void;
 }) {
-  const fill = hollow ? 'var(--paper)' : color;
-  const stroke = hollow ? color : 'var(--paper)';
-  const strokeWidth = hollow ? 1.75 : 1.1;
   const graphic = (
     <MarkerGraphic
       shape={shape}
       cx={cx}
       cy={cy}
       r={r}
-      fill={fill}
-      stroke={stroke}
-      strokeWidth={strokeWidth}
+      color={color}
+      hollow={hollow}
     />
   );
   if (!title || !tipTarget) return graphic;
   return (
     <g
       ref={markerRef}
-      className="micro-fig-marker"
+      className={highlighted ? 'micro-fig-marker is-hl' : 'micro-fig-marker'}
       tabIndex={tabIndex}
       role="img"
       aria-label={title}
-      onPointerEnter={tipTarget.onPointerEnter}
+      onPointerEnter={(event) => {
+        onHover?.();
+        tipTarget.onPointerEnter(event);
+      }}
       onPointerDown={tipTarget.onPointerDown}
-      onPointerLeave={tipTarget.onPointerLeave}
-      onBlur={tipTarget.onBlur}
+      onPointerLeave={() => {
+        onLeave?.();
+        tipTarget.onPointerLeave();
+      }}
+      onBlur={() => {
+        onLeave?.();
+        tipTarget.onBlur();
+      }}
       onFocus={(event) => {
         onActivate?.();
+        onHover?.();
         tipTarget.onFocus(event);
       }}
       onKeyDown={onKeyDown}
       onClick={(event) => {
+        event.stopPropagation();
         onActivate?.();
         event.currentTarget.focus();
       }}
     >
       <title>{title}</title>
+      <circle
+        className="micro-fig-hl-ring"
+        cx={cx}
+        cy={cy}
+        r={r + 4.5}
+        stroke={color}
+      />
       <circle
         className="micro-fig-hit"
         cx={cx}
@@ -784,18 +836,16 @@ function Marker({
   );
 }
 
-function SeriesLegend({
+export function SeriesLegend({
   entries,
   showSizeKey = false,
+  medianNote = false,
 }: {
-  entries: readonly {
-    readonly key: string;
-    readonly label: string;
-    readonly style: FigureSeriesStyle;
-  }[];
+  entries: readonly LegendEntry[];
   showSizeKey?: boolean;
+  medianNote?: boolean;
 }) {
-  if (!entries.length && !showSizeKey) return null;
+  if (!entries.length && !showSizeKey && !medianNote) return null;
   const sizeRadii = [
     MARKER_RADIUS_MIN,
     MARKER_RADIUS_MIN + (MARKER_RADIUS_MAX - MARKER_RADIUS_MIN) / 3,
@@ -836,70 +886,66 @@ function SeriesLegend({
           </li>
         ))}
       </ul>
-      {showSizeKey && (
-        <span className="micro-fig-size-key">
-          <svg viewBox="0 0 58 16" width="58" height="16" aria-hidden="true">
-            {sizeRadii.map((radius, idx) => (
-              <circle
-                key={idx}
-                cx={6 + idx * 14.5}
-                cy={8}
-                r={radius}
-                className="micro-fig-size-dot"
-              />
-            ))}
-          </svg>
-          <span>marker grows with the condition</span>
-        </span>
-      )}
+      <div className="micro-fig-legend-meta">
+        {showSizeKey && (
+          <span className="micro-fig-size-key">
+            <svg viewBox="0 0 58 16" width="58" height="16" aria-hidden="true">
+              {sizeRadii.map((radius, idx) => (
+                <circle
+                  key={idx}
+                  cx={6 + idx * 14.5}
+                  cy={8}
+                  r={radius}
+                  className="micro-fig-size-dot"
+                />
+              ))}
+            </svg>
+            <span>Marker grows with condition</span>
+          </span>
+        )}
+        {medianNote && (
+          <span className="micro-fig-median-note">
+            Plots always show Median latency.
+          </span>
+        )}
+      </div>
     </div>
   );
 }
 
-function Figure3Panel({
+/** Flat, borderless latency-vs-storage scatter-path SVG for one single-client condition. */
+export function LatencyStoragePlot({
   data,
-  letter,
-  wide,
   sharedLatencyValues,
+  compact = false,
+  hoverValue = null,
+  onHoverValue,
 }: {
   data: Figure3PanelData;
-  letter?: string;
-  wide: boolean;
   sharedLatencyValues?: readonly number[];
+  compact?: boolean;
+  hoverValue?: number | null;
+  onHoverValue?: (value: number | null) => void;
 }) {
   const tip = useTip();
   const { axis, meta, series, omittedUnmeasuredStorage } = data;
   const allPoints = series.flatMap((entry) => entry.points);
   const roving = useRovingMarkers(allPoints.length);
-  const width = wide ? 560 : 340;
-  const height = wide ? 290 : 220;
-  const pad = { top: 18, right: 18, bottom: 44, left: 62 };
+  const width = compact ? 330 : 380;
+  const height = compact ? 186 : 194;
+  const pad = { top: 14, right: 16, bottom: 36, left: 58 };
   const plotLeft = pad.left;
   const plotRight = width - pad.right;
   const plotTop = pad.top;
   const plotBottom = height - pad.bottom;
 
-  const firstVal = axis.values[0];
-  const lastVal = axis.values[axis.values.length - 1];
-  const rangeNote =
-    firstVal !== undefined && lastVal !== undefined
-      ? `${meta.conditionLabel} ${compactConditionValue(axis, firstVal)} → ${compactConditionValue(axis, lastVal)}`
-      : meta.conditionLabel;
-  const titleText = `${letter ? `(${letter}) ` : ''}${capitalize(meta.verb)}`;
-
   if (!allPoints.length) {
     return (
-      <figure className="micro-fig-panel">
-        <div className="micro-fig-panel-head">
-          <h3>{titleText}</h3>
-          <span className="micro-fig-panel-cond">{rangeNote}</span>
-        </div>
-        <div className="micro-fig-empty" role="status">
-          {omittedUnmeasuredStorage > 0
-            ? 'Storage not measured for this condition.'
-            : 'No measured latency and storage points for this condition.'}
-        </div>
-      </figure>
+      <div className="micro-fig-empty" role="status">
+        {omittedUnmeasuredStorage > 0
+          ? 'Storage not measured for this condition.'
+          : 'No measured latency and storage points for this condition.'}
+      </div>
     );
   }
 
@@ -908,265 +954,411 @@ function Figure3Panel({
       ? sharedLatencyValues
       : allPoints.map((point) => point.latencySec),
     [plotBottom, plotTop],
-    wide ? 5 : 4,
+    4,
   );
   const xScale = buildStorageScale(
     allPoints.map((point) => point.storageBytes),
     [plotLeft, plotRight],
-    wide ? 5 : 3,
+    3,
   );
   const zeroX = xScale.hasZeroLine ? xScale.map(0) : null;
-  const svgSummary = `${titleText} (${rangeNote}): Figure 3 scatter-path plot of median latency (log scale) against signed median immediate storage overhead (${xScale.kind} scale) across ${count(series.length, 'series')}.`;
+  const svgSummary = `${meta.verb} ${meta.titleLabel}: scatter-path plot of median latency (log scale) against signed median immediate storage overhead (${xScale.kind} scale) across ${count(series.length, 'series')}.`;
   const seriesOffsets = series.reduce<number[]>((offsets, _, idx) => {
     offsets.push(
-      idx === 0 ? 0 : offsets[idx - 1] + series[idx - 1].points.length,
+      idx === 0 ? 0 : offsets[idx - 1]! + series[idx - 1]!.points.length,
     );
     return offsets;
   }, []);
 
   return (
-    <figure className="micro-fig-panel">
-      <div className="micro-fig-panel-head">
-        <h3>{titleText}</h3>
-        <span className="micro-fig-panel-cond">{rangeNote}</span>
-      </div>
-      <svg
-        className="micro-fig-svg"
-        viewBox={`0 0 ${width} ${height}`}
-        role="group"
-        aria-label={svgSummary}
-      >
-        {yScale.ticks.map((tick) => {
-          const y = yScale.map(tick);
-          return (
-            <g key={`y-${tick}`}>
-              <line
-                className="micro-fig-grid"
-                x1={plotLeft}
-                x2={plotRight}
-                y1={y}
-                y2={y}
-              />
-              <text
-                className="micro-fig-tick"
-                x={plotLeft - 7}
-                y={y + 4}
-                textAnchor="end"
-              >
-                {axisLatencyText(tick)}
-              </text>
-            </g>
-          );
-        })}
-        {xScale.ticks.map((tick, index) => {
-          const x = xScale.map(tick);
-          const anchor =
-            index === 0
-              ? 'start'
-              : index === xScale.ticks.length - 1
-                ? 'end'
-                : 'middle';
-          return (
-            <g key={`x-${tick}`}>
-              <line
-                className="micro-fig-grid"
-                x1={x}
-                x2={x}
-                y1={plotTop}
-                y2={plotBottom}
-              />
-              <text
-                className="micro-fig-tick"
-                x={x}
-                y={plotBottom + 16}
-                textAnchor={anchor}
-              >
-                {axisBytesText(tick)}
-              </text>
-            </g>
-          );
-        })}
-        {zeroX !== null && (
-          <line
-            className="micro-fig-zero"
-            x1={zeroX}
-            x2={zeroX}
-            y1={plotTop}
-            y2={plotBottom}
-          />
-        )}
-        {zeroX !== null && xScale.hasNegative && (
-          <>
+    <svg
+      className="micro-fig-svg"
+      viewBox={`0 0 ${width} ${height}`}
+      role="group"
+      aria-label={svgSummary}
+    >
+      {yScale.ticks.map((tick) => {
+        const y = yScale.map(tick);
+        return (
+          <g key={`y-${tick}`}>
+            <line
+              className="micro-fig-grid"
+              x1={plotLeft}
+              x2={plotRight}
+              y1={y}
+              y2={y}
+            />
             <text
-              className="micro-fig-dir"
-              x={zeroX - 5}
-              y={plotTop + 10}
+              className="micro-fig-tick"
+              x={plotLeft - 7}
+              y={y + 3.5}
               textAnchor="end"
             >
-              ← frees
+              {axisLatencyText(tick)}
             </text>
+          </g>
+        );
+      })}
+      {xScale.ticks.map((tick, index) => {
+        const x = xScale.map(tick);
+        const anchor =
+          index === 0
+            ? 'start'
+            : index === xScale.ticks.length - 1
+              ? 'end'
+              : 'middle';
+        return (
+          <g key={`x-${tick}`}>
+            <line
+              className="micro-fig-grid"
+              x1={x}
+              x2={x}
+              y1={plotTop}
+              y2={plotBottom}
+            />
             <text
-              className="micro-fig-dir"
-              x={zeroX + 5}
-              y={plotTop + 10}
-              textAnchor="start"
+              className="micro-fig-tick"
+              x={x}
+              y={plotBottom + 14}
+              textAnchor={anchor}
             >
-              adds →
+              {axisBytesText(tick)}
             </text>
-          </>
-        )}
+          </g>
+        );
+      })}
+      {zeroX !== null && (
         <line
-          className="micro-fig-axis"
-          x1={plotLeft}
-          x2={plotLeft}
+          className="micro-fig-zero"
+          x1={zeroX}
+          x2={zeroX}
           y1={plotTop}
           y2={plotBottom}
         />
-        <line
-          className="micro-fig-axis"
-          x1={plotLeft}
-          x2={plotRight}
-          y1={plotBottom}
-          y2={plotBottom}
-        />
-        <text
-          className="micro-fig-axis-label"
-          x={(plotLeft + plotRight) / 2}
-          y={height - 6}
-          textAnchor="middle"
-        >
-          Storage Overhead
-        </text>
-        <text
-          className="micro-fig-axis-label"
-          x={14}
-          y={(plotTop + plotBottom) / 2}
-          textAnchor="middle"
-          transform={`rotate(-90 14 ${(plotTop + plotBottom) / 2})`}
-        >
-          Median latency
-        </text>
-        {series.map((entry, seriesIndex) => {
-          const coords = entry.points.map((point) => ({
-            point,
-            x: xScale.map(point.storageBytes),
-            y: yScale.map(point.latencySec),
-          }));
-          const path =
-            coords.length >= 2
-              ? coords
-                  .map(
-                    ({ x, y }, idx) =>
-                      `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`,
-                  )
-                  .join(' ')
-              : null;
-          return (
-            <g key={entry.key}>
-              {path && (
-                <path
-                  className="micro-fig-path"
-                  d={path}
-                  stroke={entry.style.color}
-                  strokeDasharray={entry.style.dashed ? '4 3' : undefined}
+      )}
+      {zeroX !== null && xScale.hasNegative && (
+        <>
+          <text
+            className="micro-fig-dir"
+            x={zeroX - 5}
+            y={plotTop + 10}
+            textAnchor="end"
+          >
+            frees
+          </text>
+          <text
+            className="micro-fig-dir"
+            x={zeroX + 5}
+            y={plotTop + 10}
+            textAnchor="start"
+          >
+            adds
+          </text>
+        </>
+      )}
+      <line
+        className="micro-fig-axis"
+        x1={plotLeft}
+        x2={plotLeft}
+        y1={plotTop}
+        y2={plotBottom}
+      />
+      <line
+        className="micro-fig-axis"
+        x1={plotLeft}
+        x2={plotRight}
+        y1={plotBottom}
+        y2={plotBottom}
+      />
+      <text
+        className="micro-fig-axis-label"
+        x={(plotLeft + plotRight) / 2}
+        y={height - 4}
+        textAnchor="middle"
+      >
+        Storage Overhead
+      </text>
+      <text
+        className="micro-fig-axis-label"
+        x={12}
+        y={(plotTop + plotBottom) / 2}
+        textAnchor="middle"
+        transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}
+      >
+        Median latency
+      </text>
+      {series.map((entry, seriesIndex) => {
+        const coords = entry.points.map((point) => ({
+          point,
+          x: xScale.map(point.storageBytes),
+          y: yScale.map(point.latencySec),
+        }));
+        const path =
+          coords.length >= 2
+            ? coords
+                .map(
+                  ({ x, y }, idx) =>
+                    `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`,
+                )
+                .join(' ')
+            : null;
+        return (
+          <g key={entry.key}>
+            {path && (
+              <path
+                className="micro-fig-path"
+                d={path}
+                stroke={entry.style.color}
+                strokeDasharray={entry.style.dashed ? '4 3' : undefined}
+              />
+            )}
+            {coords.map(({ point, x, y }, pointIndex) => {
+              const markerIndex = seriesOffsets[seriesIndex]! + pointIndex;
+              const valueText = conditionValue(axis, point.value);
+              const latText = latencyText(point.latencySec);
+              const stoText = storageText(point.storageBytes);
+              const title = `${entry.label}, ${axis.label}: ${valueText}. Median latency ${latText}, median storage overhead ${stoText}`;
+              const tipContent = (): ReactNode => (
+                <>
+                  <b>{entry.label}</b>
+                  {meta.titleLabel}: {valueText}. Median latency {latText},
+                  storage overhead {stoText}.
+                </>
+              );
+              return (
+                <Marker
+                  key={point.value}
+                  shape={entry.style.shape}
+                  cx={x}
+                  cy={y}
+                  r={point.radius}
+                  color={entry.style.color}
+                  hollow={entry.style.hollow}
+                  highlighted={
+                    hoverValue !== null && hoverValue === point.value
+                  }
+                  title={title}
+                  tipTarget={tip.target(tipContent)}
+                  tabIndex={roving.activeIndex === markerIndex ? 0 : -1}
+                  markerRef={roving.setRef(markerIndex)}
+                  onActivate={() => roving.onActivate(markerIndex)}
+                  onHover={() => onHoverValue?.(point.value)}
+                  onLeave={() => onHoverValue?.(null)}
+                  onKeyDown={(event) => roving.onKeyDown(markerIndex, event)}
                 />
-              )}
-              {coords.map(({ point, x, y }, pointIndex) => {
-                const markerIndex = seriesOffsets[seriesIndex] + pointIndex;
-                const valueText = conditionValue(axis, point.value);
-                const latText = latencyText(point.latencySec);
-                const stoText = storageText(point.storageBytes);
-                const title = `${entry.label}, ${axis.label}: ${valueText} — Median latency ${latText}, Median storage overhead ${stoText}`;
-                const tipContent = (): ReactNode => (
-                  <>
-                    <b>{entry.label}</b>
-                    {axis.label}: {valueText}. Median latency {latText}, storage
-                    overhead {stoText}.
-                  </>
-                );
-                return (
-                  <Marker
-                    key={point.value}
-                    shape={entry.style.shape}
-                    cx={x}
-                    cy={y}
-                    r={point.radius}
-                    color={entry.style.color}
-                    hollow={entry.style.hollow}
-                    title={title}
-                    tipTarget={tip.target(tipContent)}
-                    tabIndex={roving.activeIndex === markerIndex ? 0 : -1}
-                    markerRef={roving.setRef(markerIndex)}
-                    onActivate={() => roving.onActivate(markerIndex)}
-                    onKeyDown={(event) => roving.onKeyDown(markerIndex, event)}
-                  />
-                );
-              })}
-            </g>
-          );
-        })}
-      </svg>
-    </figure>
+              );
+            })}
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
-export function Figure3Section({
-  measurements,
-  columns,
-  grid,
-  figure3,
-  onFigure3Change,
+/** Flat, borderless log-log batch wall-clock plot for concurrent branch deletion. */
+export function ConcurrentDeletePlot({
+  data,
+  compact = false,
+  hoverValue = null,
+  onHoverValue,
 }: {
-  measurements: readonly Measurement[];
-  columns: readonly SystemColumn[];
-  grid: readonly VerbAxis[];
-  figure3?: string;
-  onFigure3Change?: (next: string) => void;
+  data: Figure4Data;
+  compact?: boolean;
+  hoverValue?: number | null;
+  onHoverValue?: (value: number | null) => void;
 }) {
-  const selectId = useId();
-  const [localView, setLocalView] = useState<string>(
-    figure3 ?? FIGURE_3_VIEW_HIGHLIGHTED,
+  const tip = useTip();
+  const allPoints = data.series.flatMap((entry) => entry.points);
+  const roving = useRovingMarkers(allPoints.length);
+  const seriesOffsets = data.series.reduce<number[]>((offsets, _, idx) => {
+    offsets.push(
+      idx === 0 ? 0 : offsets[idx - 1]! + data.series[idx - 1]!.points.length,
+    );
+    return offsets;
+  }, []);
+  const width = compact ? 330 : 520;
+  const height = compact ? 186 : 214;
+  const pad = { top: 14, right: 16, bottom: 36, left: 60 };
+  const plotLeft = pad.left;
+  const plotRight = width - pad.right;
+  const plotTop = pad.top;
+  const plotBottom = height - pad.bottom;
+
+  if (!allPoints.length) {
+    return (
+      <div className="micro-fig-empty" role="status">
+        No concurrent delete measurements are recorded in this selection.
+      </div>
+    );
+  }
+
+  const xScale = buildParallelKScale(data.kValues, [plotLeft, plotRight]);
+  const yScale = buildLatencyScale(
+    allPoints.map((point) => point.latencySec),
+    [plotBottom, plotTop],
+    compact ? 4 : 5,
   );
-  const rawView = onFigure3Change ? (figure3 ?? '') : localView;
-  const selectedView = PAPER_SINGLE_CLIENT_AXES.some(
-    (item) => item.key === rawView,
-  )
-    ? rawView
-    : FIGURE_3_VIEW_HIGHLIGHTED;
-  const setSelectedView = (next: string) => {
-    const normalized = PAPER_SINGLE_CLIENT_AXES.some(
-      (item) => item.key === next,
-    )
-      ? next
-      : FIGURE_3_VIEW_HIGHLIGHTED;
-    if (onFigure3Change) onFigure3Change(normalized);
-    else setLocalView(normalized);
-  };
 
-  const isHighlighted = selectedView === FIGURE_3_VIEW_HIGHLIGHTED;
-  const activeKeys: readonly string[] = isHighlighted
-    ? FIGURE_3_HIGHLIGHTED_KEYS
-    : [selectedView];
-  const panels = activeKeys
-    .map((key) => resolvePaperAxis(key, grid))
-    .filter((axis): axis is VerbAxis => axis !== null)
-    .map((axis) => buildFigure3Panel(axis, measurements, columns));
-  const sharedLatencyValues = isHighlighted
-    ? sharedFigure3LatencyValues(panels)
-    : undefined;
+  return (
+    <svg
+      className="micro-fig-svg"
+      viewBox={`0 0 ${width} ${height}`}
+      role="group"
+      aria-label={`Log-log line chart of median batch wall-clock elapsed time against k branches deleted at once (${data.kValues.join(', ')}) across ${count(data.series.length, 'series')}.`}
+    >
+      {yScale.ticks.map((tick) => {
+        const y = yScale.map(tick);
+        return (
+          <g key={`y-${tick}`}>
+            <line
+              className="micro-fig-grid"
+              x1={plotLeft}
+              x2={plotRight}
+              y1={y}
+              y2={y}
+            />
+            <text
+              className="micro-fig-tick"
+              x={plotLeft - 7}
+              y={y + 3.5}
+              textAnchor="end"
+            >
+              {axisLatencyText(tick)}
+            </text>
+          </g>
+        );
+      })}
+      {xScale.ticks.map((k) => {
+        const x = xScale.map(k);
+        return (
+          <g key={`x-${k}`}>
+            <line
+              className="micro-fig-grid"
+              x1={x}
+              x2={x}
+              y1={plotTop}
+              y2={plotBottom}
+            />
+            <text
+              className="micro-fig-tick"
+              x={x}
+              y={plotBottom + 14}
+              textAnchor="middle"
+            >
+              {k}
+            </text>
+          </g>
+        );
+      })}
+      <line
+        className="micro-fig-axis"
+        x1={plotLeft}
+        x2={plotLeft}
+        y1={plotTop}
+        y2={plotBottom}
+      />
+      <line
+        className="micro-fig-axis"
+        x1={plotLeft}
+        x2={plotRight}
+        y1={plotBottom}
+        y2={plotBottom}
+      />
+      <text
+        className="micro-fig-axis-label"
+        x={(plotLeft + plotRight) / 2}
+        y={height - 4}
+        textAnchor="middle"
+      >
+        Branches deleted at once (log)
+      </text>
+      <text
+        className="micro-fig-axis-label"
+        x={12}
+        y={(plotTop + plotBottom) / 2}
+        textAnchor="middle"
+        transform={`rotate(-90 12 ${(plotTop + plotBottom) / 2})`}
+      >
+        Median batch wall-clock
+      </text>
+      {data.series.map((entry, seriesIndex) => {
+        const coords = entry.points.map((point) => ({
+          point,
+          x: xScale.map(point.k),
+          y: yScale.map(point.latencySec),
+        }));
+        const path =
+          coords.length >= 2
+            ? coords
+                .map(
+                  ({ x, y }, idx) =>
+                    `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`,
+                )
+                .join(' ')
+            : null;
+        return (
+          <g key={entry.key}>
+            {path && (
+              <path
+                className="micro-fig-path"
+                d={path}
+                stroke={entry.style.color}
+                strokeDasharray={entry.style.dashed ? '4 3' : undefined}
+              />
+            )}
+            {coords.map(({ point, x, y }, pointIndex) => {
+              const markerIndex = seriesOffsets[seriesIndex]! + pointIndex;
+              const latText = latencyText(point.latencySec);
+              const title = `${entry.label}, k = ${point.k} branches deleted at once. Median batch wall-clock ${latText}`;
+              const tipContent = (): ReactNode => (
+                <>
+                  <b>{entry.label}</b>k = {point.k} branches deleted at once.
+                  Median batch wall-clock {latText}.
+                </>
+              );
+              return (
+                <Marker
+                  key={point.k}
+                  shape={entry.style.shape}
+                  cx={x}
+                  cy={y}
+                  r={4.3}
+                  color={entry.style.color}
+                  hollow={entry.style.hollow}
+                  highlighted={hoverValue !== null && hoverValue === point.k}
+                  title={title}
+                  tipTarget={tip.target(tipContent)}
+                  tabIndex={roving.activeIndex === markerIndex ? 0 : -1}
+                  markerRef={roving.setRef(markerIndex)}
+                  onActivate={() => roving.onActivate(markerIndex)}
+                  onHover={() => onHoverValue?.(point.k)}
+                  onLeave={() => onHoverValue?.(null)}
+                  onKeyDown={(event) => roving.onKeyDown(markerIndex, event)}
+                />
+              );
+            })}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
-  const legendEntries = new Map<
-    string,
-    {
+/** Collect unique series legend entries from one or more figure panels. */
+export function collectLegendEntries(
+  panels: readonly {
+    readonly series: readonly {
       readonly key: string;
       readonly label: string;
       readonly style: FigureSeriesStyle;
-    }
-  >();
+    }[];
+  }[],
+): readonly LegendEntry[] {
+  const entries = new Map<string, LegendEntry>();
   for (const panel of panels) {
     for (const entry of panel.series) {
-      if (!legendEntries.has(entry.key)) {
-        legendEntries.set(entry.key, {
+      if (!entries.has(entry.key)) {
+        entries.set(entry.key, {
           key: entry.key,
           label: entry.label,
           style: entry.style,
@@ -1174,327 +1366,5 @@ export function Figure3Section({
       }
     }
   }
-  const omittedTotal = panels.reduce(
-    (sum, panel) => sum + panel.omittedUnmeasuredStorage,
-    0,
-  );
-
-  return (
-    <section
-      className="micro-fig-block"
-      id="micro-figure-3"
-      aria-labelledby="micro-fig3-title"
-    >
-      <div className="micro-fig-head">
-        <div>
-          <h2 id="micro-fig3-title">
-            Figure 3: Median latency vs. storage overhead
-          </h2>
-          <p className="micro-fig-caption">
-            <strong>Median</strong> latency (§5.3) vs. signed median storage
-            overhead across each single-client condition sweep.
-          </p>
-        </div>
-        <div className="micro-fig-picker">
-          <label htmlFor={selectId}>Panel view</label>
-          <select
-            id={selectId}
-            className="micro-fig-select"
-            value={selectedView}
-            onChange={(event) => setSelectedView(event.target.value)}
-          >
-            <option value={FIGURE_3_VIEW_HIGHLIGHTED}>
-              Figure 3 highlights (6 panels)
-            </option>
-            {BRANCH_OPERATIONS.map((operation) => {
-              const axes = PAPER_SINGLE_CLIENT_AXES.filter(
-                (item) => item.verb === operation,
-              );
-              return (
-                <optgroup
-                  key={operation}
-                  label={`${capitalize(operation)} (${axes.length})`}
-                >
-                  {axes.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {capitalize(item.verb)}: {item.conditionLabel}
-                    </option>
-                  ))}
-                </optgroup>
-              );
-            })}
-          </select>
-        </div>
-      </div>
-      <SeriesLegend
-        entries={[...legendEntries.values()]}
-        showSizeKey={legendEntries.size > 0}
-      />
-      <div className={isHighlighted ? 'micro-fig3-grid' : 'micro-fig3-single'}>
-        {panels.map((panel, index) => (
-          <Figure3Panel
-            key={axisKey(panel.axis)}
-            data={panel}
-            letter={isHighlighted ? String.fromCharCode(97 + index) : undefined}
-            wide={!isHighlighted}
-            sharedLatencyValues={sharedLatencyValues}
-          />
-        ))}
-      </div>
-      {omittedTotal > 0 && (
-        <p className="micro-fig-note">
-          Omitted {count(omittedTotal, 'point')} where storage was not measured.
-        </p>
-      )}
-    </section>
-  );
-}
-
-export function Figure4Section({
-  measurements,
-  columns,
-  grid,
-}: {
-  measurements: readonly Measurement[];
-  columns: readonly SystemColumn[];
-  grid: readonly VerbAxis[];
-}) {
-  const tip = useTip();
-  const data = buildFigure4Data(measurements, columns, grid);
-  const allPoints = data.series.flatMap((entry) => entry.points);
-  const roving = useRovingMarkers(allPoints.length);
-  const seriesOffsets = data.series.reduce<number[]>((offsets, _, idx) => {
-    offsets.push(
-      idx === 0 ? 0 : offsets[idx - 1] + data.series[idx - 1].points.length,
-    );
-    return offsets;
-  }, []);
-  const width = 620;
-  const height = 270;
-  const pad = { top: 18, right: 20, bottom: 44, left: 68 };
-  const plotLeft = pad.left;
-  const plotRight = width - pad.right;
-  const plotTop = pad.top;
-  const plotBottom = height - pad.bottom;
-
-  const xScale = buildParallelKScale(data.kValues, [plotLeft, plotRight]);
-  const yScale = allPoints.length
-    ? buildLatencyScale(
-        allPoints.map((point) => point.latencySec),
-        [plotBottom, plotTop],
-        5,
-      )
-    : null;
-
-  return (
-    <section
-      className="micro-fig-block"
-      id="micro-figure-4"
-      aria-labelledby="micro-fig4-title"
-    >
-      <div className="micro-fig-head">
-        <div>
-          <h2 id="micro-fig4-title">Figure 4: Concurrent branch deletion</h2>
-          <p className="micro-fig-caption">
-            <strong>Median</strong> batch wall-clock elapsed time vs. <em>k</em>{' '}
-            branches deleted at once, one client each (<code>W = 1</code>, 100
-            rows and one commit per branch).
-          </p>
-        </div>
-      </div>
-      {!allPoints.length || !yScale ? (
-        <div className="micro-fig-empty" role="status">
-          No concurrent delete measurements are recorded in this selection.
-        </div>
-      ) : (
-        <>
-          <SeriesLegend
-            entries={data.series.map((entry) => ({
-              key: entry.key,
-              label: entry.label,
-              style: entry.style,
-            }))}
-          />
-          <figure className="micro-fig-panel micro-fig4-panel">
-            <svg
-              className="micro-fig-svg"
-              viewBox={`0 0 ${width} ${height}`}
-              role="group"
-              aria-label={`Figure 4 log-log line chart of median batch wall-clock elapsed time against k branches deleted at once (${data.kValues.join(', ')}) across ${count(data.series.length, 'series')}.`}
-            >
-              {yScale.ticks.map((tick) => {
-                const y = yScale.map(tick);
-                return (
-                  <g key={`y-${tick}`}>
-                    <line
-                      className="micro-fig-grid"
-                      x1={plotLeft}
-                      x2={plotRight}
-                      y1={y}
-                      y2={y}
-                    />
-                    <text
-                      className="micro-fig-tick"
-                      x={plotLeft - 8}
-                      y={y + 4}
-                      textAnchor="end"
-                    >
-                      {axisLatencyText(tick)}
-                    </text>
-                  </g>
-                );
-              })}
-              {xScale.ticks.map((k) => {
-                const x = xScale.map(k);
-                return (
-                  <g key={`x-${k}`}>
-                    <line
-                      className="micro-fig-grid"
-                      x1={x}
-                      x2={x}
-                      y1={plotTop}
-                      y2={plotBottom}
-                    />
-                    <text
-                      className="micro-fig-tick"
-                      x={x}
-                      y={plotBottom + 16}
-                      textAnchor="middle"
-                    >
-                      {k}
-                    </text>
-                  </g>
-                );
-              })}
-              <line
-                className="micro-fig-axis"
-                x1={plotLeft}
-                x2={plotLeft}
-                y1={plotTop}
-                y2={plotBottom}
-              />
-              <line
-                className="micro-fig-axis"
-                x1={plotLeft}
-                x2={plotRight}
-                y1={plotBottom}
-                y2={plotBottom}
-              />
-              <text
-                className="micro-fig-axis-label"
-                x={(plotLeft + plotRight) / 2}
-                y={height - 6}
-                textAnchor="middle"
-              >
-                Branches deleted at once (log)
-              </text>
-              <text
-                className="micro-fig-axis-label"
-                x={14}
-                y={(plotTop + plotBottom) / 2}
-                textAnchor="middle"
-                transform={`rotate(-90 14 ${(plotTop + plotBottom) / 2})`}
-              >
-                Median batch wall-clock
-              </text>
-              {data.series.map((entry, seriesIndex) => {
-                const coords = entry.points.map((point) => ({
-                  point,
-                  x: xScale.map(point.k),
-                  y: yScale.map(point.latencySec),
-                }));
-                const path =
-                  coords.length >= 2
-                    ? coords
-                        .map(
-                          ({ x, y }, idx) =>
-                            `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`,
-                        )
-                        .join(' ')
-                    : null;
-                return (
-                  <g key={entry.key}>
-                    {path && (
-                      <path
-                        className="micro-fig-path"
-                        d={path}
-                        stroke={entry.style.color}
-                        strokeDasharray={entry.style.dashed ? '4 3' : undefined}
-                      />
-                    )}
-                    {coords.map(({ point, x, y }, pointIndex) => {
-                      const markerIndex =
-                        seriesOffsets[seriesIndex] + pointIndex;
-                      const latText = latencyText(point.latencySec);
-                      const title = `${entry.label}, k = ${point.k} branches deleted at once — Median batch wall-clock ${latText}`;
-                      const tipContent = (): ReactNode => (
-                        <>
-                          <b>{entry.label}</b>k = {point.k} branches deleted at
-                          once. Median batch wall-clock {latText}.
-                        </>
-                      );
-                      return (
-                        <Marker
-                          key={point.k}
-                          shape={entry.style.shape}
-                          cx={x}
-                          cy={y}
-                          r={4.5}
-                          color={entry.style.color}
-                          hollow={entry.style.hollow}
-                          title={title}
-                          tipTarget={tip.target(tipContent)}
-                          tabIndex={roving.activeIndex === markerIndex ? 0 : -1}
-                          markerRef={roving.setRef(markerIndex)}
-                          onActivate={() => roving.onActivate(markerIndex)}
-                          onKeyDown={(event) =>
-                            roving.onKeyDown(markerIndex, event)
-                          }
-                        />
-                      );
-                    })}
-                  </g>
-                );
-              })}
-            </svg>
-          </figure>
-        </>
-      )}
-    </section>
-  );
-}
-
-export function MicroFigures({
-  measurements,
-  columns,
-  grid,
-  figure3,
-  onFigure3Change,
-}: {
-  measurements: readonly Measurement[];
-  columns: readonly SystemColumn[];
-  grid: readonly VerbAxis[];
-  figure3?: string;
-  onFigure3Change?: (next: string) => void;
-}) {
-  return (
-    <div
-      className="micro-figures"
-      id="micro-figures"
-      aria-label="Paper microbenchmark figures"
-    >
-      <Figure3Section
-        measurements={measurements}
-        columns={columns}
-        grid={grid}
-        figure3={figure3}
-        onFigure3Change={onFigure3Change}
-      />
-      <Figure4Section
-        measurements={measurements}
-        columns={columns}
-        grid={grid}
-      />
-    </div>
-  );
+  return [...entries.values()];
 }

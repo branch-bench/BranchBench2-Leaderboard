@@ -75,8 +75,7 @@ export function ArchiveEvidencePanel({
               candidate.scenario === run.scenario &&
               candidate.evidence.native_only === !nativeOnly,
           ) ?? null),
-    otherModeLabel =
-      nativeOnly === null ? null : `${branchModeLabel(!nativeOnly)} (Table 5)`,
+    otherModeLabel = nativeOnly === null ? null : branchModeLabel(!nativeOnly),
     otherModeValue = otherModeRun
       ? paperOutcomeText(evidenceOutcome(otherModeRun.evidence))
       : 'Not run',
@@ -126,15 +125,13 @@ export function ArchiveEvidencePanel({
                   <span className="status-word">{PAPER_OUTCOMES[outcome]}</span>
                 </span>
               </span>
-              <span className="r">
-                Did not meet Table 5 correctness criteria.
-              </span>
+              <span className="r">Did not meet correctness criteria.</span>
             </div>
           )}
           <MetaGrid
             className="facts"
             items={[
-              ['Paper correctness (Table 5)', paperOutcomeText(outcome)],
+              ['Correctness', paperOutcomeText(outcome)],
               ['Runner audit', 'Not verified (imported archive)'],
               ['Execution mode', branchModeLabel(evidence.native_only)],
               ...(otherModeLabel
@@ -184,7 +181,7 @@ export function ArchiveEvidencePanel({
                 : []),
               ...(storage.measured
                 ? ([
-                    ['Storage scope (§4.3)', storage.scope ?? NOT_RECORDED],
+                    ['Storage scope', storage.scope ?? NOT_RECORDED],
                     [
                       'Storage before branch deletion',
                       formatBytes(storage.beforeDelete) ?? 'Not measured',
@@ -202,7 +199,7 @@ export function ArchiveEvidencePanel({
                         : 'Not measured',
                     ],
                   ] as const)
-                : ([['Storage (§4.3)', 'Not measured']] as const)),
+                : ([['Storage', 'Not measured']] as const)),
               [
                 'Unsupported operations',
                 unsupported.length ? unsupported.join(', ') : 'None reported',
@@ -216,9 +213,9 @@ export function ArchiveEvidencePanel({
             {table4 && (
               <Disclosure title="Recorded adapter support (8 branch ops)">
                 <p className="fine">
-                  N = Native, S = Simulated as declared by the adapter. Paper
-                  Table 4 marks engines whose native primitive differs from §2.2
-                  semantics with †.
+                  N = Native, S = Simulated as declared by the adapter. Engines
+                  whose native primitive differs from the benchmark’s operation
+                  semantics are marked with †.
                 </p>
                 <DetailTable
                   label="Recorded adapter support (N = Native, S = Simulated as declared by the adapter)"

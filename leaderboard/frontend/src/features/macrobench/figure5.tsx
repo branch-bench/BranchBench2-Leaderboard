@@ -317,7 +317,7 @@ export function Figure5Chart<Row extends TimetableRow>({
   const togglePin = (id: string) => onPin(pin === id ? null : id);
   const orderSummary =
     ordering.mode === 'branch_live'
-      ? 'Ordered by single-branch creation latency (Figure 3a, W = 1).'
+      ? 'Ordered by single-branch creation latency (W = 1).'
       : `Ordered by elapsed time in ${workflow(sorted).name}.`;
 
   return (
@@ -329,11 +329,11 @@ export function Figure5Chart<Row extends TimetableRow>({
     >
       <div className="fig5-top">
         <div>
-          <h2 id="fig5-title">End-to-end performance breakdown (Figure 5)</h2>
+          <h2 id="fig5-title">End-to-end performance breakdown</h2>
           <p className="fig5-sub">{orderSummary}</p>
         </div>
       </div>
-      <ScrollRegion label="Figure 5 horizontal bar chart grid">
+      <ScrollRegion label="End-to-end performance breakdown bar chart grid">
         <div className="fig5-grid" role="group" aria-labelledby="fig5-title">
           <div className="fig5-corner fig5-corner-span" aria-hidden="true" />
           <div className="fig5-group-head fig5-group-branch">

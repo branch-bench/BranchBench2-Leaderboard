@@ -113,7 +113,7 @@ test('submission mode creates an engine scaffold without enabling local launch',
     'current automated AWS alpha workflow runs Quick (mini) smoke checks',
   );
   await expect(page.locator('#custom-db-section')).toContainText(
-    'Table 3 Full configuration in both Native only and Simulation enabled modes',
+    'Full configuration in both Native only and Simulation enabled modes',
   );
   await page.locator('#custom-name').fill('AcmeDB');
   await page.locator('#custom-slug').fill('acmedb');

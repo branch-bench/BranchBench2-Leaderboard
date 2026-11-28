@@ -1,15 +1,17 @@
 import { useLayoutEffect, useRef } from 'react';
 
-/** A choice between two or more views. An ink line slides under the pressed view, and follows it when fonts load. */
+/** A choice between two or more views. An underline or segmented thumb slides smoothly to the pressed option. */
 export function Modes<T extends string>({
   label,
   options,
   value,
+  variant = 'underline',
   onChange,
 }: {
   label: string;
   options: readonly (readonly [T, string])[];
   value: T;
+  variant?: 'underline' | 'segmented';
   onChange: (value: T) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
@@ -21,6 +23,7 @@ export function Modes<T extends string>({
       bar = element.querySelector<HTMLElement>('.ind')!;
     const place = () => {
       bar.style.setProperty('--x', `${button.offsetLeft}px`);
+      bar.style.setProperty('--w', `${button.offsetWidth}px`);
       bar.style.setProperty('--k', String(button.offsetWidth / 100));
     };
     const observer = new ResizeObserver(place);
@@ -29,7 +32,13 @@ export function Modes<T extends string>({
     return () => observer.disconnect();
   }, [value]);
   return (
-    <div className="modes" ref={group} role="group" aria-label={label}>
+    <div
+      className={variant === 'segmented' ? 'modes modes-segmented' : 'modes'}
+      ref={group}
+      role="group"
+      aria-label={label}
+    >
+      <i className="ind" aria-hidden="true" />
       {options.map(([option, text]) => (
         <button
           key={option}
@@ -42,7 +51,6 @@ export function Modes<T extends string>({
           {text}
         </button>
       ))}
-      <i className="ind" aria-hidden="true" />
     </div>
   );
 }

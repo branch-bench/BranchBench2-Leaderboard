@@ -148,22 +148,22 @@ describe('saved comparison links', () => {
     const host = hostsFor(bootstrap)[1]![0];
     const state = applyHash(
       initialState(bootstrap),
-      '#microbench?operation=diff&stat=mean&op=branch&cond=live&fig3=branch%3Alive&q=Alpha&host=' +
+      '#microbench?operation=diff&stat=mean&mode=native&op=branch&cond=live&q=Alpha&host=' +
         encodeURIComponent(host),
       bootstrap,
     );
     expect(state.micro.search).toBe('Alpha');
     expect(state.micro.statistic).toBe('mean');
+    expect(state.micro.simulation).toBe(false);
     expect(state.micro.operation).toBe('branch');
     expect(state.micro.condition).toBe('live');
-    expect(state.micro.figure3).toBe('branch:live');
     expect(state.host).toBe(host);
     const saved = boardHash(state, bootstrap);
     expect(saved).not.toContain('operation=');
     expect(saved).toContain('stat=mean');
+    expect(saved).toContain('mode=native');
     expect(saved).toContain('op=branch');
     expect(saved).toContain('cond=live');
-    expect(saved).toContain('fig3=branch%3Alive');
     expect(applyHash(initialState(bootstrap), saved, bootstrap)).toEqual(state);
     const defaults = applyHash(
       initialState(bootstrap),

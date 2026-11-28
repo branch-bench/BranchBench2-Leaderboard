@@ -306,16 +306,28 @@ export function DataOperations({
       )
         ? first
         : null;
-  if (!columns.length) return null;
+  if (!columns.length) {
+    return (
+      <div className="micro-empty" role="status">
+        <strong>No data-operation records match this selection.</strong>
+        <span>
+          Adjust the system search or filters to view point and range SQL
+          operations.
+        </span>
+      </div>
+    );
+  }
+  const colWidthRem = columns.length <= 3 ? 11.5 : 10.5;
+  const condWidthRem = 11.5;
   return (
     <section className="micro-heatmap data-operations" id="data-operations">
-      <div className="micro-table-tools">
+      <div className="micro-sheet-head">
         <div>
           <h2 id="data-operations-title">Point and range data operations</h2>
-          <p className="table-caption">
-            Leaderboard extension (§4.2 protocol, not in §5.3). Single-client
-            cells report per-call latency and storage overhead; multi-client
-            cells report per-call latency and throughput (ops/s).
+          <p className="micro-op-desc">
+            SQL reads and updates measured outside the eight branch operations.
+            Single-client cells report per-call latency and storage overhead;
+            multi-client cells report per-call latency and throughput (ops/s).
           </p>
           {shared ? (
             <p className="micro-source">
@@ -337,10 +349,16 @@ export function DataOperations({
         remember={{ group: 'micro-all', key: 'data-operations' }}
       >
         <table
-          className="micro-matrix"
+          className="micro-matrix micro-sweep-table"
           aria-labelledby="data-operations-title"
-          style={{ width: `${13 + columns.length * 11}rem` }}
+          style={{ width: `${condWidthRem + columns.length * colWidthRem}rem` }}
         >
+          <colgroup>
+            <col style={{ width: `${condWidthRem}rem` }} />
+            {columns.map((record) => (
+              <col key={record.source} style={{ width: `${colWidthRem}rem` }} />
+            ))}
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">Clients</th>

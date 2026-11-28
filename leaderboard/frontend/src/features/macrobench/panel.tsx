@@ -312,12 +312,9 @@ function EvidencePanel({
       <MetaGrid
         className="facts"
         items={[
-          [
-            'Paper correctness (Table 5)',
-            paperOutcomeText(paperOutcome(attempt)),
-          ],
+          ['Correctness', paperOutcomeText(paperOutcome(attempt))],
           ['Execution mode', branchModeLabel(row.native_only)],
-          [`${branchModeLabel(!row.native_only)} (Table 5)`, otherModeText],
+          [branchModeLabel(!row.native_only), otherModeText],
           ['Runner audit', runnerAudit(attempt)],
           time !== null
             ? ['Wall-clock elapsed', secondsOrMissing(time)]
@@ -352,7 +349,7 @@ function EvidencePanel({
           ],
           ...(storage.measured
             ? ([
-                ['Storage scope (§4.3)', storage.scope ?? 'Not recorded'],
+                ['Storage scope', storage.scope ?? 'Not recorded'],
                 [
                   'Storage before branch deletion',
                   formatBytes(storage.beforeDelete) ?? 'Not measured',
@@ -370,7 +367,7 @@ function EvidencePanel({
                     : 'Not measured',
                 ],
               ] as const)
-            : ([['Storage (§4.3)', 'Not measured']] as const)),
+            : ([['Storage', 'Not measured']] as const)),
           ...(table4
             ? ([
                 ['Recorded adapter support (8 ops)', summarizeTable4(table4)],

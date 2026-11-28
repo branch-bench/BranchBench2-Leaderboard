@@ -217,8 +217,8 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
         {table4 && (
           <p className="fine">
             Recorded adapter support: N = Native, S = Simulated as declared by
-            the adapter. Paper Table 4 marks engines whose native primitive
-            differs from §2.2 semantics with †.
+            the adapter. Engines whose native primitive differs from the
+            benchmark’s operation semantics are marked with †.
           </p>
         )}
         <DetailTable
@@ -322,8 +322,8 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
                 Worker-seconds sum branch and data operation latencies across
                 concurrent workers (excluding retry waits and S3/S4/S6
                 background spine traffic), so they can exceed wall-clock elapsed
-                time. Figure 5 and scenario rankings add S5 spine traffic to S5
-                data ops.
+                time. End-to-end breakdowns and scenario rankings add S5 spine
+                traffic to S5 data ops.
               </p>
             </>
           )}
@@ -331,7 +331,7 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
           items={
             storage.measured
               ? [
-                  ['Storage scope (§4.3)', storage.scope ?? 'Not recorded'],
+                  ['Storage scope', storage.scope ?? 'Not recorded'],
                   [
                     'Storage after setup',
                     formatBytes(storage.afterSetup) ?? 'Not measured',
@@ -355,7 +355,7 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
                         : 'Not measured',
                   ],
                 ]
-              : [['Storage (§4.3)', 'Not measured']]
+              : [['Storage', 'Not measured']]
           }
         />
         {Array.isArray(evidence.stalls) &&
@@ -438,12 +438,12 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
           <span className="status-word">{STATUS_LABELS[kind]}</span>
         </span>
       ),
-      timed !== null ? 'Table 5 correct (✓)' : '',
+      timed !== null ? 'Correct (✓)' : '',
     ],
     [
-      'Paper correctness',
+      'Correctness',
       paperOutcomeText(paperOutcome(attempt)),
-      'Table 5 criteria: completed with no unsupported operations and zero failed invariant checks',
+      'Correctness criteria: completed with no unsupported operations and zero failed invariant checks',
     ],
     [
       'Runner audit',
