@@ -4,8 +4,7 @@ import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
 import { Ramp } from '../../components/marks';
-import { ScrollRegion } from '../../components/scroll-region';
-import { STATUS_LABELS } from '../../domain/status';
+import { OutcomeChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import {
   branchModeLabel,
@@ -222,35 +221,30 @@ function MacroBoard() {
               )}
             </p>
           )}
-          <ScrollRegion
-            label="Agent scenarios: wall-clock elapsed time per system and scenario"
-            remember={{ group: 'macro', key: 'timetable' }}
-          >
-            <Timetable
-              rows={rows}
-              all={records}
-              stats={tableStats}
-              sorted={rank}
-              descending={macro.rankDesc}
-              selected={
-                visibleArchive && archiveId
-                  ? { id: archiveId, key: visibleArchive.scenario }
-                  : result.pick
+          <Timetable
+            rows={rows}
+            all={records}
+            stats={tableStats}
+            sorted={rank}
+            descending={macro.rankDesc}
+            selected={
+              visibleArchive && archiveId
+                ? { id: archiveId, key: visibleArchive.scenario }
+                : result.pick
+            }
+            highlight={hover ?? pin}
+            empty={empty}
+            onSort={sortBy}
+            onOpen={(row, key, opener) => {
+              if ('attempts' in row) {
+                result.open(row, key, opener);
+              } else {
+                const run = row.runs.get(key);
+                if (run) archive.open(run, opener);
               }
-              highlight={hover ?? pin}
-              empty={empty}
-              onSort={sortBy}
-              onOpen={(row, key, opener) => {
-                if ('attempts' in row) {
-                  result.open(row, key, opener);
-                } else {
-                  const run = row.runs.get(key);
-                  if (run) archive.open(run, opener);
-                }
-              }}
-              onHover={setHover}
-            />
-          </ScrollRegion>
+            }}
+            onHover={setHover}
+          />
         </div>
         {visibleArchive && (
           <ArchiveEvidencePanel run={visibleArchive} onClose={archive.close} />
@@ -304,15 +298,7 @@ function MacroBoard() {
                   <span className="na-chip" aria-hidden="true" />
                   <span>No recorded time:</span>
                   {missing.map((kind) => (
-                    <span key={kind} className={`status-chip status-${kind}`}>
-                      <span
-                        className="outcome-mark outcome-fail"
-                        aria-hidden="true"
-                      >
-                        ✗
-                      </span>
-                      <span className="status-word">{STATUS_LABELS[kind]}</span>
-                    </span>
+                    <OutcomeChip key={kind} kind={kind} />
                   ))}
                 </p>
               )}

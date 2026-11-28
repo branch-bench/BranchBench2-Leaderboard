@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
+import { OutcomeMark } from '../../components/status';
 import { branchModeLabel, presetLabel, seconds } from '../../domain/format';
 import { archiveOptions, archiveRows } from './archive-model';
 import { tableRowId } from './board';
@@ -246,13 +247,7 @@ export function WorkflowExplorer() {
                           <span className="result-name">{row.system}</span>
                           <span />
                           <span className="cell-missing rank-status">
-                            <span
-                              className="outcome-mark outcome-fail"
-                              aria-hidden="true"
-                            >
-                              ✗
-                            </span>{' '}
-                            {timetableStatus(row, key)?.label}
+                            <OutcomeMark /> {timetableStatus(row, key)?.label}
                           </span>
                         </li>
                       ))}

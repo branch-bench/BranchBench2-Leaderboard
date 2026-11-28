@@ -2,10 +2,10 @@ import type { CSSProperties } from 'react';
 import { useApp } from '../../app/context';
 import { SystemName } from '../../components/marks';
 import { ScrollRegion } from '../../components/scroll-region';
+import { OutcomeChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
-import { STATUS_LABELS } from '../../domain/status';
 import {
   analysisWorkerTime,
   completion,
@@ -94,12 +94,7 @@ export function WorkflowRanking() {
             </span>
           ) : (
             <span className="rank-status">
-              <span className={`status-chip status-${kind}`}>
-                <span className="outcome-mark outcome-fail" aria-hidden="true">
-                  ✗
-                </span>
-                <span className="status-word">{STATUS_LABELS[kind]}</span>
-              </span>
+              <OutcomeChip kind={kind} />
             </span>
           )}
         </td>

@@ -1,4 +1,8 @@
-import { STATUS_LABELS, type StatusKind } from '../domain/status';
+import {
+  STATUS_LABELS,
+  type MacroStatusKind,
+  type StatusKind,
+} from '../domain/status';
 
 const STATUS_GLYPHS: Readonly<Record<StatusKind, readonly string[]>> = {
   verified: ['m3.5 8.5 3 3 6-7'],
@@ -43,6 +47,48 @@ export function StatusChip({
     <span className={`status-chip status-${kind}`}>
       <StatusIcon kind={kind} />
       <span className="status-word">{word}</span>
+    </span>
+  );
+}
+
+/** The mark of an outcome: a cross unless the result is correct. Its word always stands beside it. */
+export function OutcomeMark({ passed = false }: { passed?: boolean }) {
+  return (
+    <span
+      className={passed ? 'outcome-mark' : 'outcome-mark outcome-fail'}
+      aria-hidden="true"
+    >
+      {passed ? '✓' : '✗'}
+    </span>
+  );
+}
+
+/** A result's outcome as its mark and its word: a check for correct, a cross for every unsuccessful state. */
+export function OutcomeChip({
+  kind,
+  word = STATUS_LABELS[kind],
+}: {
+  kind: MacroStatusKind;
+  word?: string;
+}) {
+  return (
+    <span className={`status-chip status-${kind}`}>
+      <OutcomeMark passed={kind === 'verified'} />
+      <span className="status-word">{word}</span>
+    </span>
+  );
+}
+
+/** An unsuccessful outcome where a measured value would print: the cross, then the drawn status. */
+export function OutcomeStatus({
+  kind,
+}: {
+  kind: Exclude<MacroStatusKind, 'verified'>;
+}) {
+  return (
+    <span className="rank-status">
+      <OutcomeMark />
+      <StatusChip kind={kind} />
     </span>
   );
 }

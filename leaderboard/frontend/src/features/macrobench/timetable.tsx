@@ -1,21 +1,25 @@
 import { clsx } from 'clsx';
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { Heatmap, type HeatmapColumn } from '../../components/heatmap';
 import { SystemName } from '../../components/marks';
+import { OutcomeChip } from '../../components/status';
 import { useTip } from '../../components/tip';
 import { fixed, ordinal } from '../../domain/format';
-import { timetableSeconds, timetableStatus } from './domain';
+import type { HeatmapRow, RecordedHeatCell } from '../../domain/heat';
+import { timetableStatus } from './domain';
 import {
   cellId,
   heatFor,
   rowKey,
   tableRowId,
+  timetableCell,
   type Pick,
   type Stats,
+  type TimetableEntry,
 } from './board';
 import { useCatalog } from './hooks';
+import { useRowSlide } from './row-slide';
 import type { TimetableRow, WorkflowKey } from './types';
-
-const FLIP_MS = 240;
 
 /**
  * Workflows as columns and systems as rows, each time flush right in its column's ColorBrewer class.
@@ -49,227 +53,132 @@ export function Timetable<Row extends TimetableRow>({
 }) {
   const tip = useTip(),
     { keys, workflow } = useCatalog(),
-    heat = heatFor(all, keys);
-  const body = useRef<HTMLTableSectionElement>(null),
-    tops = useRef(new Map<string, number>()),
-    order = useRef(`${sorted}:${descending}`);
-  const ids = rows.map(tableRowId).join();
-  // The row slide needs each row's place before a sort; read them only when the order or the rows change.
-  useLayoutEffect(() => {
-    const now = `${sorted}:${descending}`,
-      reorder = order.current !== now,
-      still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    order.current = now;
-    const next = new Map<string, number>();
-    for (const tr of body.current?.querySelectorAll<HTMLTableRowElement>(
-      'tr[data-id]',
-    ) ?? []) {
-      const id = tr.dataset.id ?? '',
-        before = tops.current.get(id);
-      next.set(id, tr.offsetTop);
-      if (reorder && !still && before !== undefined && before !== tr.offsetTop)
-        tr.animate(
-          [
-            { transform: `translateY(${before - tr.offsetTop}px)` },
-            { transform: 'none' },
-          ],
-          { duration: FLIP_MS, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
-        );
-    }
-    tops.current = next;
-  }, [ids, sorted, descending]);
-  // A reflow, such as a resize or a wrapped name, moves rows without a sort; keep the stored places current.
-  useEffect(() => {
-    const element = body.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => {
-      tops.current = new Map(
-        [...element.querySelectorAll<HTMLTableRowElement>('tr[data-id]')].map(
-          (tr) => [tr.dataset.id ?? '', tr.offsetTop],
+    heat = heatFor(all, keys),
+    order = descending ? 'Slowest first' : 'Fastest first';
+  const table = useRowSlide(
+    `${sorted}:${descending}`,
+    rows.map(tableRowId).join(),
+  );
+
+  const columns = keys.map((key): HeatmapColumn => {
+    const spec = workflow(key),
+      title = `${spec.name} (s)`,
+      on = key === sorted;
+    return {
+      key,
+      label: on
+        ? `${title} ${order.toLowerCase()}. Reverse the order`
+        : `Sort by ${title}`,
+      head: (
+        <>
+          {spec.head.map((line, index) => (
+            <span key={line} className="hd-line">
+              {index > 0 && ' '}
+              {line}
+              {index === spec.head.length - 1 && ' (s)'}
+            </span>
+          ))}
+          {on && (
+            <>
+              {' '}
+              <span className="head-order" aria-hidden="true">
+                {order}
+              </span>
+            </>
+          )}
+        </>
+      ),
+    };
+  });
+
+  const systems = rows.map((row): HeatmapRow<TimetableEntry<Row>> => {
+    const rank = stats[sorted].rank.get(row);
+    return {
+      key: tableRowId(row),
+      head:
+        'attempts' in row ? (
+          <SystemName row={row} />
+        ) : (
+          <span className="nm">{row.system}</span>
         ),
-      );
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <table className="timetable" id="macro-table" aria-labelledby="macro-title">
-      <colgroup>
-        <col className="c-rank" />
-        <col className="c-sys" />
-        {keys.map((key) => (
-          <col key={key} />
-        ))}
-      </colgroup>
-      <thead>
-        <tr>
-          <th scope="col" className="rank">
-            Rank
-          </th>
-          <th scope="col" className="sys">
-            System
-          </th>
-          {keys.map((key) => {
-            const spec = workflow(key),
-              columnTitle = `${spec.name} (s)`,
-              on = key === sorted,
-              order = descending ? 'Slowest first' : 'Fastest first';
-            return (
-              <th
-                key={key}
-                scope="col"
-                className={on ? 'wf plate' : 'wf'}
-                aria-sort={
-                  on ? (descending ? 'descending' : 'ascending') : undefined
-                }
-              >
-                <button
-                  type="button"
-                  className="head-btn"
-                  id={`sort-${key}`}
-                  aria-label={
-                    on
-                      ? `${columnTitle} ${order.toLowerCase()}. Reverse the order`
-                      : `Sort by ${columnTitle}`
-                  }
-                  onClick={() => onSort(key)}
-                >
-                  {spec.head.map((line, index) => (
-                    <span key={line} className="hd-line">
-                      {index > 0 && ' '}
-                      {line}
-                      {index === spec.head.length - 1 && ' (s)'}
-                    </span>
-                  ))}
-                  {on && (
-                    <>
-                      {' '}
-                      <span className="head-order" aria-hidden="true">
-                        {order}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </th>
-            );
-          })}
-        </tr>
-      </thead>
-      <tbody ref={body}>
-        {rows.map((row) => {
-          const id = tableRowId(row),
-            rank = stats[sorted].rank.get(row),
-            noRank =
-              rank === undefined
-                ? `Not ranked: ${timetableStatus(row, sorted)?.label ?? 'Not recorded'}`
-                : undefined;
-          return (
-            <tr
-              key={id}
-              data-id={id}
-              className={
-                clsx(
-                  selected?.id === rowKey(row) && 'picked',
-                  highlight === id && 'hl',
-                ) || undefined
-              }
-              onPointerEnter={() => onHover(id)}
-              onPointerLeave={() => onHover(null)}
-            >
-              <td className="rank" aria-label={noRank} title={noRank}>
-                {rank ?? '—'}
-              </td>
-              <th scope="row" className="sys">
-                {'attempts' in row ? (
-                  <SystemName row={row} />
-                ) : (
-                  <span className="nm">{row.system}</span>
-                )}
-              </th>
-              {keys.map((key) => {
-                const time = timetableSeconds(row, key),
-                  name = workflow(key).name,
-                  open = selected?.id === rowKey(row) && selected.key === key;
-                if (time === null) {
-                  const status = timetableStatus(row, key);
-                  if (!status)
-                    return (
-                      <td key={key} className="tile na">
-                        <span className="cell" aria-label="Not recorded">
-                          —
-                        </span>
-                      </td>
-                    );
-                  const { kind, reason, label } = status;
-                  return (
-                    <td key={key} className="tile na">
-                      <button
-                        type="button"
-                        className={open ? 'cell sel' : 'cell'}
-                        id={cellId(row, key)}
-                        aria-label={`${row.system}, ${name}: ${label}${reason ? `. ${reason}` : ''}`}
-                        onClick={(event) =>
-                          onOpen(row, key, event.currentTarget)
-                        }
-                        {...tip.target(() => (
-                          <>
-                            <b>
-                              {row.system}, {name}
-                            </b>
-                            {label}.{reason ? ` ${reason}` : ''}
-                          </>
-                        ))}
-                      >
-                        <span className={`status-chip status-${kind}`}>
-                          <span
-                            className="outcome-mark outcome-fail"
-                            aria-hidden="true"
-                          >
-                            ✗
-                          </span>
-                          <span className="status-word">{label}</span>
-                        </span>
-                      </button>
-                    </td>
-                  );
-                }
-                const place = stats[key].rank.get(row) ?? 0,
-                  of = stats[key].timed.length,
-                  level = heat[key]?.level(time),
-                  fast = time === heat[key]?.fastest;
-                return (
-                  <td key={key} className={level ? `tile h${level}` : 'tile'}>
-                    <button
-                      type="button"
-                      className={clsx('cell', fast && 'fast', open && 'sel')}
-                      id={cellId(row, key)}
-                      aria-label={`${row.system}, ${name}: ${fixed(time)} seconds, ${ordinal(place)} of ${of}`}
-                      onClick={(event) => onOpen(row, key, event.currentTarget)}
-                      {...tip.target(() => (
-                        <>
-                          <b>
-                            {row.system}, {name}
-                          </b>
-                          {fixed(time)} s, {ordinal(place)} of {of}
-                        </>
-                      ))}
-                    >
-                      {fixed(time)}
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
-          );
-        })}
-        {!rows.length && (
-          <tr>
-            <td className="empty" colSpan={keys.length + 2}>
-              {empty}
-            </td>
-          </tr>
+      rank:
+        rank === undefined
+          ? {
+              kind: 'unranked',
+              reason: `Not ranked: ${timetableStatus(row, sorted)?.label ?? 'Not recorded'}`,
+            }
+          : { kind: 'ranked', place: rank },
+      cells: keys.map((key) => timetableCell(row, key, heat[key])),
+    };
+  });
+
+  /** The control of one result: its time, or the outcome that stands in place of one. It opens the evidence. */
+  const control = (
+    cell: RecordedHeatCell<TimetableEntry<Row>>,
+    open: boolean,
+  ) => {
+    const entry = cell.subject,
+      { row, key } = entry,
+      title = `${row.system}, ${workflow(key).name}`,
+      place = `${ordinal(stats[key].rank.get(row) ?? 0)} of ${stats[key].timed.length}`,
+      reason = 'status' in entry && entry.status.reason;
+    // The spoken label and the tooltip say the same thing, each in its own wording.
+    const [spoken, shown] =
+      'time' in entry
+        ? [
+            `${fixed(entry.time)} seconds, ${place}`,
+            `${fixed(entry.time)} s, ${place}`,
+          ]
+        : [
+            `${entry.status.label}${reason ? `. ${reason}` : ''}`,
+            `${entry.status.label}.${reason ? ` ${reason}` : ''}`,
+          ];
+    return (
+      <button
+        type="button"
+        className={clsx(
+          'cell',
+          cell.kind === 'value' && cell.fastest && 'fast',
+          open && 'sel',
         )}
-      </tbody>
-    </table>
+        id={cellId(row, key)}
+        aria-label={`${title}: ${spoken}`}
+        onClick={(event) => onOpen(row, key, event.currentTarget)}
+        {...tip.target(() => (
+          <>
+            <b>{title}</b>
+            {shown}
+          </>
+        ))}
+      >
+        {'time' in entry ? (
+          fixed(entry.time)
+        ) : (
+          <OutcomeChip kind={entry.status.kind} word={entry.status.label} />
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <Heatmap
+      variant="timetable"
+      regionLabel="Agent scenarios: wall-clock elapsed time per system and scenario"
+      remember={{ group: 'macro', key: 'timetable' }}
+      id="macro-table"
+      aria-labelledby="macro-title"
+      tableRef={table}
+      corner="System"
+      columns={columns}
+      sort={{ key: sorted, descending, onSort }}
+      groups={[{ key: 'systems', rows: systems }]}
+      isSelected={({ row, key }) =>
+        selected?.id === rowKey(row) && selected.key === key
+      }
+      highlight={highlight}
+      onHighlight={onHover}
+      empty={empty}
+      renderCell={control}
+    />
   );
 }

@@ -1,5 +1,6 @@
 import { useApp } from '../../app/context';
 import { ExcludedRuns } from '../../components/excluded';
+import { OutcomeChip } from '../../components/status';
 import { STATUS_RULES } from './domain';
 
 const CREDENTIAL_PATTERN = /credential|secret/i;
@@ -116,54 +117,25 @@ export function MacroMethodology() {
           <dl className="status-rules" id="status-rules">
             <div>
               <dt>
-                <span className="status-chip status-verified">
-                  <span className="outcome-mark" aria-hidden="true">
-                    ✓
-                  </span>
-                  <span className="status-word">Correct</span>
-                </span>
+                <OutcomeChip kind="verified" />
               </dt>
               <dd>{STATUS_RULES.verified}</dd>
             </div>
             <div>
               <dt>
-                <span className="status-chip status-failed">
-                  <span
-                    className="outcome-mark outcome-fail"
-                    aria-hidden="true"
-                  >
-                    ✗
-                  </span>
-                  <span className="status-word">Failed</span>
-                </span>
+                <OutcomeChip kind="failed" />
               </dt>
               <dd>{STATUS_RULES.failed}</dd>
             </div>
             <div>
               <dt>
-                <span className="status-chip status-unsupported">
-                  <span
-                    className="outcome-mark outcome-fail"
-                    aria-hidden="true"
-                  >
-                    ✗
-                  </span>
-                  <span className="status-word">Unsupported</span>
-                </span>
+                <OutcomeChip kind="unsupported" />
               </dt>
               <dd>{STATUS_RULES.unsupported}</dd>
             </div>
             <div>
               <dt>
-                <span className="status-chip status-timed_out">
-                  <span
-                    className="outcome-mark outcome-fail"
-                    aria-hidden="true"
-                  >
-                    ✗
-                  </span>
-                  <span className="status-word">Timed out</span>
-                </span>
+                <OutcomeChip kind="timed_out" />
               </dt>
               <dd>{STATUS_RULES.timed_out}</dd>
             </div>

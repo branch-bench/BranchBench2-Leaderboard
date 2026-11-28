@@ -1,5 +1,10 @@
-import { heatColumn, type HeatColumn } from '../../domain/heat';
-import { groupStats, timetableSeconds } from './domain';
+import {
+  heatColumn,
+  valueCell,
+  type HeatCell,
+  type HeatColumn,
+} from '../../domain/heat';
+import { groupStats, timetableSeconds, timetableStatus } from './domain';
 import type { MacroRecord, TimetableRow, WorkflowKey } from './types';
 
 export type Stats<Row extends TimetableRow = MacroRecord> = ReturnType<
@@ -34,6 +39,29 @@ export const heatFor = (
       heatColumn(rows.map((row) => timetableSeconds(row, key))),
     ]),
   );
+
+/** What one timetable cell opens: a row's result in one workflow, as its time or as the outcome in place of one. */
+export type TimetableEntry<Row extends TimetableRow> =
+  | { readonly row: Row; readonly key: WorkflowKey; readonly time: number }
+  | {
+      readonly row: Row;
+      readonly key: WorkflowKey;
+      readonly status: NonNullable<ReturnType<typeof timetableStatus>>;
+    };
+
+/** One timetable cell: a time on its workflow's heat scale, an outcome without a time, or no record. */
+export function timetableCell<Row extends TimetableRow>(
+  row: Row,
+  key: WorkflowKey,
+  heat: HeatColumn,
+): HeatCell<TimetableEntry<Row>> {
+  const time = timetableSeconds(row, key);
+  if (time !== null) return valueCell({ row, key, time }, time, heat);
+  const status = timetableStatus(row, key);
+  return status
+    ? { kind: 'na', subject: { row, key, status } }
+    : { kind: 'missing' };
+}
 
 /** Rows ranked by one workflow's completion time, then the rows without a verified attempt by name. */
 export function orderBy<Row extends TimetableRow>(
