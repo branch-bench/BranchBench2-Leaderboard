@@ -7,6 +7,7 @@ import {
   type RecordFilters,
 } from '../domain/filter';
 import { hostsFor } from '../domain/host';
+import { archiveOptions } from '../features/macrobench/archive-model';
 import { workflowKeys } from '../features/macrobench/definitions';
 import { macroSelection } from '../features/macrobench/selection';
 import type { AppState, MacroState, MicroState, ViewName } from './state';
@@ -119,7 +120,25 @@ export function applyHash(
           ? { ...state.macro, workflow: params.workflow }
           : state.macro,
       };
-    case 'agent-workflows':
+    case 'agent-workflows': {
+      const macro = readMacro(state.macro, params, bootstrap, state.host);
+      const archive = archiveOptions(bootstrap).find(
+        (option) => option.value === params.source,
+      );
+      const savedCampaign = params.host === state.host || params.campaign;
+      return {
+        ...state,
+        suite: 'macro',
+        macro: {
+          ...macro,
+          archive:
+            archive?.value ??
+            (params.source === 'leaderboard' || savedCampaign
+              ? ''
+              : macro.archive),
+        },
+      };
+    }
     case 'ranking':
       return {
         ...state,
@@ -153,7 +172,16 @@ export function boardHash(
   };
   const { macro } = state,
     shown = state[state.suite];
+  const defaultHost = hostsFor(bootstrap)[0]?.[0];
+  const defaultArchive = archiveOptions(bootstrap)[0]?.value;
   if (state.suite === 'macro') {
+    if (
+      path === 'agent-workflows' &&
+      defaultArchive &&
+      (macro.archive !== defaultArchive || state.host !== defaultHost)
+    ) {
+      add('source', macro.archive || 'leaderboard');
+    }
     add(
       'workflow',
       macro.rank !== workflowKeys(bootstrap.macroSuite.scenarios)[0] &&
@@ -181,7 +209,7 @@ export function boardHash(
           .join(','),
       ]);
   }
-  add('host', state.host !== hostsFor(bootstrap)[0]?.[0] && state.host);
+  add('host', state.host !== defaultHost && state.host);
   add(
     'comparison',
     state.suite === 'macro' &&

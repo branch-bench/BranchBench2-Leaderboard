@@ -47,6 +47,11 @@ test('shows only the paper branch operations and engine condition grid', async (
     name: 'Branching operation costs',
   });
   const headers = heatmap.getByRole('columnheader');
+  await expect(
+    headers
+      .filter({ hasText: '10 timed repetitions after 3 warm-ups' })
+      .first(),
+  ).toBeVisible();
   await expect(headers.nth(0)).toHaveAccessibleName('Condition');
   await expect(headers.nth(1)).toHaveAccessibleName(
     /Dolt v1.0, Simulation enabled/,
@@ -138,7 +143,7 @@ test('switches every latency between the median and the mean of the same timed r
   await expect(sidebar).toContainText('Median latency10 ms');
   await expect(sidebar).toContainText('Mean latency20 ms');
   await expect(view.locator('.table-caption').first()).toContainText(
-    'Each cell shows mean latency.',
+    'Each cell shows mean latency from one run per condition.',
   );
 });
 

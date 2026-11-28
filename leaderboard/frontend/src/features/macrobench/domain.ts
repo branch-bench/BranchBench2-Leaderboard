@@ -9,6 +9,7 @@ import type {
   MacroGroup,
   MacroRecord,
   StackSummary,
+  TimetableRow,
   WorkflowKey,
 } from './types';
 
@@ -263,6 +264,15 @@ export function evidenceOutcome(evidence: Attempt['evidence']): PaperOutcome {
     : 'incomplete';
 }
 
+/** Archive previews can use only the recorded engine outcome, not runner verification. */
+export function timetableSeconds(row: TimetableRow, key: WorkflowKey) {
+  if ('attempts' in row) return completion(row, key);
+  const run = row.runs.get(key);
+  return run && evidenceOutcome(run.evidence) === 'met'
+    ? run.elapsed_sec
+    : null;
+}
+
 export const statusKind = (attempt: Attempt): StatusKind => {
   const status = attempt.outcome.status;
   if (status === 'incomplete' && unsupportedOps(attempt.evidence).length)
@@ -299,11 +309,14 @@ export const groupsOf = (
       (a, b) => b.rows.length - a.rows.length || a.group.localeCompare(b.group),
     );
 
-/** One workflow's verified times among the rows, fastest first, with competition ranks. */
-export function groupStats(rows: readonly MacroRecord[], key: WorkflowKey) {
+/** One workflow's shown times, fastest first, with competition ranks. */
+export function groupStats<Row extends TimetableRow>(
+  rows: readonly Row[],
+  key: WorkflowKey,
+) {
   const timed = rows
     .flatMap((campaign) => {
-      const time = completion(campaign, key);
+      const time = timetableSeconds(campaign, key);
       return time === null ? [] : [{ campaign, time }];
     })
     .sort((a, b) => a.time - b.time);

@@ -60,7 +60,7 @@ export interface MacroRecord extends PublishedRecord {
 
 /**
  * One run of an imported archive: a summary the engine wrote on its own, without the leaderboard runner. It has
- * no hardware, database version, engine revision or cleanup verdict, and so no rank.
+ * no hardware, database version, engine revision or cleanup verdict.
  */
 export interface ArchiveRun {
   readonly archive: string;
@@ -74,6 +74,14 @@ export interface ArchiveRun {
   /** The recorded reasons the leaderboard cannot verify the run. */
   readonly unverified: readonly string[];
 }
+
+export interface ArchiveRow {
+  readonly id: string;
+  readonly system: string;
+  readonly runs: ReadonlyMap<WorkflowKey, ArchiveRun>;
+}
+
+export type TimetableRow = MacroRecord | ArchiveRow;
 
 export interface VerbRepetition {
   readonly status?: string;

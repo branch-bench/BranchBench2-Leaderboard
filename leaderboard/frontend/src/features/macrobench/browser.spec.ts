@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   installMacroFixture,
+  macroArchiveFixture,
   macroFixture,
   replaceMacroFixture,
   type MacroFixture,
@@ -334,7 +335,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
   await expect(table.locator('#matrix-search')).toHaveCount(1);
   await expect(table.locator('#matrix-filter-toggle')).toHaveCount(1);
   await expect(table.locator('.table-caption')).toHaveText(
-    'Completion time in seconds. The table shows a time only when every expected work unit and applicable correctness check passes.',
+    'Wall-clock completion time in seconds. One run per system and workflow, from the latest matching campaign by default. Only verified results receive a time.',
   );
   const bounds = async () => {
     const [head, pair, tbl] = await Promise.all([
@@ -774,7 +775,7 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
   await expect(head.locator('.head-order')).toHaveText('Fastest first');
   await expect(plate).toHaveAttribute('aria-sort', 'ascending');
   await expect(head).toHaveAccessibleName(
-    'Operations agent, sorted fastest first. Reverse the order',
+    'Operations agent fastest first. Reverse the order',
   );
   await expect(head).toBeFocused();
   await expect(page.locator('#p-title')).toHaveText('Operations agent');
@@ -795,7 +796,7 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
   await expect(plate).toHaveAttribute('aria-sort', 'descending');
   await expect(head.locator('.head-order')).toHaveText('Slowest first');
   await expect(head).toHaveAccessibleName(
-    'Operations agent, sorted slowest first. Reverse the order',
+    'Operations agent slowest first. Reverse the order',
   );
   await expect(page).toHaveURL(/order=desc/);
   const descending = await order();
@@ -894,64 +895,48 @@ test('moving between the board and the ranking view focuses the page heading', a
   await expect(heading).toBeFocused();
 });
 
-test('lists imported engine runs apart from the board, without rank, with their original files', async ({
+test('uses the production timetable and color scale for the local BB2 archive', async ({
   page,
 }) => {
+  await useFixture(page, (fixture) => ({
+    ...fixture,
+    macroArchive: macroArchiveFixture,
+  }));
   await page.goto('/#agent-workflows');
-  const archive = page.locator('#macro-archive');
+  const table = page.locator('#macro-table');
+  await expect(table).toBeVisible();
+  await expect(page.locator('#macro-view table')).toHaveCount(1);
   await expect(
-    archive.getByRole('heading', { name: 'Imported engine runs' }),
+    page.getByText('BB2 archive preview', { exact: true }),
   ).toBeVisible();
-  await expect(archive).toContainText(
-    'These runs did not go through the leaderboard runner, so the leaderboard has not verified them and they have no rank.',
+  await expect(page.locator('#macro-view .table-caption')).toContainText(
+    'one archived run per system and workflow',
   );
-  await expect(archive).toContainText(
-    'Their files record no hardware, database version or engine revision.',
-  );
-  await expect(archive).toContainText('Every run is in simulation mode.');
-  const table = archive.getByRole('table', { name: 'Imported engine runs' });
-  await expect(table.getByRole('rowheader')).toHaveText([
-    /^Dolt\s*macro_20261110$/,
-    /^Neon\s*macro_20261110$/,
-  ]);
-  // An imported system is not a row of the leaderboard itself.
-  await expect(page.locator('#macro-table')).not.toContainText('Neon');
-  await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
-  await expect(table.locator('.rank, .h1, .h2, .h3, .h4, .h5')).toHaveCount(0);
-  // A workflow the archive does not hold is a dash.
+  await expect(table.getByRole('rowheader')).toHaveCount(3);
   await expect(
-    table.getByRole('row', { name: /Neon/ }).locator('td.missing'),
-  ).toHaveCount(5);
+    page.getByRole('heading', { name: 'Imported engine runs' }),
+  ).toHaveCount(0);
+  const dolt = table.getByRole('button', {
+    name: /Dolt, Operations agent: 550\.250 seconds/,
+  });
+  const doltgres = table.getByRole('button', {
+    name: /Doltgres, Operations agent: 310\.250 seconds/,
+  });
   const failed = table.getByRole('button', {
-    name: /Neon, Operations agent: 108\.125 s Failed invariant: 8 of 10 passed \(imported run without rank\)/,
+    name: /Neon, Operations agent: Failed invariant/,
   });
-  await expect(failed).toContainText('Failed invariant: 8 of 10 passed');
-  const cell = table.getByRole('button', {
-    name: /Dolt, Operations agent: 550\.250 s 10 of 10 passed \(imported run without rank\)/,
-  });
-  await expect(cell).toContainText('550.250 s');
-  await expect(cell).toContainText('10 of 10 passed');
-  await cell.click();
-  const sidebar = page.locator('.pair.ev.micro-evidence');
+  await expect(dolt.locator('..')).toHaveClass(/\bh1\b/);
+  await expect(doltgres.locator('..')).toHaveClass(/\bh5\b/);
+  await expect(failed.locator('..')).toHaveClass('tile na');
+  await expect(
+    table.getByRole('row', { name: /Neon/ }).locator('td.na'),
+  ).toHaveCount(6);
+  await dolt.click();
+  const sidebar = page.locator('section.pair.ev');
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
-  await expect(sidebar).toContainText('550.250s');
-  await expect(sidebar).toContainText(
-    'Wall-clock elapsed time, as the engine recorded it. It has no rank.',
-  );
-  await expect(sidebar).toContainText('Paper correctness (Table 5)Met');
-  await expect(sidebar).toContainText('Leaderboard verificationNot verified');
+  await expect(sidebar).toContainText('Recorded wall-clock elapsed time');
   await expect(sidebar).toContainText('Invariant checks10 of 10 passed');
-  await expect(sidebar).toContainText(
-    'Branch operations measured9 successful calls',
-  );
   await expect(sidebar).toContainText('ModeSimulation enabled');
-  await expect(sidebar).toContainText('HardwareNot recorded');
-  await expect(sidebar).toContainText('Database versionNot recorded');
-  await expect(sidebar).toContainText('Engine revisionNot recorded');
-  await sidebar.getByText('Why the leaderboard cannot verify it (2)').click();
-  await expect(sidebar).toContainText(
-    'logical work counters are missing, negative or expect no work',
-  );
   await expect(
     sidebar.getByRole('link', { name: /Original engine summary JSON/ }),
   ).toHaveAttribute(
@@ -960,29 +945,23 @@ test('lists imported engine runs apart from the board, without rank, with their 
   );
   await page.keyboard.press('Escape');
   await expect(sidebar).toHaveCount(0);
-  await expect(cell).toBeFocused();
-  // The page shows one evidence sidebar at a time, whichever table opened it.
-  const boardCell = page.locator('#macro-table tbody button').first();
-  const leftCell = table.getByRole('button', {
-    name: /Dolt, Agentic RL environment: 730\.500 s/,
-  });
-  await boardCell.click();
-  await expect(page.locator('#p-title')).toBeFocused();
-  await leftCell.click();
-  await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
-  await expect(sidebar).toContainText('730.500s');
-  await expect(page.locator('.pair.ev')).toHaveCount(1);
-  await expect(page.locator('body')).toHaveClass(/has-ev/);
-  await boardCell.click();
-  await expect(page.locator('#p-title')).toBeFocused();
-  await expect(sidebar).toHaveCount(0);
-  await expect(page.locator('.pair.ev')).toHaveCount(1);
-  await expect(page.locator('body')).toHaveClass(/has-ev/);
+  await expect(dolt).toBeFocused();
+  await failed.click();
+  await expect(sidebar).toContainText('Invariant checks8 of 10 passed');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.pair.ev')).toHaveCount(0);
-  await expect(page.locator('body')).not.toHaveClass(/has-ev/);
+
+  const source = page.locator('#hardware-controls [role="combobox"]');
+  await source.click();
+  await page.getByRole('option', { name: /AMD EPYC, 8 logical CPUs/ }).click();
+  await expect(table.locator('tbody tr')).toHaveCount(8);
+  await expect(page).toHaveURL(/source=leaderboard/);
+  await page.reload();
+  await expect(table.locator('tbody tr')).toHaveCount(8);
+  await source.click();
+  await page.getByRole('option', { name: /BB2 archive/ }).click();
+  await expect(table.getByRole('rowheader')).toHaveCount(3);
   expect(
-    (await new AxeBuilder({ page }).include('#macro-archive').analyze())
+    (await new AxeBuilder({ page }).include('#macro-view').analyze())
       .violations,
   ).toEqual([]);
 });

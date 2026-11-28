@@ -1,7 +1,5 @@
-import { useApp } from '../../app/context';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
-import { ScrollRegion } from '../../components/scroll-region';
 import { fixed, fmt } from '../../domain/format';
 import { Disclosure } from './attempt';
 import {
@@ -13,34 +11,9 @@ import {
   unsupportedOps,
 } from './domain';
 import { useCatalog } from './hooks';
-import type { ArchiveRun, WorkflowKey } from './types';
+import type { ArchiveRun } from './types';
 
 const NOT_RECORDED = 'Not recorded';
-const runKey = (run: ArchiveRun) => run.source;
-const cellId = (run: ArchiveRun) =>
-  `archive-cell-${encodeURIComponent(run.source)}`;
-
-/** One row per system of one archive, with its runs by workflow. */
-function archiveRows(runs: readonly ArchiveRun[]) {
-  const rows = new Map<
-    string,
-    { archive: string; system: string; runs: Map<WorkflowKey, ArchiveRun> }
-  >();
-  for (const run of runs) {
-    const key = `${run.archive}\u0000${run.system}`;
-    if (!rows.has(key))
-      rows.set(key, {
-        archive: run.archive,
-        system: run.system,
-        runs: new Map(),
-      });
-    rows.get(key)!.runs.set(run.scenario, run);
-  }
-  return [...rows.values()].sort(
-    (a, b) =>
-      a.archive.localeCompare(b.archive) || a.system.localeCompare(b.system),
-  );
-}
 
 const checksText = (run: ArchiveRun) => {
   const checks = checkCounts(run.evidence);
@@ -50,7 +23,7 @@ const checksText = (run: ArchiveRun) => {
 };
 
 /** The evidence of one imported run: what its summary file holds, and what it does not. */
-function ArchiveEvidencePanel({
+export function ArchiveEvidencePanel({
   run,
   onClose,
 }: {
@@ -81,7 +54,7 @@ function ArchiveEvidencePanel({
               {run.system}
             </h2>
             <p>
-              {workflow(run.scenario).name}, imported run of {run.archive}
+              {workflow(run.scenario).name} · BB2 archive {run.archive}
             </p>
           </div>
           <div className="reading">
@@ -89,14 +62,7 @@ function ArchiveEvidencePanel({
               {fixed(run.elapsed_sec)}
               <span className="unit">s</span>
             </span>
-            <span className="r">
-              Wall-clock elapsed time, as the engine recorded it. It has no
-              rank.
-            </span>
-            <span className="n">
-              Historical evidence. The leaderboard did not run or verify this
-              run.
-            </span>
+            <span className="r">Recorded wall-clock elapsed time</span>
           </div>
           <MetaGrid
             className="facts"
@@ -158,115 +124,6 @@ function ArchiveEvidencePanel({
           </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-/**
- * Imported engine runs in a table of their own, below the leaderboard. The runs have no recorded hardware, so the
- * table has no rank, no shading and no host: it shows each run as its file records it. The view owns the open run,
- * because the page shows one evidence sidebar at a time.
- */
-export function HistoricalArchive({
-  selection,
-  onOpen: open,
-  onClose: close,
-}: {
-  selection: ArchiveRun | null;
-  onOpen: (run: ArchiveRun, opener: HTMLButtonElement) => void;
-  onClose: () => void;
-}) {
-  const { bootstrap } = useApp(),
-    { keys, workflow } = useCatalog(),
-    rows = archiveRows(bootstrap.macroArchive);
-  if (!rows.length) return null;
-  const modes = new Set(
-    bootstrap.macroArchive.map((run) => run.evidence.native_only),
-  );
-  return (
-    <section className="macro-archive" id="macro-archive">
-      <div className="t-head">
-        <h2 id="macro-archive-title">Imported engine runs</h2>
-        <p>
-          Historical evidence, apart from the leaderboard. These runs did not go
-          through the leaderboard runner, so the leaderboard has not verified
-          them and they have no rank. Their files record no hardware, database
-          version or engine revision.
-          {modes.size === 1 && modes.has(false)
-            ? ' Every run is in simulation mode.'
-            : ''}
-        </p>
-      </div>
-      <ScrollRegion
-        label="Imported engine runs: elapsed seconds and invariant result"
-        remember={{ group: 'macro', key: 'archive' }}
-      >
-        <table className="archive-t" aria-labelledby="macro-archive-title">
-          <thead>
-            <tr>
-              <th scope="col" className="sys">
-                System
-              </th>
-              {keys.map((key) => (
-                <th scope="col" key={key}>
-                  {workflow(key).head.join(' ')}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={`${row.archive}-${row.system}`}>
-                <th scope="row" className="sys">
-                  {row.system}
-                  <small>{row.archive}</small>
-                </th>
-                {keys.map((key) => {
-                  const run = row.runs.get(key);
-                  if (!run)
-                    return (
-                      <td key={key} className="missing">
-                        <span aria-label="Not recorded">—</span>
-                      </td>
-                    );
-                  const outcome = evidenceOutcome(run.evidence);
-                  return (
-                    <td key={key}>
-                      <button
-                        type="button"
-                        id={cellId(run)}
-                        className={`archive-cell${selection && runKey(selection) === runKey(run) ? ' sel' : ''}`}
-                        aria-expanded={
-                          (selection !== null &&
-                            runKey(selection) === runKey(run)) ||
-                          undefined
-                        }
-                        onClick={(event) => open(run, event.currentTarget)}
-                      >
-                        <span className="sr-only">
-                          {run.system}, {workflow(key).name}:{' '}
-                        </span>
-                        <strong>
-                          {fixed(run.elapsed_sec)} <span>s</span>
-                        </strong>{' '}
-                        <small className={outcome === 'met' ? '' : 'warn'}>
-                          {outcome === 'met'
-                            ? checksText(run)
-                            : `${PAPER_OUTCOMES[outcome]}: ${checksText(run)}`}
-                        </small>
-                        <span className="sr-only">
-                          (imported run without rank)
-                        </span>
-                      </button>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ScrollRegion>
-      {selection && <ArchiveEvidencePanel run={selection} onClose={close} />}
     </section>
   );
 }

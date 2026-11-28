@@ -1,11 +1,11 @@
-"""Imported engine runs: historical evidence listed apart from the leaderboard's records.
+"""Imported engine summaries for the local Macrobenchmark heatmap.
 
 An archive is a folder of macrobenchmark summaries that the engine wrote on its
 own, at <board>/archive/macro/<archive>/<backend>/<run>_e2e_stats.json. No
 leaderboard runner made these runs. The engine does not record the hardware, the
 database version, its own revision or a cleanup verdict, so an archive has none,
-and nothing here adds one. The page lists the runs in a table of their own: the
-elapsed seconds and the invariant result of each run, without a rank.
+and nothing here adds one. The heatmap preview uses the recorded elapsed time
+and correctness checks without using the runs for official results.
 
 Only what a summary file holds is read. Its Parquet trace is not needed and is
 not copied to the site.
@@ -76,7 +76,7 @@ def build_archive(board: Path = BOARD) -> tuple[list[dict], list[dict]]:
             "scenario": raw["scenario"],
             "elapsed_sec": raw["elapsed_sec"],
             "evidence": evidence,
-            # The recorded reasons this run has no rank, the missing provenance first.
+            # The archive lacks runner verification, regardless of its recorded checks.
             "unverified": [NO_PROVENANCE, *evidence_problems(evidence)],
         })
     return runs, excluded

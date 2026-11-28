@@ -1,8 +1,10 @@
 import { heatColumn, type HeatColumn } from '../../domain/heat';
-import { completion, groupStats } from './domain';
-import type { MacroRecord, WorkflowKey } from './types';
+import { groupStats, timetableSeconds } from './domain';
+import type { MacroRecord, TimetableRow, WorkflowKey } from './types';
 
-export type Stats = ReturnType<typeof groupStats>;
+export type Stats<Row extends TimetableRow = MacroRecord> = ReturnType<
+  typeof groupStats<Row>
+>;
 
 /** One open result: a system's attempt at one workflow. */
 export interface Pick {
@@ -10,34 +12,35 @@ export interface Pick {
   readonly key: WorkflowKey;
 }
 
-const byName = (a: MacroRecord, b: MacroRecord) =>
-  a.system.localeCompare(b.system) || a.machine.localeCompare(b.machine);
+const byName = (a: TimetableRow, b: TimetableRow) =>
+  a.system.localeCompare(b.system) ||
+  ('attempts' in a && 'attempts' in b ? a.machine.localeCompare(b.machine) : 0);
 
 /** Ranks per workflow among the rows of one comparison; ties share a rank. */
-export const statsFor = (
-  rows: readonly MacroRecord[],
+export const statsFor = <Row extends TimetableRow>(
+  rows: readonly Row[],
   keys: readonly WorkflowKey[],
-): Readonly<Record<WorkflowKey, Stats>> =>
+): Readonly<Record<WorkflowKey, Stats<Row>>> =>
   Object.fromEntries(keys.map((key) => [key, groupStats(rows, key)]));
 
 /** The ColorBrewer scale of each workflow column among the rows of one comparison. */
 export const heatFor = (
-  rows: readonly MacroRecord[],
+  rows: readonly TimetableRow[],
   keys: readonly WorkflowKey[],
 ): Readonly<Record<WorkflowKey, HeatColumn>> =>
   Object.fromEntries(
     keys.map((key) => [
       key,
-      heatColumn(rows.map((row) => completion(row, key))),
+      heatColumn(rows.map((row) => timetableSeconds(row, key))),
     ]),
   );
 
 /** Rows ranked by one workflow's completion time, then the rows without a verified attempt by name. */
-export function orderBy(
-  rows: readonly MacroRecord[],
-  stats: Stats,
+export function orderBy<Row extends TimetableRow>(
+  rows: readonly Row[],
+  stats: Stats<Row>,
   descending = false,
-): readonly MacroRecord[] {
+): readonly Row[] {
   const member = new Set(rows),
     timed = stats.timed
       .map((value) => value.campaign)
@@ -49,10 +52,14 @@ export function orderBy(
 }
 
 /** A system's place in one comparison, kept when another run of it is chosen for the board. */
-export const rowKey = (row: MacroRecord) => `${row.folder}/${row.machine}`;
+export const rowKey = (row: TimetableRow) =>
+  'attempts' in row ? `${row.folder}/${row.machine}` : row.id;
 
-export const cellId = (row: MacroRecord, key: WorkflowKey) =>
-  `cell-${row.campaign_id}-${key}`;
+export const tableRowId = (row: TimetableRow) =>
+  'attempts' in row ? row.campaign_id : row.id;
+
+export const cellId = (row: TimetableRow, key: WorkflowKey) =>
+  `cell-${tableRowId(row)}-${key}`;
 
 const WORDS = [
   'no',

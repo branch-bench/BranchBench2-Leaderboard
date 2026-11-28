@@ -5,7 +5,13 @@ import { activeFilterCount } from '../domain/filter';
 import { useApp } from './context';
 
 /** Search and filters for the active leaderboard suite. */
-export function BoardControls({ children }: { children?: ReactNode }) {
+export function BoardControls({
+  children,
+  showFilters = true,
+}: {
+  children?: ReactNode;
+  showFilters?: boolean;
+}) {
   const { state, dispatch } = useApp(),
     { suite } = state,
     { search, filters, filtersOpen } = state[suite],
@@ -27,20 +33,22 @@ export function BoardControls({ children }: { children?: ReactNode }) {
             }
           />
         </label>
-        <button
-          type="button"
-          className="btn line"
-          id="matrix-filter-toggle"
-          aria-expanded={filtersOpen}
-          aria-controls={`${suite}-filters`}
-          onClick={() => dispatch({ type: 'toggleFilters', suite })}
-        >
-          <Icon kind="filters" />
-          Filters
-          {active > 0 && <span className="count">{active}</span>}
-        </button>
+        {showFilters && (
+          <button
+            type="button"
+            className="btn line"
+            id="matrix-filter-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls={`${suite}-filters`}
+            onClick={() => dispatch({ type: 'toggleFilters', suite })}
+          >
+            <Icon kind="filters" />
+            Filters
+            {active > 0 && <span className="count">{active}</span>}
+          </button>
+        )}
       </div>
-      {filtersOpen && (
+      {showFilters && filtersOpen && (
         <FilterChips
           id={`${suite}-filters`}
           chipPrefix={`${suite}-`}

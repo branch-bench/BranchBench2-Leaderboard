@@ -1,6 +1,7 @@
 import type { Bootstrap } from '../data/types';
 import { filtersFor, type RecordFilters } from '../domain/filter';
 import { hostsFor } from '../domain/host';
+import { archiveOptions } from '../features/macrobench/archive-model';
 import { workflowKeys } from '../features/macrobench/definitions';
 import type { WorkflowKey } from '../features/macrobench/types';
 import { applyHash } from './routes';
@@ -16,6 +17,8 @@ interface Narrowing {
   readonly filtersOpen: boolean;
 }
 export interface MacroState extends Narrowing {
+  /** A local archive selected in place of the verified campaign data. */
+  readonly archive: string;
   /** The comparison group shown on the host. */
   readonly comparison: string;
   /** The workflow that sorts the timetable and that the ranking view shows. */
@@ -36,10 +39,12 @@ export interface AppState {
 
 export function initialState(bootstrap: Bootstrap): AppState {
   const workflow = workflowKeys(bootstrap.macroSuite.scenarios)[0];
+  const archive = archiveOptions(bootstrap)[0]?.value ?? '';
   return {
     host: hostsFor(bootstrap)[0]?.[0] ?? '',
-    suite: bootstrap.macroCampaigns.length ? 'macro' : 'micro',
+    suite: archive || bootstrap.macroCampaigns.length ? 'macro' : 'micro',
     macro: {
+      archive,
       search: '',
       filters: filtersFor(bootstrap.macroCampaigns),
       filtersOpen: false,
@@ -63,6 +68,7 @@ export type AppAction =
   | { readonly type: 'suite'; readonly suite: SuiteName }
   /** Another host starts from its own default comparison, newest runs and first pages. */
   | { readonly type: 'host'; readonly host: string }
+  | { readonly type: 'archive'; readonly archive: string }
   | {
       readonly type: 'search';
       readonly suite: SuiteName;
@@ -113,6 +119,8 @@ export const appReducer =
           host: action.host,
           macro: { ...state.macro, comparison: '', campaign: new Set() },
         };
+      case 'archive':
+        return macro({ archive: action.archive });
       case 'search':
         return narrowing(action.suite, { search: action.search });
       case 'filters':

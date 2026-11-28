@@ -349,19 +349,19 @@ function OperationHeatmap({
                 const showMachine = duplicateConfigurations.has(
                   `${record.system}\u0000${record.native_only}`,
                 );
+                const sampling = `${count(record.reps, 'timed repetition')} after ${count(record.warmup, 'warm-up')}`;
                 return (
                   <th
                     scope="col"
                     key={key}
-                    aria-label={`${record.system} v${record.version}, ${modeLabel(record.native_only)}${showMachine ? `, ${record.machine}, ${record.reps} timed runs` : ''}`}
+                    aria-label={`${record.system} v${record.version}, ${modeLabel(record.native_only)}${showMachine ? `, ${record.machine}` : ''}, ${sampling}`}
                   >
                     <span>{record.system}</span>
                     <small>
                       v{record.version} · {modeLabel(record.native_only)}
-                      {showMachine
-                        ? `, ${record.machine}, ${record.reps} timed runs`
-                        : ''}
+                      {showMachine ? `, ${record.machine}` : ''}
                     </small>
+                    <small>{sampling}</small>
                   </th>
                 );
               })}
@@ -492,9 +492,10 @@ export function MicrobenchView() {
       <div className="micro-table-tools">
         <div>
           <p className="table-caption">
-            Each cell shows {statistic} latency. Its second line shows the
-            signed median storage change. Open a cell for its timed samples,
-            warm-up runs, how it was timed and its raw record.
+            Each cell shows {statistic} latency from one run per condition. Only
+            successful timed repetitions count. Warm-ups are excluded and
+            separate runs are not pooled. The second line shows signed median
+            storage change. Open a cell for its sample counts and raw record.
           </p>
           <p className="micro-source">
             Source: verified <code>microbench.verbs</code> records from the

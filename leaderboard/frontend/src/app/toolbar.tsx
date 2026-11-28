@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Icon } from '../components/icon';
 import { Select } from '../components/select';
 import { hostLabel, hostsFor, isUnrecordedHost } from '../domain/host';
+import { archiveOptions } from '../features/macrobench/archive-model';
 import { useCatalog } from '../features/macrobench/hooks';
 import { BRANCH_OPERATIONS } from '../features/microbench/operations';
 import { useApp } from './context';
@@ -91,37 +92,61 @@ function WorkflowTabs() {
 }
 
 /** Host selection defines the comparison cohort. Search and filters only narrow it. */
-export function HardwareControls() {
+export function HardwareControls({
+  archiveAllowed = false,
+}: {
+  archiveAllowed?: boolean;
+}) {
   const { bootstrap, state, dispatch } = useApp(),
     hosts = useMemo(() => hostsFor(bootstrap), [bootstrap]),
+    archives = archiveAllowed ? archiveOptions(bootstrap) : [],
+    preview = archives.find((option) => option.value === state.macro.archive),
     unrecorded = isUnrecordedHost(state.host);
-  const note = !hosts.length
-    ? 'No published hardware configurations.'
-    : unrecorded
-      ? 'CPU capacity is not recorded. This run is shown alone, without a cross-system comparison.'
-      : 'Host configuration stays fixed across Macrobenchmark, Microbenchmark, and their charts.';
+  const note = preview
+    ? 'Local preview with BB2 archive data.'
+    : !hosts.length
+      ? 'No published hardware configurations.'
+      : unrecorded
+        ? 'CPU capacity is not recorded. This run is shown alone, without a cross-system comparison.'
+        : 'Host configuration stays fixed across Macrobenchmark, Microbenchmark, and their charts.';
   return (
     <div id="hardware-controls">
       <Select
         id="host-cpu"
         className="host"
         label={
-          <>
-            Host<span className="sr-only"> CPU configuration</span>
-          </>
+          archives.length ? (
+            'Source'
+          ) : (
+            <>
+              Host<span className="sr-only"> CPU configuration</span>
+            </>
+          )
         }
         describedBy="host-note"
-        options={hosts.map(([value, record]) => ({
-          value,
-          label: hostLabel(record),
-        }))}
-        value={state.host}
-        onChange={(host) => dispatch({ type: 'host', host })}
+        options={[
+          ...archives,
+          ...hosts.map(([value, record]) => ({
+            value,
+            label: hostLabel(record),
+          })),
+        ]}
+        value={preview?.value ?? state.host}
+        onChange={(value) => {
+          if (archives.some((option) => option.value === value)) {
+            dispatch({ type: 'archive', archive: value });
+          } else {
+            if (archiveAllowed) dispatch({ type: 'archive', archive: '' });
+            dispatch({ type: 'host', host: value });
+          }
+        }}
       />
       <p
         id="host-note"
         role="status"
-        className={!hosts.length || unrecorded ? 'host-note' : 'sr-only'}
+        className={
+          !preview && (!hosts.length || unrecorded) ? 'host-note' : 'sr-only'
+        }
       >
         {note}
       </p>
@@ -130,6 +155,7 @@ export function HardwareControls() {
 }
 
 export function Toolbar({ view }: { view: ViewName }) {
+  const { state } = useApp();
   if (view === 'ranking')
     return (
       <div className="tools">
@@ -148,7 +174,7 @@ export function Toolbar({ view }: { view: ViewName }) {
     <>
       <div className="tools">
         <SuiteTabs />
-        <HardwareControls />
+        <HardwareControls archiveAllowed={state.suite === 'macro'} />
       </div>
     </>
   );

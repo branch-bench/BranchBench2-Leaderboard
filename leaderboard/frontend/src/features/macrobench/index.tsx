@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
@@ -9,7 +9,8 @@ import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed, plural } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
-import { HistoricalArchive } from './archive';
+import { ArchiveEvidencePanel } from './archive';
+import { archiveOptions, archiveRowId, archiveRows } from './archive-model';
 import { completion, statusKind } from './domain';
 import { cellId, orderBy, statsFor } from './board';
 import { useCatalog, useMacroSelection } from './hooks';
@@ -17,7 +18,7 @@ import { PairedPanel } from './panel';
 import { RankChart } from './rankchart';
 import { useResult } from './result';
 import { Timetable } from './timetable';
-import type { ArchiveRun, WorkflowKey } from './types';
+import type { ArchiveRun, TimetableRow, WorkflowKey } from './types';
 
 export { MacroMethodology } from './methodology';
 export { WorkflowExplorer } from './explorer';
@@ -33,6 +34,11 @@ const NO_TIME = [
 
 /** The Macrobench leaderboard: the timetable with its paired panel, the key, and who leads where below. */
 export function MacrobenchView() {
+  const { state } = useApp();
+  return <MacroBoard key={state.macro.archive} />;
+}
+
+function MacroBoard() {
   const { bootstrap, state, dispatch, navigate } = useApp(),
     { macro } = state,
     selection = useMacroSelection(),
@@ -40,16 +46,35 @@ export function MacrobenchView() {
     { keys, workflow } = useCatalog(),
     rank = macro.rank,
     search = macro.search,
+    preview = archiveOptions(bootstrap).find(
+      (option) => option.value === macro.archive,
+    ),
+    records: readonly TimetableRow[] = preview
+      ? archiveRows(bootstrap.macroArchive, preview.value)
+      : group.rows,
     stats = statsFor(group.rows, keys),
-    matching = group.rows.filter((row) => matchesSearch(row, search)),
-    shown = new Set(matching),
-    rows = orderBy(matching, stats[rank], macro.rankDesc),
-    result = useResult({ rows: matching, stats, sourceId: cellId }),
+    tableStats = preview ? statsFor(records, keys) : stats,
+    matching = records.filter((row) => matchesSearch(row, search)),
+    campaigns = matching.filter((row) => 'attempts' in row),
+    shown = new Set(campaigns),
+    rows = orderBy(matching, tableStats[rank], macro.rankDesc),
+    result = useResult({ rows: campaigns, stats, sourceId: cellId }),
     archive = useCellEvidence<ArchiveRun>('archive-evidence-title'),
     [hover, setHover] = useState<string | null>(null),
     [pin, setPin] = useState<string | null>(null);
+  const archived = archive.selection;
+  const archiveId = archived ? archiveRowId(archived) : null;
+  const visibleArchive =
+    archived && matching.some((row) => 'id' in row && row.id === archiveId)
+      ? archived
+      : null;
+  const dismissArchive = archive.dismiss;
+  useEffect(() => {
+    if (archived && !visibleArchive) dismissArchive();
+  }, [archived, visibleArchive, dismissArchive]);
   const sortBy = (key: WorkflowKey) => {
     result.dismiss();
+    archive.dismiss();
     dispatch({
       type: 'rank',
       workflow: key,
@@ -77,7 +102,7 @@ export function MacrobenchView() {
       .at(-1),
     filtered = isFiltered(macro.filters),
     missing = NO_TIME.filter((kind) =>
-      matching.some((row) =>
+      campaigns.some((row) =>
         keys.some(
           (key) =>
             completion(row, key) === null &&
@@ -85,24 +110,25 @@ export function MacrobenchView() {
         ),
       ),
     ),
-    sample = stats[rank].fastest;
-  const empty = !selection.onHost.length ? (
-    'No macrobenchmark results for this host configuration. Select another host configuration.'
-  ) : !group.rows.length ? (
-    <>
-      No system matches these filters.{' '}
-      <button type="button" className="link" onClick={resetFilters}>
-        Reset the filters
-      </button>
-    </>
-  ) : (
-    <>
-      No system matches “{search.trim()}”.{' '}
-      <button type="button" className="link" onClick={clearSearch}>
-        Clear the search
-      </button>
-    </>
-  );
+    sample = tableStats[rank].fastest;
+  const empty =
+    !preview && !selection.onHost.length ? (
+      'No macrobenchmark results for this host configuration. Select another host configuration.'
+    ) : !preview && !records.length ? (
+      <>
+        No system matches these filters.{' '}
+        <button type="button" className="link" onClick={resetFilters}>
+          Reset the filters
+        </button>
+      </>
+    ) : (
+      <>
+        No system matches “{search.trim()}”.{' '}
+        <button type="button" className="link" onClick={clearSearch}>
+          Clear the search
+        </button>
+      </>
+    );
   return (
     <>
       <div
@@ -114,37 +140,52 @@ export function MacrobenchView() {
         <div className="t-head">
           <div>
             <h2 id="macro-title">Agent workflows</h2>
-            <p>Each workflow ranks on its own, so there is no overall score.</p>
+            <p>
+              {preview
+                ? 'BB2 archive preview'
+                : 'Each workflow ranks on its own, so there is no overall score.'}
+            </p>
           </div>
           <p className="prov" id="macro-meta">
             <span id="macro-shown">
               {search.trim() ? `${matching.length} of ` : ''}
-              {plural(group.rows.length, 'system')}
-              {filtered ? ' after filters' : ''} on this host configuration
-              {group.nativeOnly ? ', native-only mode' : ''}
+              {plural(records.length, 'system')}
+              {preview ? (
+                ` · ${preview.mode}`
+              ) : (
+                <>
+                  {filtered ? ' after filters' : ''} on this host configuration
+                  {group.nativeOnly ? ', native-only mode' : ''}
+                </>
+              )}
               {search.trim() ? ' match the search' : ''}.
             </span>{' '}
-            <span id="macro-updated">
-              {latest
-                ? `Last run ${latest}.`
-                : 'No runs for this host configuration.'}
-            </span>
+            {!preview && (
+              <span id="macro-updated">
+                {latest
+                  ? `Last run ${latest}.`
+                  : 'No runs for this host configuration.'}
+              </span>
+            )}
           </p>
         </div>
         <div className="tbl">
           <div className="table-tools">
             <p className="table-caption">
-              Completion time in seconds. The table shows a time only when every
-              expected work unit and applicable correctness check passes.
+              {preview
+                ? 'Recorded wall-clock seconds from one archived run per system and workflow. Only completed runs with passing recorded checks receive a time.'
+                : 'Wall-clock completion time in seconds. One run per system and workflow, from the latest matching campaign by default. Only verified results receive a time.'}
             </p>
-            <BoardControls />
+            <BoardControls showFilters={!preview} />
           </div>
           {rows.length > 0 && (
             <p className="m-route">
               Sorted by <strong>{workflow(rank).name}</strong>.{' '}
-              <button type="button" className="link" onClick={toRanking}>
-                End-to-end performance
-              </button>
+              {!preview && (
+                <button type="button" className="link" onClick={toRanking}>
+                  End-to-end performance
+                </button>
+              )}
             </p>
           )}
           <ScrollRegion
@@ -153,30 +194,43 @@ export function MacrobenchView() {
           >
             <Timetable
               rows={rows}
-              all={group.rows}
-              stats={stats}
+              all={records}
+              stats={tableStats}
               sorted={rank}
               descending={macro.rankDesc}
-              selected={result.pick}
+              selected={
+                visibleArchive && archiveId
+                  ? { id: archiveId, key: visibleArchive.scenario }
+                  : result.pick
+              }
               highlight={hover ?? pin}
               empty={empty}
               onSort={sortBy}
               onOpen={(row, key, opener) => {
-                archive.dismiss();
-                result.open(row, key, opener);
+                if ('attempts' in row) {
+                  result.open(row, key, opener);
+                } else {
+                  const run = row.runs.get(key);
+                  if (run) archive.open(run, opener);
+                }
               }}
               onHover={setHover}
             />
           </ScrollRegion>
         </div>
-        <PairedPanel
-          result={result}
-          stats={stats}
-          shown={shown}
-          workflowKey={rank}
-          onStepWorkflow={stepWorkflow}
-          onRank={toRanking}
-        />
+        {visibleArchive && (
+          <ArchiveEvidencePanel run={visibleArchive} onClose={archive.close} />
+        )}
+        {!preview && (
+          <PairedPanel
+            result={result}
+            stats={stats}
+            shown={shown}
+            workflowKey={rank}
+            onStepWorkflow={stepWorkflow}
+            onRank={toRanking}
+          />
+        )}
         <div className="below">
           {rows.length > 0 && (
             <div className="key" aria-label="Key">
@@ -206,7 +260,7 @@ export function MacrobenchView() {
             </div>
           )}
         </div>
-        {group.rows.length > 0 && (
+        {!preview && group.rows.length > 0 && (
           <RankChart
             rows={group.rows}
             shown={shown}
@@ -218,14 +272,6 @@ export function MacrobenchView() {
             onPin={setPin}
           />
         )}
-        <HistoricalArchive
-          selection={archive.selection}
-          onOpen={(run, opener) => {
-            result.dismiss();
-            archive.open(run, opener);
-          }}
-          onClose={archive.close}
-        />
       </div>
     </>
   );

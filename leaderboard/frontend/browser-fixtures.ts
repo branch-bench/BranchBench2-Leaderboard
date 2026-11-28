@@ -355,12 +355,15 @@ export const macroFixture: MacroFixture = {
     SYSTEMS.map((_, systemIndex) => fixtureCampaign(cpus, systemIndex)),
   ),
   macroExcluded: [],
-  macroArchive: [
-    archiveRun('dolt_mysql', 'Dolt', 'ops_agent', 550.25),
-    archiveRun('dolt_mysql', 'Dolt', 'rl_env', 730.5),
-    archiveRun('neon', 'Neon', 'ops_agent', 108.125, 2),
-  ],
+  macroArchive: [],
 };
+
+export const macroArchiveFixture = [
+  archiveRun('dolt_mysql', 'Dolt', 'ops_agent', 550.25),
+  archiveRun('dolt_mysql', 'Dolt', 'rl_env', 730.5),
+  archiveRun('dolt', 'Doltgres', 'ops_agent', 310.25),
+  archiveRun('neon', 'Neon', 'ops_agent', 108.125, 2),
+];
 
 const timedRuns = Array.from({ length: 10 }, (_, index) => ({
   status: 'OK',

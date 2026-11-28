@@ -4,10 +4,23 @@ import { SystemName } from '../../components/marks';
 import { StatusChip } from '../../components/status';
 import { useTip } from '../../components/tip';
 import { fixed, ordinal } from '../../domain/format';
-import { completion, outcomeLabel, statusKind } from './domain';
-import { cellId, heatFor, rowKey, type Pick, type Stats } from './board';
+import {
+  evidenceOutcome,
+  outcomeLabel,
+  PAPER_OUTCOMES,
+  statusKind,
+  timetableSeconds,
+} from './domain';
+import {
+  cellId,
+  heatFor,
+  rowKey,
+  tableRowId,
+  type Pick,
+  type Stats,
+} from './board';
 import { useCatalog } from './hooks';
-import type { MacroRecord, WorkflowKey } from './types';
+import type { TimetableRow, WorkflowKey } from './types';
 
 const FLIP_MS = 240;
 
@@ -15,7 +28,7 @@ const FLIP_MS = 240;
  * Workflows as columns and systems as rows, each time flush right in its column's ColorBrewer class.
  * The sorted column's head is the plate; picking another head slides the rows to their new places.
  */
-export function Timetable({
+export function Timetable<Row extends TimetableRow>({
   rows,
   all,
   stats,
@@ -28,17 +41,17 @@ export function Timetable({
   onOpen,
   onHover,
 }: {
-  rows: readonly MacroRecord[];
+  rows: readonly Row[];
   /** Every row of the comparison, which sets the shading whatever the search shows. */
-  all: readonly MacroRecord[];
-  stats: Readonly<Record<WorkflowKey, Stats>>;
+  all: readonly Row[];
+  stats: Readonly<Record<WorkflowKey, Stats<Row>>>;
   sorted: WorkflowKey;
   descending: boolean;
   selected: Pick | null;
   highlight: string | null;
   empty: ReactNode;
   onSort: (key: WorkflowKey) => void;
-  onOpen: (row: MacroRecord, key: WorkflowKey, opener: HTMLElement) => void;
+  onOpen: (row: Row, key: WorkflowKey, opener: HTMLButtonElement) => void;
   onHover: (id: string | null) => void;
 }) {
   const tip = useTip(),
@@ -47,7 +60,7 @@ export function Timetable({
   const body = useRef<HTMLTableSectionElement>(null),
     tops = useRef(new Map<string, number>()),
     order = useRef(`${sorted}:${descending}`);
-  const ids = rows.map((row) => row.campaign_id).join();
+  const ids = rows.map(tableRowId).join();
   // The row slide needs each row's place before a sort; read them only when the order or the rows change.
   useLayoutEffect(() => {
     const now = `${sorted}:${descending}`,
@@ -105,7 +118,8 @@ export function Timetable({
           </th>
           {keys.map((key) => {
             const spec = workflow(key),
-              on = key === sorted;
+              on = key === sorted,
+              order = descending ? 'Slowest first' : 'Fastest first';
             return (
               <th
                 key={key}
@@ -121,7 +135,7 @@ export function Timetable({
                   id={`sort-${key}`}
                   aria-label={
                     on
-                      ? `${spec.name}, sorted ${descending ? 'slowest' : 'fastest'} first. Reverse the order`
+                      ? `${spec.name} ${order.toLowerCase()}. Reverse the order`
                       : `Sort by ${spec.name}`
                   }
                   onClick={() => onSort(key)}
@@ -133,9 +147,12 @@ export function Timetable({
                     </span>
                   ))}
                   {on && (
-                    <span className="head-order" aria-hidden="true">
-                      {descending ? 'Slowest first' : 'Fastest first'}
-                    </span>
+                    <>
+                      {' '}
+                      <span className="head-order" aria-hidden="true">
+                        {order}
+                      </span>
+                    </>
                   )}
                 </button>
               </th>
@@ -145,7 +162,7 @@ export function Timetable({
       </thead>
       <tbody ref={body}>
         {rows.map((row) => {
-          const id = row.campaign_id,
+          const id = tableRowId(row),
             rank = stats[sorted].rank.get(row);
           return (
             <tr
@@ -162,16 +179,41 @@ export function Timetable({
             >
               <td className="rank">{rank ?? ''}</td>
               <th scope="row" className="sys">
-                <SystemName row={row} />
+                {'attempts' in row ? (
+                  <SystemName row={row} />
+                ) : (
+                  <span className="nm">{row.system}</span>
+                )}
               </th>
               {keys.map((key) => {
-                const time = completion(row, key),
+                const time = timetableSeconds(row, key),
                   name = workflow(key).name,
-                  open = selected?.id === rowKey(row) && selected.key === key,
-                  attempt = row.attempts[key];
+                  open = selected?.id === rowKey(row) && selected.key === key;
                 if (time === null) {
-                  const reason = attempt.outcome.reasons[0],
-                    label = outcomeLabel(attempt);
+                  const attempt = 'attempts' in row ? row.attempts[key] : null;
+                  const run = 'runs' in row ? row.runs.get(key) : null;
+                  if (!attempt && !run)
+                    return (
+                      <td key={key} className="tile na">
+                        <span className="cell" aria-label="Not recorded">
+                          —
+                        </span>
+                      </td>
+                    );
+                  const outcome = evidenceOutcome(run?.evidence);
+                  const kind = attempt
+                    ? statusKind(attempt)
+                    : outcome === 'invariant_failed'
+                      ? 'failed'
+                      : outcome === 'unsupported'
+                        ? 'unsupported'
+                        : run?.evidence.timed_out === true
+                          ? 'timed_out'
+                          : 'incomplete';
+                  const reason = attempt?.outcome.reasons[0],
+                    label = attempt
+                      ? outcomeLabel(attempt)
+                      : PAPER_OUTCOMES[outcome];
                   return (
                     <td key={key} className="tile na">
                       <button
@@ -191,7 +233,7 @@ export function Timetable({
                           </>
                         ))}
                       >
-                        <StatusChip kind={statusKind(attempt)} />
+                        <StatusChip kind={kind} />
                       </button>
                     </td>
                   );
