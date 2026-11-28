@@ -18,9 +18,12 @@ import {
   paperOutcome,
   paperOutcomeText,
   retryWaitSeconds,
+  runnerAudit,
+  sameModeCohortPair,
   scenarioDataWorkerSec,
   statusKind,
   table4VerbSupport,
+  timetableStatus,
   VERBS,
   workCounts,
   workSummary,
@@ -286,7 +289,7 @@ describe('paper correctness and leaderboard verification', () => {
       outcome: { status: 'failed', reasons: [reason], elapsed_sec: 3 },
       evidence,
     });
-  it('keeps a work-count rejection apart from a failed invariant', () => {
+  it('ranks work-counter-flagged runs that meet Table 5 correctness while keeping runner audit transparent', () => {
     const overcount = rejected(
       {
         status: 'completed',
@@ -298,9 +301,12 @@ describe('paper correctness and leaderboard verification', () => {
       '19 work units finished but only 16 were expected',
     );
     expect(paperOutcome(overcount)).toBe('met');
-    expect(statusKind(overcount)).toBe('unranked');
-    expect(outcomeLabel(overcount)).toBe('Unranked');
-    expect(completion(campaign('db', overcount), 'ops_agent')).toBeNull();
+    expect(statusKind(overcount)).toBe('verified');
+    expect(outcomeLabel(overcount)).toBe('Correct');
+    expect(completion(campaign('db', overcount), 'ops_agent')).toBe(3);
+    expect(runnerAudit(overcount)).toBe(
+      'Flagged: 19 work units finished but only 16 were expected',
+    );
 
     const failedCheck = rejected(
       {
@@ -323,12 +329,13 @@ describe('paper correctness and leaderboard verification', () => {
     );
     expect(paperOutcome(failedCheck)).toBe('invariant_failed');
     expect(statusKind(failedCheck)).toBe('failed');
+    expect(completion(campaign('db', failedCheck), 'data_agent')).toBeNull();
 
-    // Skipped work keeps its own state; only a failed verification becomes Unranked.
     const skipped = attempt({
       outcome: {
         status: 'incomplete',
         reasons: ['8 of 16 work units skipped'],
+        elapsed_sec: 4,
       },
       evidence: {
         status: 'completed',
@@ -338,9 +345,32 @@ describe('paper correctness and leaderboard verification', () => {
       },
     });
     expect(paperOutcome(skipped)).toBe('met');
-    expect(statusKind(skipped)).toBe('incomplete');
+    expect(statusKind(skipped)).toBe('verified');
+    expect(completion(campaign('db', skipped), 'multi_agent')).toBe(4);
+    expect(runnerAudit(skipped)).toBe('Flagged: 8 of 16 work units skipped');
+
+    const unverified = attempt({
+      outcome: {
+        status: 'unverified',
+        reasons: ['evidence unreadable'],
+        elapsed_sec: 5,
+      },
+      evidence: {
+        status: 'completed',
+        timed_out: false,
+        unsupported_ops: [],
+        invariants: passed,
+      },
+    });
+    expect(completion(campaign('db', unverified), 'ops_agent')).toBeNull();
+    expect(statusKind(unverified)).toBe('failed');
+    expect(timetableStatus(campaign('db', unverified), 'ops_agent')).toEqual({
+      kind: 'failed',
+      label: 'Failed',
+      reason: 'evidence unreadable',
+    });
   });
-  it('names an unsupported operation, an incomplete attempt and missing evidence', () => {
+  it('maps non-met outcomes strictly to Unsupported, Timed out, or Failed, and rejects missing unsupported_ops', () => {
     expect(
       paperOutcome(
         attempt({
@@ -354,15 +384,45 @@ describe('paper correctness and leaderboard verification', () => {
     ).toBe('unsupported');
     expect(
       paperOutcome(
-        attempt({ evidence: { status: 'crashed: boom', invariants: passed } }),
+        attempt({
+          evidence: {
+            status: 'crashed: boom',
+            unsupported_ops: [],
+            invariants: passed,
+          },
+        }),
       ),
-    ).toBe('incomplete');
+    ).toBe('invariant_failed');
+    expect(
+      paperOutcome(
+        attempt({
+          evidence: {
+            status: 'completed',
+            timed_out: false,
+            invariants: passed,
+          },
+        }),
+      ),
+    ).toBe('invariant_failed');
     expect(
       paperOutcome(
         attempt({
           evidence: {
             status: 'completed',
             timed_out: true,
+            unsupported_ops: [],
+            invariants: passed,
+          },
+        }),
+      ),
+    ).toBe('timed_out');
+    expect(
+      paperOutcome(
+        attempt({
+          evidence: {
+            status: 'interrupted',
+            timed_out: false,
+            unsupported_ops: [],
             invariants: passed,
           },
         }),
@@ -402,7 +462,7 @@ describe('paper correctness and leaderboard verification', () => {
         results: [{ name: 'check 1', passed: null }],
       },
     };
-    expect(evidenceOutcome(zeroChecked)).toBe('incomplete');
+    expect(evidenceOutcome(zeroChecked)).toBe('invariant_failed');
 
     const onlyNa = {
       ...withNa,
@@ -418,7 +478,7 @@ describe('paper correctness and leaderboard verification', () => {
         ],
       },
     };
-    expect(evidenceOutcome(onlyNa)).toBe('incomplete');
+    expect(evidenceOutcome(onlyNa)).toBe('invariant_failed');
 
     expect(evidenceOutcome({ ...withNa, workflow_supported: false })).toBe(
       'unsupported',
@@ -547,13 +607,85 @@ describe('worker time', () => {
     ).toBeNull();
   });
 
-  it('adds spine_sec to scenarioDataWorkerSec only for S5 (ops_agent)', () => {
+  it('adds spine_sec to scenarioDataWorkerSec only for S5 (ops_agent) and returns null when S5 spine_sec is missing', () => {
     const worker = { data_sec: 6, spine_sec: 12 };
     expect(scenarioDataWorkerSec(worker, 'ops_agent')).toBe(18);
+    expect(
+      scenarioDataWorkerSec({ data_sec: 6, spine_sec: 0 }, 'ops_agent'),
+    ).toBe(6);
     expect(scenarioDataWorkerSec(worker, 'dev_agent')).toBe(6);
     expect(scenarioDataWorkerSec(worker, 'multi_agent')).toBe(6);
     expect(scenarioDataWorkerSec(worker, 'data_agent')).toBe(6);
-    expect(scenarioDataWorkerSec({ data_sec: 6 }, 'ops_agent')).toBe(6);
+    expect(scenarioDataWorkerSec({ data_sec: 6 }, 'ops_agent')).toBeNull();
+    expect(scenarioDataWorkerSec({ data_sec: 6 }, 'dev_agent')).toBe(6);
+  });
+
+  it('pairs opposite-mode campaigns only when revision, machine, profile, and scenario config hashes all match', () => {
+    const withConfig = (sha: string) => attempt({ config_sha256: sha });
+    const base = campaign('sim', withConfig('sha-1'), {
+      folder: 'dolt',
+      version: '1.81.2',
+      machine: 'm1',
+      preset: 'full',
+      execution_profile: 'local_single_host',
+      commit: 'c1',
+      engine_commit: 'e1',
+      native_only: false,
+    });
+    const exactMatch = campaign('nat', withConfig('sha-1'), {
+      folder: 'dolt',
+      version: '1.81.2',
+      machine: 'm1',
+      preset: 'full',
+      execution_profile: 'local_single_host',
+      commit: 'c1',
+      engine_commit: 'e1',
+      native_only: true,
+    });
+    expect(sameModeCohortPair(exactMatch, base, KNOWN_WORKFLOW_KEYS)).toBe(
+      true,
+    );
+    expect(
+      sameModeCohortPair(
+        { ...exactMatch, native_only: false },
+        base,
+        KNOWN_WORKFLOW_KEYS,
+      ),
+    ).toBe(false);
+    expect(
+      sameModeCohortPair(
+        { ...exactMatch, version: '1.82.0' },
+        base,
+        KNOWN_WORKFLOW_KEYS,
+      ),
+    ).toBe(false);
+    expect(
+      sameModeCohortPair(
+        { ...exactMatch, commit: 'c2' },
+        base,
+        KNOWN_WORKFLOW_KEYS,
+      ),
+    ).toBe(false);
+    expect(
+      sameModeCohortPair(
+        { ...exactMatch, engine_commit: 'e2' },
+        base,
+        KNOWN_WORKFLOW_KEYS,
+      ),
+    ).toBe(false);
+    expect(
+      sameModeCohortPair(
+        {
+          ...exactMatch,
+          attempts: {
+            ...exactMatch.attempts,
+            ops_agent: withConfig('sha-different'),
+          },
+        },
+        base,
+        KNOWN_WORKFLOW_KEYS,
+      ),
+    ).toBe(false);
   });
 
   it('extracts recorded engine commits from engine_commit or engine.commit', () => {
@@ -647,9 +779,14 @@ describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', (
       gcStatus: 'OK',
     });
     expect('afterCleanup' in measured).toBe(false);
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(4096)).toBe('4 KB');
+    expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(118784)).toBe('116 KB');
-    expect(formatBytes(4 * 2 ** 20)).toBe('4.00 MB');
-    expect(formatBytes(2 * 2 ** 30)).toBe('2.00 GB');
+    expect(formatBytes(4 * 2 ** 20)).toBe('4 MB');
+    expect(formatBytes(2 * 2 ** 30)).toBe('2 GB');
+    expect(formatBytes(3303723008)).toBe('3.08 GB');
 
     const gcUnsupported = macroStorageEvidence({
       storage: {

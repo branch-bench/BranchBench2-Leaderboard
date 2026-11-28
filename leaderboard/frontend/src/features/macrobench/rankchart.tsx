@@ -206,16 +206,21 @@ function DotTip<Row extends TimetableRow>({
   }
   const worker =
       'attempts' in row ? analysisWorkerTime(row, workflowKey) : null,
-    dataSec = worker ? scenarioDataWorkerSec(worker, workflowKey) : 0,
-    total = worker ? worker.branch_sec + dataSec : 0;
+    dataSec = worker ? scenarioDataWorkerSec(worker, workflowKey) : null,
+    total = worker && dataSec !== null ? worker.branch_sec + dataSec : 0;
   return (
     <>
       <b>
         {row.system}, {name}
       </b>
       {capitalize(ordinal(stats.rank.get(row) ?? 0))} of {stats.timed.length} in{' '}
-      {fixed(time)} s, ×{(time / (low ?? time)).toFixed(2)} the fastest.
-      {worker && total > 0 && (
+      {fixed(time)} s
+      {low !== null && low > 0
+        ? `, ×${(time / low).toFixed(2)} the fastest.`
+        : time <= 0
+          ? ', fastest (ratio undefined at 0.00 s).'
+          : ', ratio undefined (fastest recorded at 0.00 s).'}
+      {worker && dataSec !== null && total > 0 && (
         <>
           <span className="tsplit" aria-hidden="true">
             <i
@@ -238,6 +243,12 @@ function DotTip<Row extends TimetableRow>({
             <span>Data ops {fixed(dataSec)} worker-sec</span>
           </span>
         </>
+      )}
+      {worker && dataSec === null && (
+        <span className="tleg">
+          <span>Branch ops {fixed(worker.branch_sec)} worker-sec</span>
+          <span>Data ops Not recorded in summary</span>
+        </span>
       )}
     </>
   );
@@ -545,11 +556,15 @@ export function RankChart<Row extends TimetableRow>({
                       x={xs[c]}
                       y={(Number(y(c)) - 11).toFixed(1)}
                     >
-                      {time === null || !low
+                      {time === null
                         ? ''
                         : mode === 'rank'
                           ? fixed(time)
-                          : `×${(time / low).toFixed(2)}`}
+                          : low !== null && low > 0
+                            ? `×${(time / low).toFixed(2)}`
+                            : time <= 0
+                              ? '×1.00'
+                              : '—'}
                     </text>
                   );
                 })}

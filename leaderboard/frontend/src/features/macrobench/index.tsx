@@ -5,13 +5,22 @@ import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
 import { Ramp } from '../../components/marks';
 import { ScrollRegion } from '../../components/scroll-region';
-import { StatusChip } from '../../components/status';
+import { STATUS_LABELS } from '../../domain/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
-import { branchModeLabel, fixed, plural } from '../../domain/format';
+import {
+  branchModeLabel,
+  fixed,
+  plural,
+  presetLabel,
+} from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
 import { ArchiveEvidencePanel } from './archive';
 import { archiveOptions, archiveRowId, archiveRows } from './archive-model';
-import { timetableSeconds, timetableStatus } from './domain';
+import {
+  sameModeCohortPair,
+  timetableSeconds,
+  timetableStatus,
+} from './domain';
 import { cellId, orderBy, statsFor } from './board';
 import { Figure5Chart } from './figure5';
 import { useCatalog, useMacroSelection } from './hooks';
@@ -25,13 +34,7 @@ export { MacroMethodology } from './methodology';
 export { WorkflowExplorer } from './explorer';
 export { WorkflowRanking } from './ranking';
 
-const NO_TIME = [
-  'failed',
-  'timed_out',
-  'incomplete',
-  'unsupported',
-  'unranked',
-] as const;
+const NO_TIME = ['failed', 'unsupported', 'timed_out'] as const;
 
 /** The Macrobench leaderboard: the timetable with its paired panel, the key, and who leads where below. */
 export function MacrobenchView() {
@@ -122,13 +125,10 @@ function MacroBoard() {
             option.archive === preview.archive &&
             option.nativeOnly === !preview.nativeOnly,
         )
-      : selection.selected[0] !== undefined &&
-        selection.onHost.some(
-          (campaign) =>
-            campaign.preset === selection.selected[0]!.preset &&
-            campaign.execution_profile ===
-              selection.selected[0]!.execution_profile &&
-            campaign.native_only !== Boolean(group.nativeOnly),
+      : selection.selected.some((row) =>
+          selection.onHost.some((candidate) =>
+            sameModeCohortPair(candidate, row, keys),
+          ),
         ),
     unrecordedModeNote = preview
       ? preview.nativeOnly !== null && !otherModeRecorded
@@ -189,7 +189,7 @@ function MacroBoard() {
               <>
                 {selection.selected[0] && (
                   <span>
-                    {selection.selected[0].preset} workload ·{' '}
+                    {presetLabel(selection.selected[0].preset)} workload ·{' '}
                     {branchModeLabel(group.nativeOnly)}
                     {unrecordedModeNote ? ` · ${unrecordedModeNote}` : ''}.{' '}
                   </span>
@@ -304,7 +304,15 @@ function MacroBoard() {
                   <span className="na-chip" aria-hidden="true" />
                   <span>No recorded time:</span>
                   {missing.map((kind) => (
-                    <StatusChip key={kind} kind={kind} />
+                    <span key={kind} className={`status-chip status-${kind}`}>
+                      <span
+                        className="outcome-mark outcome-fail"
+                        aria-hidden="true"
+                      >
+                        ✗
+                      </span>
+                      <span className="status-word">{STATUS_LABELS[kind]}</span>
+                    </span>
                   ))}
                 </p>
               )}

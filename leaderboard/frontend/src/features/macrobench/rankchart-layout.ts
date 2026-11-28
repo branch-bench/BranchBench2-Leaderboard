@@ -6,7 +6,9 @@ export type Mode = 'rank' | 'gap';
 export const TOP = 64,
   ROW = 32,
   LABEL_STEP = 26;
-const GAPS = [1.5, 2, 3, 4, 6, 8, 10, 15, 20];
+export const GAP_GUIDES = [
+  1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000,
+] as const;
 
 /**
  * The chart's vertical positions. Rank puts each system one row per place; Gap to fastest puts it on a log scale of its
@@ -26,23 +28,42 @@ export function rankScale<Row extends TimetableRow>(
     ...keys.map((key) => {
       const { fastest, timed } = stats[key],
         slowest = timed.at(-1)?.time;
-      return fastest && slowest ? slowest / fastest : 1;
+      return fastest !== null &&
+        fastest > 0 &&
+        slowest !== undefined &&
+        slowest > 0
+        ? slowest / fastest
+        : 1;
     }),
   );
-  const maxGap = GAPS.find((step) => step >= widest) ?? widest;
-  const yGap = (gap: number) =>
-    TOP +
-    ROW / 2 +
-    (Math.log(gap) / Math.log(maxGap)) * Math.max(0, rows.length - 1) * ROW;
+  const maxGap =
+    GAP_GUIDES.find((step) => step > 1 && step >= widest) ??
+    Math.max(2, widest);
+  const logMax = Math.log(maxGap);
+  const yGap = (gap: number) => {
+    if (
+      !Number.isFinite(gap) ||
+      gap <= 1 ||
+      !Number.isFinite(logMax) ||
+      logMax <= 0
+    )
+      return TOP + ROW / 2;
+    return (
+      TOP +
+      ROW / 2 +
+      (Math.log(gap) / logMax) * Math.max(0, rows.length - 1) * ROW
+    );
+  };
   const target = (mode: Mode) =>
     rows.map((row) =>
       keys.map((key, c) => {
         const time = timetableSeconds(row, key),
           low = lows[c];
         if (time === null || low === null) return lane;
-        return mode === 'rank'
-          ? TOP + ((stats[key].rank.get(row) ?? 1) - 1) * ROW + ROW / 2
-          : yGap(time / low);
+        if (mode === 'rank')
+          return TOP + ((stats[key].rank.get(row) ?? 1) - 1) * ROW + ROW / 2;
+        if (low <= 0) return time <= 0 ? yGap(1) : lane;
+        return yGap(time / low);
       }),
     );
   return {
@@ -51,8 +72,8 @@ export function rankScale<Row extends TimetableRow>(
     lows,
     yGap,
     target,
-    /** The ×1, ×1.5, ×2 … guides of the gap view, up to the widest gap. */
-    guides: [1, ...GAPS].filter((step) => step <= maxGap),
+    /** The ×1, ×2, ×3 … guides of the gap view, up to the widest gap. */
+    guides: GAP_GUIDES.filter((step) => step <= maxGap),
   };
 }
 

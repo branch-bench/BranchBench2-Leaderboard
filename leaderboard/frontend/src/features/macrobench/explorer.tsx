@@ -1,22 +1,70 @@
 import { clsx } from 'clsx';
 import { useApp } from '../../app/context';
-import { seconds } from '../../domain/format';
+import { routeHash } from '../../app/routes';
+import { branchModeLabel, presetLabel, seconds } from '../../domain/format';
+import { archiveOptions, archiveRows } from './archive-model';
+import { tableRowId } from './board';
 import { BranchDiagram } from './diagram';
 import { DRIVER_TERMS } from './definitions';
-import { completion, groupStats, outcomeLabel } from './domain';
+import {
+  groupStats,
+  record,
+  timetableSeconds,
+  timetableStatus,
+} from './domain';
 import { useCatalog, useMacroSelection } from './hooks';
+import type { Attempt, TimetableRow, WorkflowKey } from './types';
 
-/** Every workflow with its animated branch history, its operations and the completion times on the selected host. */
+function effectiveScenarioParams(
+  effective: Attempt['effective'],
+  key: WorkflowKey,
+): readonly string[] {
+  const root = record(effective);
+  const params: string[] = [];
+  const schema = record(root.schema);
+  if (typeof schema.scale_factor === 'number')
+    params.push(`W = ${schema.scale_factor}`);
+  const scenario = record(record(root.workload)[key]);
+  for (const [name, value] of Object.entries(scenario)) {
+    if (
+      typeof value === 'number' ||
+      typeof value === 'string' ||
+      typeof value === 'boolean'
+    ) {
+      params.push(`${name} = ${String(value)}`);
+    }
+  }
+  return params;
+}
+
+/** Every workflow with its animated branch history, its operations and the completion times on the active source. */
 export function WorkflowExplorer() {
-  const { state, dispatch, navigate } = useApp(),
+  const { bootstrap, state, dispatch, navigate } = useApp(),
     { keys, workflow, scenarioId } = useCatalog(),
     key = state.macro.workflow,
     current = workflow(key),
+    preview = archiveOptions(bootstrap).find(
+      (option) => option.value === state.macro.archive,
+    ),
     selection = useMacroSelection(),
-    group = selection.group.rows.length ? selection.group : null;
-  const timed = group ? groupStats(group.rows, key).timed : [],
+    group = !preview && selection.group.rows.length ? selection.group : null,
+    rows: readonly TimetableRow[] = preview
+      ? archiveRows(bootstrap.macroArchive, preview.value)
+      : (group?.rows ?? []);
+  const timed = rows.length ? groupStats(rows, key).timed : [],
+    untimed = rows.filter(
+      (row) =>
+        timetableSeconds(row, key) === null &&
+        timetableStatus(row, key) !== null,
+    ),
     maximum = timed.at(-1)?.time ?? 0,
-    compared = timed.length >= 2;
+    compared = timed.length >= 2,
+    preset = group?.rows[0]?.preset ?? null,
+    presetText = preset ? presetLabel(preset) : null,
+    effectiveParams =
+      preset && preset !== 'full'
+        ? effectiveScenarioParams(group?.rows[0]?.attempts[key]?.effective, key)
+        : [];
   return (
     <section
       className="explorer-section"
@@ -52,7 +100,11 @@ export function WorkflowExplorer() {
               onClick={() => {
                 dispatch({ type: 'explore', workflow: value });
                 navigate(
-                  `#workflows?workflow=${value}&host=${encodeURIComponent(state.host)}`,
+                  routeHash(
+                    { ...state, macro: { ...state.macro, workflow: value } },
+                    bootstrap,
+                    '#workflows',
+                  ),
                 );
               }}
             >
@@ -114,7 +166,9 @@ export function WorkflowExplorer() {
               )}
               {current.settings.length > 0 && (
                 <section aria-labelledby={`workflow-settings-${key}`}>
-                  <h3 id={`workflow-settings-${key}`}>Driver settings</h3>
+                  <h3 id={`workflow-settings-${key}`}>
+                    Paper defaults (Table 3, W = 1, intensity = 1)
+                  </h3>
                   <dl className="driver-settings">
                     {current.settings.map(([term, value]) => (
                       <div key={term}>
@@ -149,14 +203,27 @@ export function WorkflowExplorer() {
             <div>
               <h3>Wall-clock elapsed time</h3>
               <div id="workflow-results">
-                {group ? (
+                {presetText && group && (
+                  <p className="fine">
+                    Preset: <strong>{presetText}</strong> ·{' '}
+                    {branchModeLabel(group.nativeOnly)}.
+                    {preset !== 'full' &&
+                      ` Measured times used the ${presetText} configuration rather than Table 3 full settings.`}
+                  </p>
+                )}
+                {effectiveParams.length > 0 && (
+                  <p className="fine">
+                    Effective parameters: {effectiveParams.join(', ')}.
+                  </p>
+                )}
+                {timed.length > 0 || untimed.length > 0 ? (
                   <div className="duration-comparison">
                     <ol
                       className="result-bars"
                       aria-label={`${current.name}: wall-clock elapsed time per system. Shorter duration is faster.`}
                     >
                       {timed.map(({ campaign, time }) => (
-                        <li key={campaign.campaign_id}>
+                        <li key={tableRowId(campaign)}>
                           <span className="result-name">{campaign.system}</span>
                           {compared && maximum > 0 ? (
                             <span className="duration-track" aria-hidden="true">
@@ -174,35 +241,34 @@ export function WorkflowExplorer() {
                           )}
                         </li>
                       ))}
-                      {group.rows
-                        .filter(
-                          (campaign) => completion(campaign, key) === null,
-                        )
-                        .map((campaign) => (
-                          <li key={campaign.campaign_id}>
-                            <span className="result-name">
-                              {campaign.system}
-                            </span>
-                            <span />
-                            <span className="cell-missing rank-status">
-                              <span
-                                className="outcome-mark outcome-fail"
-                                aria-hidden="true"
-                              >
-                                ✗
-                              </span>{' '}
-                              {outcomeLabel(campaign.attempts[key])}
-                            </span>
-                          </li>
-                        ))}
+                      {untimed.map((row) => (
+                        <li key={tableRowId(row)}>
+                          <span className="result-name">{row.system}</span>
+                          <span />
+                          <span className="cell-missing rank-status">
+                            <span
+                              className="outcome-mark outcome-fail"
+                              aria-hidden="true"
+                            >
+                              ✗
+                            </span>{' '}
+                            {timetableStatus(row, key)?.label}
+                          </span>
+                        </li>
+                      ))}
                     </ol>
                     <p className="fine">
-                      Lower is faster, {group.rows[0]?.environment?.cpu},{' '}
-                      {group.rows[0]?.machine}
+                      {preview
+                        ? `Lower is faster · BB2 archive ${preview.archive} (${preview.mode}) · Hardware not recorded.`
+                        : `Lower is faster, ${group?.rows[0]?.environment?.cpu}, ${group?.rows[0]?.machine}`}
                     </p>
                   </div>
                 ) : (
-                  <p className="fine">No results yet.</p>
+                  <p className="fine">
+                    {preview
+                      ? `No recorded runs for this scenario in BB2 archive ${preview.archive} (${preview.mode}).`
+                      : 'No results yet.'}
+                  </p>
                 )}
               </div>
             </div>

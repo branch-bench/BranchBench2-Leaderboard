@@ -62,7 +62,7 @@ export type LaunchState =
   | { readonly kind: 'error'; readonly error: string };
 
 export const presetName = (preset: Preset) =>
-  preset === 'full' ? 'Full' : 'Quick';
+  preset === 'full' ? 'Full' : 'Quick (mini)';
 
 /** The one status line under the script: a launch first, then a script problem, then the launcher's state. */
 export function launchStatus({
@@ -150,7 +150,7 @@ export function commandsFor(
         error: 'The macrobenchmark runs only on local databases.',
       };
     if (!['mini', 'full'].includes(macro.preset))
-      return { ok: false, error: 'Choose the Quick or Full workload.' };
+      return { ok: false, error: 'Choose the Quick (mini) or Full workload.' };
     const runs = systems.map(
       (system) =>
         `python -m leaderboard.run_macro ${system} --preset ${macro.preset} --machine ${shellQuote(machine)} || keep $?`,

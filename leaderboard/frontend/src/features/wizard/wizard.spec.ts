@@ -24,6 +24,7 @@ test('the wizard reviews a server script and launches only that exact script aft
   await expect(page.locator('#macro-section')).toContainText(
     'Ranked Prod campaigns run Full.',
   );
+  await expect(page.locator('#macro-section')).toContainText('Quick (mini)');
   await expect(page.locator('#suite-macro')).toBeChecked();
   await expect(page.locator('#preset-mini')).toBeChecked();
   const launch = page.getByRole('button', { name: 'Run in Terminal' });
@@ -108,6 +109,12 @@ test('submission mode creates an engine scaffold without enabling local launch',
 }) => {
   await page.goto('/run.html');
   await page.locator('#mode-submit').check();
+  await expect(page.locator('#custom-db-section')).toContainText(
+    'current automated AWS alpha workflow runs Quick (mini) smoke checks',
+  );
+  await expect(page.locator('#custom-db-section')).toContainText(
+    'Table 3 Full configuration in both Native only and Simulation enabled modes',
+  );
   await page.locator('#custom-name').fill('AcmeDB');
   await page.locator('#custom-slug').fill('acmedb');
   await expect(page.locator('#run-command')).toContainText(

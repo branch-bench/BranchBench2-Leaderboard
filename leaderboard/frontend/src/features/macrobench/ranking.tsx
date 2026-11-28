@@ -2,10 +2,10 @@ import type { CSSProperties } from 'react';
 import { useApp } from '../../app/context';
 import { SystemName } from '../../components/marks';
 import { ScrollRegion } from '../../components/scroll-region';
-import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
+import { STATUS_LABELS } from '../../domain/status';
 import {
   analysisWorkerTime,
   completion,
@@ -52,6 +52,8 @@ export function WorkflowRanking() {
   const row = (campaign: MacroRecord) => {
     const time = completion(campaign, key),
       worker = analysisWorkerTime(campaign, key),
+      dataSec = worker ? scenarioDataWorkerSec(worker, key) : null,
+      kind = statusKind(campaign.attempts[key]),
       open = result.pick?.id === rowKey(campaign);
     return (
       <tr
@@ -92,16 +94,26 @@ export function WorkflowRanking() {
             </span>
           ) : (
             <span className="rank-status">
-              <span className="outcome-mark outcome-fail" aria-hidden="true">
-                ✗
-              </span>{' '}
-              <StatusChip kind={statusKind(campaign.attempts[key])} />
+              <span className={`status-chip status-${kind}`}>
+                <span className="outcome-mark outcome-fail" aria-hidden="true">
+                  ✗
+                </span>
+                <span className="status-word">{STATUS_LABELS[kind]}</span>
+              </span>
             </span>
           )}
         </td>
         <td className="num dim">{worker ? fixed(worker.branch_sec) : ''}</td>
-        <td className="num dim">
-          {worker ? fixed(scenarioDataWorkerSec(worker, key)) : ''}
+        <td
+          className="num dim"
+          title={
+            worker && dataSec === null ? 'Not recorded in summary' : undefined
+          }
+          aria-label={
+            worker && dataSec === null ? 'Not recorded in summary' : undefined
+          }
+        >
+          {dataSec !== null ? fixed(dataSec) : worker ? '—' : ''}
         </td>
       </tr>
     );

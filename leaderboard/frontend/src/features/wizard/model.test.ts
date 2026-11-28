@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   commandsFor,
   launchStatus,
+  presetName,
   readPreviewResponse,
   readWizardData,
   submissionScaffold,
@@ -99,7 +100,7 @@ describe('wizard scripts', () => {
     [['dolt'], 'bad; command', null, /machine/],
     [['dolt'], 'a'.repeat(65), null, /machine/],
     [['neon'], 'bench-01', { preset: 'mini' }, /local databases/],
-    [['dolt'], 'bench-01', { preset: 'huge' }, /Quick or Full/],
+    [['dolt'], 'bench-01', { preset: 'huge' }, /Quick \(mini\) or Full/],
   ] as const)(
     'rejects invalid command inputs %#',
     (systems, machine, macro, error) => {
@@ -108,6 +109,11 @@ describe('wizard scripts', () => {
       if (!result.ok) expect(result.error).toMatch(error);
     },
   );
+
+  it('standardizes preset display labels to Quick (mini) and Full', () => {
+    expect(presetName('mini')).toBe('Quick (mini)');
+    expect(presetName('full')).toBe('Full');
+  });
 
   it('prepares one complete engine contribution and states the automation boundary', () => {
     const script = scriptOf(submissionScaffold('AcmeDB', 'acmedb', false));

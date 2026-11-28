@@ -5,8 +5,8 @@ import type { ViewName } from './state';
 
 const HEADINGS = {
   leaderboard: [
-    'Is your database really agent-ready?',
-    'Our evaluation reveals substantial differences in branching semantics and performance. It also shows that fast branch creation alone does not establish suitability for agent workloads: history manipulation, reconciliation, and ordinary data processing all determine end-to-end cost and correctness.',
+    'BranchBench2 Leaderboard',
+    'BranchBench2 evaluates database branching across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',
   ],
   workflows: [
     'Six scenarios',

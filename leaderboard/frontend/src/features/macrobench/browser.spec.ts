@@ -113,6 +113,8 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await page.goto('/#agent-workflows');
   const cell = page.locator('#macro-table button.cell').first();
   await expect(cell).toContainText('Timed out');
+  await expect(cell).toContainText('✗');
+  await expect(cell.locator('svg')).toHaveCount(0);
   await expect(cell.locator('..')).toHaveClass(/\bna\b/);
   await expect(cell.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
   await cell.click();
@@ -201,7 +203,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
     '20px',
   );
   await expect(diagram.locator('.diagram-progress')).toHaveText(
-    /Step \d+ of \d+/,
+    /Frame \d+ of \d+/,
   );
   await expect(diagram).toHaveClass(/\bplay\b/);
   await settle(diagram);
@@ -229,7 +231,8 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(diagram.locator('.seg.heavy')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('5 of 6');
-  await expect(diagram.getByText('incident head')).toBeVisible();
+  await expect(diagram.getByText('incident', { exact: true })).toBeVisible();
+  await expect(diagram.getByText('head', { exact: true })).toBeVisible();
   await expect(diagram.locator('.seg.dot')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('6 of 6');
@@ -259,14 +262,14 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
     'Figure 1: Example branch shapes for the six scenarios. Each panel shows a small instance of the scenario’s branch history; the driver settings in Table 3 control its scale. Thick edges mark heavy read or write traffic.',
   );
   await expect(diagram.locator('.node-read')).toHaveCount(6);
-  await expect(diagram.locator('.deleted')).toHaveCount(2);
+  await expect(diagram.locator('.deleted')).toHaveCount(1);
   const progress = diagram.locator('.diagram-progress');
-  await expect(progress).toHaveText(/Step \d+ of \d+/);
+  await expect(progress).toHaveText(/Frame \d+ of \d+/);
   await diagram.getByRole('button', { name: 'Replay' }).click();
-  await expect(progress).toHaveText(/Step 1 of \d+/);
+  await expect(progress).toHaveText(/Frame 1 of \d+/);
   await expect
     .poll(async () => (await progress.textContent()) ?? '', { timeout: 2000 })
-    .not.toMatch(/^Step 1 of/);
+    .not.toMatch(/^Frame 1 of/);
   await expect(stage.locator('.workflow-detail-steps > li')).toHaveText([
     'It generates T tasks, each in a separate branch, and initializes the branch with injected errors.',
     'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
@@ -274,6 +277,15 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
     'The task’s branches are then deleted.',
   ]);
   await expect(diagram.locator('.diagram-legend')).toBeVisible();
+  const swatches = diagram.locator('.diagram-legend .legend-swatch');
+  const swatchCount = await swatches.count();
+  expect(swatchCount).toBeGreaterThan(0);
+  for (let i = 0; i < swatchCount; i += 1) {
+    const box = await swatches.nth(i).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeLessThanOrEqual(24);
+    expect(box!.height).toBeLessThanOrEqual(16);
+  }
   await expect(diagram.locator('.diagram-legend')).toContainText(
     'starting state',
   );
@@ -290,7 +302,9 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
     'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
   );
   await expect(
-    stage.getByRole('heading', { name: 'Driver settings' }),
+    stage.getByRole('heading', {
+      name: 'Paper defaults (Table 3, W = 1, intensity = 1)',
+    }),
   ).toBeVisible();
   await expect(stage.locator('.driver-settings')).toContainText(
     '16 tasks × 16 rollouts (one branch each)',
@@ -299,11 +313,12 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
     'Per rollout: 30 exec() steps; per step: 4 reads + 4 writes + 10% probability of schema change',
   );
   await expect(stage.locator('.driver-terms')).toContainText(
-    'Appendix B lists the statements issued by each scenario’s exec() calls.',
+    'A data operation exec(O, S) that executes an ordered list O of queries, transactions, data mutations, or schema changes against state references S',
   );
   await expect(stage.locator('.driver-terms')).toContainText(
-    'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
+    'Table 3 paper default W = 1',
   );
+  await expect(stage.locator('.driver-terms')).not.toContainText('Rollouts');
 
   await page.locator('#workflow-context_mgmt').click();
   await expect(stage.locator('.workflow-detail-steps > li')).toHaveCount(3);
@@ -321,10 +336,10 @@ test('the workflow diagram leads the panel and the table controls stay with the 
 }) => {
   await page.goto('/#agent-workflows');
   await expect(page.locator('#leaderboard-title')).toHaveText(
-    'Is your database really agent-ready?',
+    'BranchBench2 Leaderboard',
   );
   await expect(page.locator('#page-description')).toHaveText(
-    'Our evaluation reveals substantial differences in branching semantics and performance. It also shows that fast branch creation alone does not establish suitability for agent workloads: history manipulation, reconciliation, and ordinary data processing all determine end-to-end cost and correctness.',
+    'BranchBench2 evaluates database branching across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',
   );
   await expect(page.locator('#leaderboard-title')).toHaveCSS(
     'font-size',
@@ -1007,9 +1022,8 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(sidebar).toContainText('Execution modeSimulation enabled');
   await expect(sidebar).not.toContainText('Setup time');
   await expect(page.locator('#figure-5')).toBeVisible();
-  await expect(page.locator('#figure-5')).toContainText(
-    'Not recorded in summary',
-  );
+  await expect(page.locator('#figure-5 .fig5-panel-unrecorded')).toHaveCount(4);
+  await expect(page.locator('#figure-5 .fig5-unrecorded')).toHaveCount(0);
   await expect(
     sidebar.getByRole('link', { name: /Original engine summary JSON/ }),
   ).toHaveAttribute(
@@ -1020,8 +1034,31 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(sidebar).toHaveCount(0);
   await expect(dolt).toBeFocused();
   await failed.click();
+  await expect(sidebar).toContainText(
+    'Wall-clock elapsed (unranked, failed checks)',
+  );
   await expect(sidebar).toContainText('Invariant checks8 of 10 passed');
+  await expect(sidebar).toContainText('Failed checksS5.1, S5.2');
   await page.keyboard.press('Escape');
+
+  const firstFig5Bar = page.locator('#figure-5 .fig5-bar-row').first();
+  await firstFig5Bar.focus();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  // Opening Workflows from an archive preserves the archive source and results.
+  await page.locator('#nav-workflows').click();
+  await expect(page).toHaveURL(
+    /#workflows\?.*source=macro_20261110%2Fsimulated/,
+  );
+  await page.locator('#workflow-ops_agent').click();
+  await expect(page.locator('#workflow-results')).toContainText('550.250s');
+  await expect(page.locator('#workflow-results')).toContainText('310.250s');
+  await expect(page.locator('#workflow-results')).toContainText(
+    'BB2 archive macro_20261110',
+  );
+  await page.locator('#nav-board').click();
 
   const source = page.locator('#hardware-controls [role="combobox"]');
   await source.click();
@@ -1037,4 +1074,71 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     (await new AxeBuilder({ page }).include('#macro-view').analyze())
       .violations,
   ).toEqual([]);
+});
+
+test('work-counter-flagged S5 attempt still ranks by Table 5 correctness while surfacing runner audit', async ({
+  page,
+}) => {
+  await useFixture(page, (fixture) => {
+    const source = fixture.macroCampaigns[0]!;
+    const peer = fixture.macroCampaigns[1]!;
+    const opsAttempt = source.attempts.ops_agent!;
+    return {
+      ...fixture,
+      macroCampaigns: [
+        {
+          ...source,
+          preset: 'mini',
+          attempts: {
+            ...source.attempts,
+            ops_agent: {
+              ...opsAttempt,
+              outcome: {
+                status: 'failed',
+                reasons: ['19 work units finished but only 16 were expected'],
+                elapsed_sec: 42.5,
+                setup_sec: 1.5,
+                completion_sec: null,
+              },
+              effective: {
+                schema: { scale_factor: 1 },
+                workload: {
+                  ops_agent: { incidents: 1, investigation_branches: 4 },
+                },
+              },
+            },
+          },
+        },
+        {
+          ...peer,
+          preset: 'mini',
+        },
+      ],
+    };
+  });
+  await page.goto('/#agent-workflows');
+  await expect(page.locator('#macro-meta')).toContainText(
+    'Quick (mini) workload',
+  );
+  const s5Cell = page
+    .locator('#macro-table button.cell[id$="-ops_agent"]')
+    .first();
+  await expect(s5Cell).toHaveText('42.500');
+  await expect(s5Cell.locator('..')).toHaveClass(/\bh[1-5]\b/);
+  await s5Cell.click();
+  const panel = page.locator('.pair.ev');
+  await expect(panel).toContainText('✓ Correct');
+  await expect(panel).toContainText(
+    'Runner auditFlagged: 19 work units finished but only 16 were expected',
+  );
+  await panel.getByText('Attempt details', { exact: true }).click();
+  await expect(panel).toContainText('OK call time (8 branch operations)');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#nav-workflows').click();
+  await page.locator('#workflow-ops_agent').click();
+  await expect(page.locator('#workflow-results')).toContainText('Quick (mini)');
+  await expect(page.locator('#workflow-results')).toContainText(
+    'W = 1, incidents = 1, investigation_branches = 4',
+  );
 });

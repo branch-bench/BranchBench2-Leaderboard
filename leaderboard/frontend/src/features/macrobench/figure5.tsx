@@ -195,7 +195,10 @@ export function figure5Cell(
   if (!worker) return { kind: 'unrecorded' };
   if (metric === 'branch_sec')
     return { kind: 'value', value: worker.branch_sec };
-  return { kind: 'value', value: scenarioDataWorkerSec(worker, scenario) };
+  const dataSec = scenarioDataWorkerSec(worker, scenario);
+  return dataSec === null
+    ? { kind: 'unrecorded' }
+    : { kind: 'value', value: dataSec };
 }
 
 /** Rounds an upper bound to a clean linear axis maximum (starting at 0). */
@@ -425,6 +428,9 @@ export function Figure5Chart<Row extends TimetableRow>({
                     const panel = panelByKey.get(
                       `${metricRow.key}:${scenario.key}`,
                     )!;
+                    const panelAllUnrecorded =
+                      panel.cells.some((cell) => cell.kind === 'unrecorded') &&
+                      panel.cells.every((cell) => cell.kind !== 'value');
                     return (
                       <div
                         key={scenario.key}
@@ -438,6 +444,14 @@ export function Figure5Chart<Row extends TimetableRow>({
                           {ordered.map((row, index) => {
                             const id = tableRowId(row);
                             const cell = panel.cells[index]!;
+                            const rowLabel =
+                              cell.kind === 'value'
+                                ? `${row.system}, ${scenario.label}, ${metricRow.label}: ${fixed(cell.value)} ${metricRow.unit}`
+                                : cell.kind === 'failed'
+                                  ? `${row.system}, ${scenario.label}: unsuccessful (${cell.label})`
+                                  : cell.kind === 'unrecorded'
+                                    ? `${row.system}, ${scenario.label}, ${metricRow.label}: Not recorded in summary`
+                                    : `${row.system}, ${scenario.label}: Not recorded`;
                             const help = tip.target(() => (
                               <>
                                 <b>
@@ -455,6 +469,10 @@ export function Figure5Chart<Row extends TimetableRow>({
                             return (
                               <div
                                 key={id}
+                                role="button"
+                                tabIndex={0}
+                                aria-label={rowLabel}
+                                aria-pressed={pin === id}
                                 className={clsx(
                                   'fig5-bar-row',
                                   activeId === id && 'hl',
@@ -466,13 +484,31 @@ export function Figure5Chart<Row extends TimetableRow>({
                                   onHover(id);
                                   help.onPointerEnter(event);
                                 }}
+                                onFocus={(event) => {
+                                  onHover(id);
+                                  help.onFocus(event);
+                                }}
+                                onBlur={() => {
+                                  onHover(null);
+                                  help.onBlur();
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Escape') {
+                                    tip.hide();
+                                  } else if (
+                                    event.key === 'Enter' ||
+                                    event.key === ' '
+                                  ) {
+                                    event.preventDefault();
+                                    togglePin(id);
+                                  }
+                                }}
                               >
                                 {cell.kind === 'value' &&
                                 panel.axisMax !== null ? (
                                   <span
                                     className="fig5-bar-track"
-                                    role="img"
-                                    aria-label={`${row.system}, ${scenario.label}, ${metricRow.label}: ${fixed(cell.value)} ${metricRow.unit}`}
+                                    aria-hidden="true"
                                   >
                                     <span
                                       className={`fig5-bar-fill fig5-fill-${metricRow.key}`}
@@ -486,20 +522,30 @@ export function Figure5Chart<Row extends TimetableRow>({
                                 ) : cell.kind === 'failed' ? (
                                   <span
                                     className="fig5-fail"
-                                    role="img"
-                                    aria-label={`${row.system}, ${scenario.label}: unsuccessful (${cell.label})`}
+                                    aria-hidden="true"
                                   >
                                     ✗
                                   </span>
                                 ) : cell.kind === 'unrecorded' ? (
-                                  <span className="fig5-unrecorded">
-                                    Not recorded in summary
-                                  </span>
+                                  panelAllUnrecorded ? (
+                                    <span
+                                      className="fig5-missing"
+                                      aria-hidden="true"
+                                    >
+                                      —
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="fig5-unrecorded"
+                                      aria-hidden="true"
+                                    >
+                                      Not recorded in summary
+                                    </span>
+                                  )
                                 ) : (
                                   <span
                                     className="fig5-missing"
-                                    role="img"
-                                    aria-label="Not recorded"
+                                    aria-hidden="true"
                                   >
                                     —
                                   </span>
@@ -508,19 +554,25 @@ export function Figure5Chart<Row extends TimetableRow>({
                             );
                           })}
                         </div>
-                        <div className="fig5-axis" aria-hidden="true">
-                          {panel.ticks.map((tick, index) => (
-                            <span
-                              key={index}
-                              className="fig5-tick"
-                              style={{
-                                left: `${panel.axisMax ? (tick / panel.axisMax) * 100 : 0}%`,
-                              }}
-                            >
-                              {formatAxisTick(tick)}
-                            </span>
-                          ))}
-                        </div>
+                        {panelAllUnrecorded ? (
+                          <p className="fig5-panel-unrecorded">
+                            Not recorded in summary
+                          </p>
+                        ) : (
+                          <div className="fig5-axis" aria-hidden="true">
+                            {panel.ticks.map((tick, index) => (
+                              <span
+                                key={index}
+                                className="fig5-tick"
+                                style={{
+                                  left: `${panel.axisMax ? (tick / panel.axisMax) * 100 : 0}%`,
+                                }}
+                              >
+                                {formatAxisTick(tick)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -553,7 +605,7 @@ export function Figure5Chart<Row extends TimetableRow>({
           <span className="fig5-fail" aria-hidden="true">
             ✗
           </span>
-          Failed, unsupported, or timed-out run (no bar)
+          Failed, unsupported, or timed out (no bar)
         </p>
         <p>
           Independent zero-based linear axes. S5 data ops include spine traffic.

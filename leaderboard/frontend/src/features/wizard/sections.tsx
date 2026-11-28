@@ -234,12 +234,14 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
       <h2 id="custom-db-title">Your database metadata</h2>
       <p className="wizard-description">
         Submit the adapter, connector, metadata, lifecycle scripts, and tests in
-        one engine pull request. The Prod workflow checks engine main every five
-        minutes. After merge, it benchmarks changed self-hosted systems when the
-        controller is online. It runs the full Micro grid and all six Macro
-        scenarios at Table 3 full configuration in both Native only and
-        Simulation enabled modes. Hosted services need a separately configured
-        run. Do not submit local timing records.
+        one engine pull request. The scheduled AWS workflow checks engine main
+        every five minutes and benchmarks changed self-hosted systems when the
+        controller is online. The current automated AWS alpha workflow runs
+        Quick (mini) smoke checks; the target Prod publication path requires the
+        full Micro grid and all six Macro scenarios at Table 3 Full
+        configuration in both Native only and Simulation enabled modes. Hosted
+        services need a separately configured run. Do not submit local timing
+        records.
       </p>
       <div className="wizard-fields">
         <label htmlFor="custom-name">
@@ -314,8 +316,7 @@ export function PresetSection({ settings, onChange }: SectionProps) {
       <h2 id="macro-title">Workload size</h2>
       <p className="wizard-description">
         Each preset covers all six scenarios and starts from committed sources.
-        Use Quick (<code>mini</code>) for local smoke tests. Ranked Prod
-        campaigns run Full.
+        Use Quick (mini) for local smoke tests. Ranked Prod campaigns run Full.
       </p>
       <Choice
         legend="Workload size"
@@ -327,7 +328,7 @@ export function PresetSection({ settings, onChange }: SectionProps) {
           {
             value: 'mini',
             id: 'preset-mini',
-            title: 'Quick',
+            title: 'Quick (mini)',
             text: 'Small workloads in minutes for local verification.',
           },
           {

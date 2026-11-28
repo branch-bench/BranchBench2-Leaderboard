@@ -11,7 +11,7 @@ export function SiteFooter() {
       <div className="foot-in">
         <div className="foot-brand">
           <p className="foot-name">BranchBench2</p>
-          <p>Open benchmarks, every attempt published.</p>
+          <p>Every published result links to its raw record.</p>
         </div>
         <nav className="foot-nav" aria-labelledby="foot-benchmark">
           <h2 id="foot-benchmark">Benchmark</h2>

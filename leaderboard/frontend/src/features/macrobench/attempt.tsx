@@ -3,7 +3,9 @@ import { MetaGrid } from '../../components/meta';
 import { DetailTable } from '../../components/detail-table';
 import { StatusChip } from '../../components/status';
 import { fixed, fmt, formatBytes, seconds } from '../../domain/format';
+import { STATUS_LABELS } from '../../domain/status';
 import {
+  attemptSeconds,
   branchOperations,
   checkCounts,
   checkResults,
@@ -213,12 +215,21 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
       )}
       <Disclosure title="Operations, SQL breakdown and metrics">
         {table4 && (
-          <p className="fine">Table 4 support: N = Native, S = Simulated.</p>
+          <p className="fine">
+            Recorded adapter support: N = Native, S = Simulated as declared by
+            the adapter. Paper Table 4 marks engines whose native primitive
+            differs from §2.2 semantics with †.
+          </p>
         )}
         <DetailTable
-          label="Branch operations (Table 4, N = Native, S = Simulated): declared implementation and observed outcomes"
+          label="Recorded adapter support (8 branch ops): declared implementation and observed outcomes"
           className="ops-table"
-          head={['Operation', 'Support (Table 4)', 'Observed', 'OK time']}
+          head={[
+            'Operation',
+            'Recorded adapter support',
+            'Observed',
+            'OK time',
+          ]}
         >
           {VERBS.map((verb) => {
             const count = record(counts[verb.toUpperCase()]),
@@ -325,16 +336,14 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
                     'Storage after setup',
                     formatBytes(storage.afterSetup) ?? 'Not measured',
                   ],
-                  ...(storage.beforeDelete !== null
-                    ? ([
-                        [
-                          'Storage before branch deletion',
-                          formatBytes(storage.beforeDelete) ?? 'Not measured',
-                        ],
-                      ] as const)
-                    : []),
                   [
-                    'Storage after workflow (branches deleted)',
+                    'Storage before branch deletion',
+                    formatBytes(storage.beforeDelete) ?? 'Not measured',
+                  ],
+                  [
+                    evidence.status === 'completed'
+                      ? 'Storage after branch deletion'
+                      : 'Storage at run exit',
                     formatBytes(storage.afterWorkflow) ?? 'Not measured',
                   ],
                   [
@@ -410,12 +419,26 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
       : null;
   const unsupported = unsupportedOps(evidence),
     status = attempt.outcome.status,
+    timed = attemptSeconds(attempt),
+    kind = statusKind(attempt),
+    checks = checkCounts(attempt.evidence),
+    completedWithFailedChecks =
+      evidence.status === 'completed' && (checks?.failed ?? 0) > 0,
     branch = branchOperations(attempt);
   const facts: readonly (readonly [string, ReactNode, string])[] = [
     [
       'Status',
-      <StatusChip kind={statusKind(attempt)} />,
-      status === 'verified' ? 'All required work verified' : '',
+      timed !== null ? (
+        <StatusChip kind="verified" />
+      ) : (
+        <span className={`status-chip status-${kind}`}>
+          <span className="outcome-mark outcome-fail" aria-hidden="true">
+            ✗
+          </span>
+          <span className="status-word">{STATUS_LABELS[kind]}</span>
+        </span>
+      ),
+      timed !== null ? 'Table 5 correct (✓)' : '',
     ],
     [
       'Paper correctness',
@@ -423,21 +446,21 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
       'Table 5 criteria: completed with no unsupported operations and zero failed invariant checks',
     ],
     [
-      'Leaderboard verification',
-      status === 'verified' ? 'Verified' : 'Not verified',
+      'Runner audit',
+      status === 'verified' ? 'Passed' : 'Flagged',
       status === 'verified'
-        ? 'Also requires agreeing work counts, no unexplained failed operation and readable evidence'
-        : (attempt.outcome.reasons[0] ?? ''),
+        ? 'Work counts, operation accounting, and evidence checks passed'
+        : (attempt.outcome.reasons[0] ?? 'Flagged by runner audit'),
     ],
     [
       'Wall-clock elapsed time',
-      status === 'verified' ? timeOf(attempt.outcome.completion_sec) : '—',
-      status === 'verified'
+      timed !== null ? timeOf(timed) : '—',
+      timed !== null
         ? 'Wall-clock elapsed time. Includes stopping background traffic.'
         : typeof attempt.outcome.elapsed_sec !== 'number'
           ? 'No elapsed time recorded'
-          : statusKind(attempt) === 'unranked'
-            ? `The run completed in ${seconds(attempt.outcome.elapsed_sec)}. Without leaderboard verification it has no rank`
+          : completedWithFailedChecks
+            ? `Completed in ${seconds(attempt.outcome.elapsed_sec)} (unranked, failed checks)`
             : `Partial elapsed ${seconds(attempt.outcome.elapsed_sec)}, not a full run`,
     ],
     ...(unsupported.length
@@ -482,7 +505,7 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
               branch
                 ? {
                     value: fmt(branch.calls),
-                    sub: `successful calls, ${fixed(branch.seconds)} worker-sec`,
+                    sub: `successful calls · OK call time (8 branch operations): ${fixed(branch.seconds)} s`,
                   }
                 : {
                     value: 'Not recorded',

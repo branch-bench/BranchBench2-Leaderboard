@@ -7,7 +7,7 @@ export const OUTCOME_STATUSES = [
   'failed',
   'timed_out',
 ] as const;
-export type OutcomeStatus = (typeof OUTCOME_STATUSES)[number];
+export type OutcomeStatus = (typeof OUTCOME_STATUSES)[number] | 'unverified';
 
 interface OutcomeBase {
   readonly reasons: readonly string[];
@@ -84,6 +84,7 @@ export interface Attempt {
   readonly source: string;
   readonly config_sha256?: string;
   readonly base_config_sha256?: string;
+  readonly effective?: Readonly<Record<string, unknown>> | null;
   readonly outcome: Outcome;
   readonly evidence?: AttemptEvidence | null;
   readonly cleanup?: Readonly<Record<string, unknown>>;

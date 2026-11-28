@@ -3,12 +3,13 @@ import { DetailTable } from '../../components/detail-table';
 import { EvidenceDrawer } from '../../components/evidence-drawer';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
-import { StatusChip } from '../../components/status';
 import { branchModeLabel, fixed, fmt, formatBytes } from '../../domain/format';
+import type { MacroStatusKind } from '../../domain/status';
 import { Disclosure } from './attempt';
 import {
   branchCallCount,
   checkCounts,
+  checkResults,
   evidenceOutcome,
   evidenceWorkerTime,
   macroStorageEvidence,
@@ -17,6 +18,7 @@ import {
   scenarioDataWorkerSec,
   table4VerbSupport,
   unsupportedOps,
+  workCounts,
 } from './domain';
 import { useCatalog } from './hooks';
 import type { ArchiveRun } from './types';
@@ -44,9 +46,17 @@ export function ArchiveEvidencePanel({
     { workflow } = useCatalog(),
     evidence = run.evidence,
     outcome = evidenceOutcome(evidence),
+    checks = checkCounts(evidence),
+    work = workCounts(evidence),
+    failedChecks = (checkResults(evidence.invariants) ?? [])
+      .filter((result) => result.passed === false)
+      .map((result) => result.name),
+    completedWithFailedChecks =
+      evidence.status === 'completed' && (checks?.failed ?? 0) > 0,
     calls = branchCallCount(evidence),
     unsupported = unsupportedOps(evidence),
     worker = evidenceWorkerTime(evidence),
+    dataSec = worker ? scenarioDataWorkerSec(worker, run.scenario) : null,
     storage = macroStorageEvidence(evidence),
     table4 = table4VerbSupport(evidence),
     nativeOnly =
@@ -70,14 +80,12 @@ export function ArchiveEvidencePanel({
     otherModeValue = otherModeRun
       ? paperOutcomeText(evidenceOutcome(otherModeRun.evidence))
       : 'Not run',
-    statusKind =
-      outcome === 'invariant_failed'
-        ? 'failed'
-        : outcome === 'unsupported'
-          ? 'unsupported'
-          : outcome === 'timed_out'
-            ? 'timed_out'
-            : 'incomplete';
+    statusKind: MacroStatusKind =
+      outcome === 'unsupported'
+        ? 'unsupported'
+        : outcome === 'timed_out'
+          ? 'timed_out'
+          : 'failed';
   return (
     <EvidenceDrawer titleId="archive-evidence-title" onClose={onClose}>
       <div className="pair-box">
@@ -108,10 +116,15 @@ export function ArchiveEvidencePanel({
           ) : (
             <div className="reading">
               <span className="v">
-                <span className="outcome-mark outcome-fail" aria-hidden="true">
-                  ✗
-                </span>{' '}
-                <StatusChip kind={statusKind} word={PAPER_OUTCOMES[outcome]} />
+                <span className={`status-chip status-${statusKind}`}>
+                  <span
+                    className="outcome-mark outcome-fail"
+                    aria-hidden="true"
+                  >
+                    ✗
+                  </span>
+                  <span className="status-word">{PAPER_OUTCOMES[outcome]}</span>
+                </span>
               </span>
               <span className="r">
                 Did not meet Table 5 correctness criteria.
@@ -122,7 +135,7 @@ export function ArchiveEvidencePanel({
             className="facts"
             items={[
               ['Paper correctness (Table 5)', paperOutcomeText(outcome)],
-              ['Leaderboard verification', 'Not verified'],
+              ['Runner audit', 'Not verified (imported archive)'],
               ['Execution mode', branchModeLabel(evidence.native_only)],
               ...(otherModeLabel
                 ? ([[otherModeLabel, otherModeValue]] as const)
@@ -130,12 +143,25 @@ export function ArchiveEvidencePanel({
               ...(outcome !== 'met'
                 ? ([
                     [
-                      'Wall-clock elapsed, partial',
+                      completedWithFailedChecks
+                        ? 'Wall-clock elapsed (unranked, failed checks)'
+                        : 'Wall-clock elapsed, partial',
                       `${fixed(run.elapsed_sec)} s`,
                     ],
                   ] as const)
                 : []),
               ['Invariant checks', checksText(run)],
+              ...(failedChecks.length
+                ? ([['Failed checks', failedChecks.join(', ')]] as const)
+                : []),
+              ...(work
+                ? ([
+                    [
+                      'Logical work',
+                      `${fmt(work.succeeded)} completed, ${fmt(work.expected)} expected${work.failed ? `, ${fmt(work.failed)} failed` : ''}${work.skipped ? `, ${fmt(work.skipped)} skipped` : ''}`,
+                    ],
+                  ] as const)
+                : []),
               [
                 'Branch operations measured',
                 calls === null
@@ -150,23 +176,23 @@ export function ArchiveEvidencePanel({
                     ],
                     [
                       'Data operations, worker time',
-                      `${fixed(scenarioDataWorkerSec(worker, run.scenario))} worker-sec`,
+                      dataSec !== null
+                        ? `${fixed(dataSec)} worker-sec`
+                        : 'Not recorded in summary',
                     ],
                   ] as const)
                 : []),
               ...(storage.measured
                 ? ([
                     ['Storage scope (§4.3)', storage.scope ?? NOT_RECORDED],
-                    ...(storage.beforeDelete !== null
-                      ? ([
-                          [
-                            'Storage before branch deletion',
-                            formatBytes(storage.beforeDelete) ?? 'Not measured',
-                          ],
-                        ] as const)
-                      : []),
                     [
-                      'Storage after workflow',
+                      'Storage before branch deletion',
+                      formatBytes(storage.beforeDelete) ?? 'Not measured',
+                    ],
+                    [
+                      evidence.status === 'completed'
+                        ? 'Storage after branch deletion'
+                        : 'Storage at run exit',
                       formatBytes(storage.afterWorkflow) ?? 'Not measured',
                     ],
                     [
@@ -188,12 +214,16 @@ export function ArchiveEvidencePanel({
           />
           <div className="record-details">
             {table4 && (
-              <Disclosure title="Branch operation support (Table 4, 8 ops)">
-                <p className="fine">N = Native, S = Simulated.</p>
+              <Disclosure title="Recorded adapter support (8 branch ops)">
+                <p className="fine">
+                  N = Native, S = Simulated as declared by the adapter. Paper
+                  Table 4 marks engines whose native primitive differs from §2.2
+                  semantics with †.
+                </p>
                 <DetailTable
-                  label="Table 4 branch operation support (N = Native, S = Simulated)"
+                  label="Recorded adapter support (N = Native, S = Simulated as declared by the adapter)"
                   className="ops-table"
-                  head={['Operation', 'Support', 'Notes']}
+                  head={['Operation', 'Recorded adapter support', 'Notes']}
                 >
                   {table4.map((entry) => (
                     <tr key={entry.verb}>

@@ -1,7 +1,6 @@
 /**
- * The word for every state a result or a check can show. Unsupported is an incomplete attempt that reports an
- * unsupported operation, as in the paper. Unranked is an attempt that met the paper's correctness criteria and that
- * the leaderboard's stricter verification rejected.
+ * The word for every state a result or a check can show. Macrobenchmark cells follow Paper Table 5 and
+ * map strictly to Correct (verified) or the three unsuccessful states: Failed, Unsupported, and Timed out.
  */
 export const STATUS_LABELS = {
   verified: 'Correct',
@@ -13,3 +12,5 @@ export const STATUS_LABELS = {
   not_applicable: 'Not applicable',
 } as const;
 export type StatusKind = keyof typeof STATUS_LABELS;
+export type MacroStatusKind =
+  'verified' | 'failed' | 'unsupported' | 'timed_out';

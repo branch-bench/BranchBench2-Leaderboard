@@ -144,23 +144,84 @@ describe('external hash parsing', () => {
 });
 
 describe('saved comparison links', () => {
-  it('roundtrips the Microbenchmark host and system search', () => {
+  it('roundtrips the Microbenchmark host, view settings, and system search', () => {
     const host = hostsFor(bootstrap)[1]![0];
     const state = applyHash(
       initialState(bootstrap),
-      '#microbench?operation=diff&q=Alpha&host=' + encodeURIComponent(host),
+      '#microbench?operation=diff&stat=mean&op=branch&cond=live&fig3=branch%3Alive&q=Alpha&host=' +
+        encodeURIComponent(host),
       bootstrap,
     );
     expect(state.micro.search).toBe('Alpha');
+    expect(state.micro.statistic).toBe('mean');
+    expect(state.micro.operation).toBe('branch');
+    expect(state.micro.condition).toBe('live');
+    expect(state.micro.figure3).toBe('branch:live');
     expect(state.host).toBe(host);
-    expect(boardHash(state, bootstrap)).not.toContain('operation=');
-    expect(
-      applyHash(
-        initialState(bootstrap),
-        boardHash(state, bootstrap),
-        bootstrap,
-      ),
-    ).toEqual(state);
+    const saved = boardHash(state, bootstrap);
+    expect(saved).not.toContain('operation=');
+    expect(saved).toContain('stat=mean');
+    expect(saved).toContain('op=branch');
+    expect(saved).toContain('cond=live');
+    expect(saved).toContain('fig3=branch%3Alive');
+    expect(applyHash(initialState(bootstrap), saved, bootstrap)).toEqual(state);
+    const defaults = applyHash(
+      initialState(bootstrap),
+      '#microbench',
+      bootstrap,
+    );
+    expect(boardHash(defaults, bootstrap)).toBe('#microbench');
+  });
+
+  it('carries and restores the active archive source on #workflows links', () => {
+    const withArchive: Bootstrap = {
+      ...bootstrap,
+      macroArchive: [
+        {
+          archive: 'macro_20261110',
+          source: 'archive/macro/macro_20261110/dolt/ops_agent.json',
+          backend: 'DOLT',
+          folder: 'dolt',
+          system: 'Dolt',
+          scenario: 'ops_agent',
+          elapsed_sec: 12.5,
+          evidence: {
+            status: 'completed',
+            timed_out: false,
+            native_only: false,
+            unsupported_ops: [],
+          },
+          unverified: ['archive'],
+        },
+      ],
+    };
+    const start = initialState(withArchive);
+    expect(start.macro.archive).toBe('macro_20261110/simulated');
+    const wfHash = routeHash(
+      { ...start, macro: { ...start.macro, workflow: 'ops_agent' } },
+      withArchive,
+      '#workflows',
+    );
+    expect(wfHash).toBe(
+      '#workflows?workflow=ops_agent&source=macro_20261110%2Fsimulated',
+    );
+    const restored = applyHash(
+      { ...start, macro: { ...start.macro, archive: '' } },
+      wfHash,
+      withArchive,
+    );
+    expect(restored.macro.workflow).toBe('ops_agent');
+    expect(restored.macro.archive).toBe('macro_20261110/simulated');
+    const boardWf = routeHash(
+      {
+        ...start,
+        macro: { ...start.macro, archive: '', workflow: 'ops_agent' },
+      },
+      withArchive,
+      '#workflows',
+    );
+    expect(boardWf).toBe('#workflows?workflow=ops_agent&source=leaderboard');
+    expect(applyHash(start, boardWf, withArchive).macro.archive).toBe('');
   });
 
   it('roundtrips macro campaigns, comparison settings, search, and filters', () => {

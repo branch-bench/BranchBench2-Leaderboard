@@ -1,14 +1,14 @@
 import { useApp } from '../../app/context';
 import { ExcludedRuns } from '../../components/excluded';
-import { StatusChip } from '../../components/status';
 import { STATUS_RULES } from './domain';
-import { OUTCOME_STATUSES } from './types';
+
+const CREDENTIAL_PATTERN = /credential|secret/i;
 
 export function MacroMethodology() {
   const { bootstrap } = useApp(),
     excluded = bootstrap.macroExcluded.map((entry) => ({
       label: `${entry.system} / ${entry.source?.split('/').at(-1)}`,
-      source: entry.source,
+      source: CREDENTIAL_PATTERN.test(entry.reason) ? undefined : entry.source,
       reason: entry.reason,
     }));
   return (
@@ -50,14 +50,16 @@ export function MacroMethodology() {
             <div>
               <dt>Execution mode (§4.4, Table 4)</dt>
               <dd>
-                Native only restricts each system to operations the database
-                performs natively with §2.2 semantics. Simulation enabled allows
-                the adapter to supply operation logic over the system’s own
-                versioned read, snapshot, or clone without copying rows or state
-                outside the database when native support is missing or has
-                different semantics (Table 4). When a data source records only
-                one execution mode, the unrecorded mode is labeled Not run
-                without inferring native-only outcomes.
+                Native only executes only the engine’s native primitives
+                directly, which may report unsupported or fail correctness
+                checks when native semantics differ from §2.2 (marked with † in
+                paper Table 4). Simulation enabled allows the adapter to supply
+                operation logic over the system’s own versioned read, snapshot,
+                or clone without copying rows or state outside the database when
+                native support is missing or has different semantics (Table 4).
+                When a data source records only one execution mode, the
+                unrecorded mode is labeled Not run without inferring native-only
+                outcomes.
               </dd>
             </div>
             <div>
@@ -86,7 +88,7 @@ export function MacroMethodology() {
               <dt>Storage (§4.3)</dt>
               <dd>
                 When post-setup storage is measured, evidence reports storage
-                after branch deletion, after garbage collection (when
+                before and after branch deletion, after garbage collection (when
                 supported), and the storage scope (database, server, or
                 project). Otherwise storage is shown as Not measured. Storage
                 taken after deleting the test database is never reported as
@@ -96,10 +98,12 @@ export function MacroMethodology() {
             <div>
               <dt>Hardware</dt>
               <dd>
-                The paper ran the driver and each database on separate
-                c8i.4xlarge instances. Results here come from the host named in
-                the source selector. A BB2 archive preview uses recorded engine
-                timings and correctness checks without verified hardware.
+                In the paper (§5.1), all systems except hosted Neon ran with the
+                driver and database on separate c8i.4xlarge EC2 instances in
+                us-east-1, while Neon ran as a hosted service in us-east-1.
+                Results here come from the host named in the source selector. A
+                BB2 archive preview uses recorded engine timings and correctness
+                checks without verified hardware.
               </dd>
             </div>
             <div>
@@ -111,23 +115,67 @@ export function MacroMethodology() {
             </div>
           </dl>
           <dl className="status-rules" id="status-rules">
-            {OUTCOME_STATUSES.map((status) => (
-              <div key={status}>
-                <dt>
-                  <StatusChip kind={status} />
-                </dt>
-                <dd>{STATUS_RULES[status]}</dd>
-              </div>
-            ))}
             <div>
               <dt>
-                <StatusChip kind="unranked" />
+                <span className="status-chip status-verified">
+                  <span className="outcome-mark" aria-hidden="true">
+                    ✓
+                  </span>
+                  <span className="status-word">Correct</span>
+                </span>
               </dt>
-              <dd>
-                The attempt met the paper’s correctness criteria. The
-                leaderboard’s stricter verification rejected it, so it has no
-                time.
-              </dd>
+              <dd>{STATUS_RULES.verified}</dd>
+            </div>
+            <div>
+              <dt>
+                <span className="status-chip status-failed">
+                  <span
+                    className="outcome-mark outcome-fail"
+                    aria-hidden="true"
+                  >
+                    ✗
+                  </span>
+                  <span className="status-word">Failed</span>
+                </span>
+              </dt>
+              <dd>{STATUS_RULES.failed}</dd>
+            </div>
+            <div>
+              <dt>
+                <span className="status-chip status-unsupported">
+                  <span
+                    className="outcome-mark outcome-fail"
+                    aria-hidden="true"
+                  >
+                    ✗
+                  </span>
+                  <span className="status-word">Unsupported</span>
+                </span>
+              </dt>
+              <dd>{STATUS_RULES.unsupported}</dd>
+            </div>
+            <div>
+              <dt>
+                <span className="status-chip status-timed_out">
+                  <span
+                    className="outcome-mark outcome-fail"
+                    aria-hidden="true"
+                  >
+                    ✗
+                  </span>
+                  <span className="status-word">Timed out</span>
+                </span>
+              </dt>
+              <dd>{STATUS_RULES.timed_out}</dd>
+            </div>
+            <div>
+              <dt>
+                <span className="status-chip status-not_applicable">
+                  <span aria-hidden="true">—</span>
+                  <span className="status-word">Missing</span>
+                </span>
+              </dt>
+              <dd>{STATUS_RULES.missing}</dd>
             </div>
           </dl>
           {bootstrap.phase === 'local' && (
@@ -148,7 +196,7 @@ export function MacroMethodology() {
           id="macro-excluded-panel"
           summary="Runs not on the board"
           entries={excluded}
-          linked={bootstrap.phase !== 'prod'}
+          linked={bootstrap.phase === 'local'}
         />
       </div>
     </div>

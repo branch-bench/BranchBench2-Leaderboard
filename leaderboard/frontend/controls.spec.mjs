@@ -107,10 +107,10 @@ test('heatmap shades each workflow column from fastest to slowest and keeps fail
     await expect(failures).toHaveCount(5);
     for (const cell of await failures.all()) {
         await expect(cell).not.toHaveClass(/\bh[1-5]\b/);
-        await expect(cell.locator('.status-chip svg')).toHaveCount(1);
+        await expect(cell.locator('.outcome-mark')).toHaveText('✗');
     }
     expect([...new Set(await failures.locator('.status-word').allTextContents())].sort())
-        .toEqual(['Failed', 'Incomplete', 'Timed out', 'Unsupported']);
+        .toEqual(['Failed', 'Timed out', 'Unsupported']);
     const backgrounds = selector => page.locator(selector).evaluateAll(cells =>
         [...new Set(cells.map(cell => getComputedStyle(cell).backgroundColor))]);
     const heat = await backgrounds('#macro-table td.tile:not(.na)');

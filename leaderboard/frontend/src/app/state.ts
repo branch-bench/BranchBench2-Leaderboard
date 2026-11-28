@@ -29,7 +29,12 @@ export interface MacroState extends Narrowing {
   /** Runs chosen instead of the newest run of their history slot. */
   readonly campaign: ReadonlySet<string>;
 }
-export type MicroState = Narrowing;
+export interface MicroState extends Narrowing {
+  readonly statistic: 'median' | 'mean';
+  readonly operation: string; // '' = all operations
+  readonly condition: string; // '' = all conditions (axis name)
+  readonly figure3: string; // '' = default 6 highlighted pairs, or 'verb:axis'
+}
 export interface AppState {
   readonly host: string;
   readonly suite: SuiteName;
@@ -58,6 +63,10 @@ export function initialState(bootstrap: Bootstrap): AppState {
       search: '',
       filters: filtersFor([...bootstrap.verbs, ...bootstrap.dataOps]),
       filtersOpen: false,
+      statistic: 'median',
+      operation: '',
+      condition: '',
+      figure3: '',
     },
   };
 }
@@ -80,6 +89,12 @@ export type AppAction =
       readonly filters: RecordFilters;
     }
   | { readonly type: 'toggleFilters'; readonly suite: SuiteName }
+  | {
+      readonly type: 'microView';
+      readonly patch: Partial<
+        Pick<MicroState, 'statistic' | 'operation' | 'condition' | 'figure3'>
+      >;
+    }
   /** Ranks by a workflow; the order stays unless a direction is given. */
   | {
       readonly type: 'rank';
@@ -129,6 +144,8 @@ export const appReducer =
         return narrowing(action.suite, {
           filtersOpen: !state[action.suite].filtersOpen,
         });
+      case 'microView':
+        return micro(action.patch);
       case 'rank':
         return macro({
           rank: action.workflow,

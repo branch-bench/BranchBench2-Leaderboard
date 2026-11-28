@@ -90,6 +90,10 @@ function readMicro(micro: MicroState, params: Params): MicroState {
     ...micro,
     filters: readFilters(micro.filters, params),
     search: params.q ?? '',
+    statistic: params.stat === 'mean' ? 'mean' : 'median',
+    operation: params.op ?? '',
+    condition: params.cond ?? '',
+    figure3: params.fig3 ?? '',
   };
 }
 
@@ -110,16 +114,31 @@ export function applyHash(
       : previous.macro,
   };
   switch (path) {
-    case 'workflows':
+    case 'workflows': {
+      const archive = archiveOptions(bootstrap).find(
+        (option) => option.value === params.source,
+      );
+      const nextArchive =
+        archive?.value ??
+        (params.source === 'leaderboard' ||
+        (params.host !== undefined && params.source === undefined)
+          ? ''
+          : state.macro.archive);
+      const nextWorkflow = workflowKeys(
+        bootstrap.macroSuite.scenarios,
+      ).includes(params.workflow)
+        ? params.workflow
+        : state.macro.workflow;
       return {
         ...state,
         suite: 'macro',
-        macro: workflowKeys(bootstrap.macroSuite.scenarios).includes(
-          params.workflow,
-        )
-          ? { ...state.macro, workflow: params.workflow }
-          : state.macro,
+        macro: {
+          ...state.macro,
+          workflow: nextWorkflow,
+          archive: nextArchive,
+        },
       };
+    }
     case 'agent-workflows': {
       const macro = readMacro(state.macro, params, bootstrap, state.host);
       const archive = archiveOptions(bootstrap).find(
@@ -198,6 +217,12 @@ export function boardHash(
           .join(','),
     );
   }
+  if (state.suite === 'micro') {
+    add('stat', state.micro.statistic === 'mean' && 'mean');
+    add('op', state.micro.operation);
+    add('cond', state.micro.condition);
+    add('fig3', state.micro.figure3);
+  }
   add('q', shown.search);
   for (const key of FILTER_KEYS) {
     const toggles = shown.filters[key];
@@ -227,18 +252,25 @@ export function routeHash(state: AppState, bootstrap: Bootstrap, hash: string) {
     return boardHash({ ...state, suite: 'macro' }, bootstrap, 'ranking');
   if (path === 'workflows') {
     const { macro } = state,
+      defaultArchive = archiveOptions(bootstrap)[0]?.value,
+      source = macro.archive
+        ? `&source=${encodeURIComponent(macro.archive)}`
+        : defaultArchive
+          ? '&source=leaderboard'
+          : '',
       comparison =
         state.suite === 'macro' &&
+        !macro.archive &&
         macro.comparison &&
         macro.comparison !==
           macroSelection(bootstrap, state.host, macro).defaultComparison
           ? `&comparison=${encodeURIComponent(macro.comparison)}`
           : '',
       host =
-        state.host !== hostsFor(bootstrap)[0]?.[0]
+        !macro.archive && state.host !== hostsFor(bootstrap)[0]?.[0]
           ? `&host=${encodeURIComponent(state.host)}`
           : '';
-    return `#workflows?workflow=${macro.workflow}${host}${comparison}`;
+    return `#workflows?workflow=${macro.workflow}${source}${host}${comparison}`;
   }
   if (path === 'methodology' || path === 'macro-guide')
     return state.suite === 'macro' ? '#macro-guide' : '#methodology';

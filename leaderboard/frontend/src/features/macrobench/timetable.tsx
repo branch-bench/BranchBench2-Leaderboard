@@ -1,7 +1,6 @@
 import { clsx } from 'clsx';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { SystemName } from '../../components/marks';
-import { StatusChip } from '../../components/status';
 import { useTip } from '../../components/tip';
 import { fixed, ordinal } from '../../domain/format';
 import { timetableSeconds, timetableStatus } from './domain';
@@ -221,16 +220,15 @@ export function Timetable<Row extends TimetableRow>({
                           </>
                         ))}
                       >
-                        <span
-                          className="outcome-mark outcome-fail"
-                          aria-hidden="true"
-                        >
-                          ✗
+                        <span className={`status-chip status-${kind}`}>
+                          <span
+                            className="outcome-mark outcome-fail"
+                            aria-hidden="true"
+                          >
+                            ✗
+                          </span>
+                          <span className="status-word">{label}</span>
                         </span>
-                        <StatusChip
-                          kind={kind}
-                          word={kind === 'timed_out' ? undefined : label}
-                        />
                       </button>
                     </td>
                   );

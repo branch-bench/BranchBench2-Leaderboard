@@ -66,7 +66,27 @@ describe('rank chart layout', () => {
     const [first, , third] = scale.target('gap');
     expect(first?.[0]).toBe(middle(1));
     expect(third?.[0]).toBeCloseTo(scale.yGap(3));
-    expect(scale.guides).toEqual([1, 1.5, 2, 3]);
+    expect(scale.guides).toEqual([1, 2, 3]);
+
+    const wideRows = [campaign('Fast', [1, 1]), campaign('Slow', [250, 2])];
+    const wideScale = rankScale(wideRows, keys, statsFor(wideRows, keys));
+    expect(wideScale.guides).toEqual([1, 2, 3, 5, 10, 20, 50, 100, 200, 500]);
+  });
+
+  it('guards zero fastest elapsed time without dividing by zero or producing NaN', () => {
+    const zeroRows = [campaign('Instant', [0, 1]), campaign('Other', [1.5, 2])];
+    const zeroScale = rankScale(zeroRows, keys, statsFor(zeroRows, keys));
+    const rankPos = zeroScale.target('rank');
+    const gapPos = zeroScale.target('gap');
+    for (const rowPos of [...rankPos, ...gapPos]) {
+      for (const y of rowPos) {
+        expect(Number.isFinite(y)).toBe(true);
+      }
+    }
+    expect(rankPos[0]?.[0]).toBe(middle(1));
+    expect(rankPos[1]?.[0]).toBe(middle(2));
+    expect(gapPos[0]?.[0]).toBe(zeroScale.yGap(1));
+    expect(gapPos[1]?.[0]).toBe(zeroScale.lane);
   });
 
   it('separates tied or close names and stacks missing names below the lane title', () => {

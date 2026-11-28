@@ -2,7 +2,7 @@ import { group, groups } from 'd3-array';
 import { z } from 'zod/mini';
 import { macroComparisonKey } from '../../domain/host';
 import { ranksBy } from '../../domain/rank';
-import { STATUS_LABELS, type StatusKind } from '../../domain/status';
+import { STATUS_LABELS, type MacroStatusKind } from '../../domain/status';
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import type {
   Attempt,
@@ -17,13 +17,15 @@ import type {
 
 export const STATUS_RULES = {
   verified:
-    'The scenario completed, reported no unsupported operation, and passed every evaluated invariant check (Table 5 ✓). Only this state receives a time.',
-  incomplete:
-    'Work was skipped or did not finish. A scenario that reports an unsupported operation is labeled Unsupported, as in the paper.',
+    'The scenario completed, reported no unsupported operation, and passed every evaluated invariant check (Table 5 ✓). Only this state receives a time and rank.',
   failed:
-    'Setup, a worker, an operation, or an invariant check failed, so the attempt did not meet Table 5 correctness.',
+    'Setup, a worker, an operation, or an invariant check failed, or the run did not complete with evaluated checks (✗ Failed).',
+  unsupported:
+    'The scenario reported an unsupported operation or declared the workflow unsupported (✗ Unsupported).',
   timed_out:
-    'The deadline ended the attempt; its partial elapsed time stays in the details only.',
+    'The deadline or an interruption ended the attempt before completion (✗ Timed out). Its partial elapsed time stays in the details only.',
+  missing:
+    'The scenario was not attempted in this source (—). Unattempted cells show neither ✓ nor ✗.',
 } as const;
 export const VERBS = [
   'branch',
@@ -60,20 +62,38 @@ const counter = z.int().check(z.nonnegative());
 const seconds = z.number().check(z.nonnegative());
 export const duration = (value: unknown): value is number =>
   seconds.safeParse(value).success;
-const statusOf = (campaign: MacroRecord, key: WorkflowKey) =>
-  campaign.attempts[key].outcome.status;
+export function attemptSeconds(attempt: Attempt): number | null {
+  const status = attempt.outcome.status;
+  if (status === 'unverified' || status === 'timed_out') return null;
+  if (attempt.evidence !== undefined) {
+    if (evidenceOutcome(attempt.evidence) !== 'met') return null;
+    const time =
+      attempt.outcome.status === 'verified'
+        ? attempt.outcome.completion_sec
+        : attempt.outcome.elapsed_sec;
+    return typeof time === 'number' && Number.isFinite(time) ? time : null;
+  }
+  return status === 'verified' ? attempt.outcome.completion_sec : null;
+}
+
 export const completion = (
   campaign: MacroRecord,
   key: WorkflowKey,
-): number | null => {
-  const outcome = campaign.attempts[key].outcome;
-  return outcome.status === 'verified' ? outcome.completion_sec : null;
-};
+): number | null => attemptSeconds(campaign.attempts[key]);
+
 export const coverageText = (
   campaign: MacroRecord,
   keys: readonly WorkflowKey[] = KNOWN_WORKFLOW_KEYS,
 ) =>
-  `${keys.filter((key) => statusOf(campaign, key) === 'verified').length} of ${keys.length} scenarios correct`;
+  `${keys.filter((key) => completion(campaign, key) !== null).length} of ${keys.length} scenarios correct`;
+
+/** Separate runner work-counter and accounting audit provenance, distinct from Table 5 correctness. */
+export const runnerAudit = (attempt: Attempt): string =>
+  attempt.outcome.status === 'verified'
+    ? 'Passed'
+    : attempt.outcome.reasons.length
+      ? `Flagged: ${attempt.outcome.reasons.join('; ')}`
+      : `Flagged (${attempt.outcome.status})`;
 export const unsupportedOps = (evidence: Attempt['evidence']): string[] =>
   Array.isArray(evidence?.unsupported_ops)
     ? [
@@ -242,7 +262,6 @@ export const PAPER_OUTCOMES = {
   invariant_failed: 'Failed',
   unsupported: 'Unsupported',
   timed_out: 'Timed out',
-  incomplete: 'Incomplete',
   missing: 'Missing',
 } as const;
 export type PaperOutcome = keyof typeof PAPER_OUTCOMES;
@@ -256,8 +275,8 @@ export function paperOutcomeText(outcome: PaperOutcome): string {
 
 /**
  * The paper's correctness outcome (Table 5): a run is correct (✓) if it completes (status === 'completed'),
- * reports no unsupported operation, evaluates at least one invariant check (checked > 0), and passes every
- * evaluated check (failed === 0, including runs where some invariants are recorded as not_applicable).
+ * declares an empty unsupported_ops list, is not timed out or unsupported, evaluates at least one invariant check
+ * (checked > 0), and passes every evaluated check (failed === 0, including runs with not_applicable checks).
  */
 export const paperOutcome = (attempt: Attempt): PaperOutcome =>
   evidenceOutcome(attempt.evidence);
@@ -266,21 +285,28 @@ export const paperOutcome = (attempt: Attempt): PaperOutcome =>
 export function evidenceOutcome(evidence: Attempt['evidence']): PaperOutcome {
   if (!evidence) return 'missing';
   const checks = checkCounts(evidence),
-    status = typeof evidence.status === 'string' ? evidence.status : '';
-  if (checks?.failed) return 'invariant_failed';
+    status = typeof evidence.status === 'string' ? evidence.status : '',
+    hasUnsupportedList = Array.isArray(evidence.unsupported_ops);
   if (
-    unsupportedOps(evidence).length ||
-    status.startsWith('unsupported:') ||
-    evidence.workflow_supported === false
-  )
-    return 'unsupported';
-  if (evidence.timed_out === true) return 'timed_out';
-  return status === 'completed' &&
+    status === 'completed' &&
+    evidence.workflow_supported !== false &&
+    hasUnsupportedList &&
+    evidence.unsupported_ops.length === 0 &&
+    evidence.timed_out !== true &&
     checks?.enabled &&
     checks.checked > 0 &&
     checks.failed === 0
-    ? 'met'
-    : 'incomplete';
+  )
+    return 'met';
+  if (
+    evidence.workflow_supported === false ||
+    (hasUnsupportedList && evidence.unsupported_ops.length > 0) ||
+    status.startsWith('unsupported:')
+  )
+    return 'unsupported';
+  if (evidence.timed_out === true || status === 'interrupted')
+    return 'timed_out';
+  return 'invariant_failed';
 }
 
 /** Archive previews can use only the recorded engine outcome, not runner verification. */
@@ -292,14 +318,16 @@ export function timetableSeconds(row: TimetableRow, key: WorkflowKey) {
     : null;
 }
 
-export const statusKind = (attempt: Attempt): StatusKind => {
-  const status = attempt.outcome.status;
-  if (status === 'incomplete' && unsupportedOps(attempt.evidence).length)
-    return 'unsupported';
-  // A rejection by the leaderboard's own checks is not a database failure.
-  return status === 'failed' && paperOutcome(attempt) === 'met'
-    ? 'unranked'
-    : status;
+export const statusKind = (attempt: Attempt): MacroStatusKind => {
+  if (attemptSeconds(attempt) !== null) return 'verified';
+  if (attempt.outcome.status === 'timed_out') return 'timed_out';
+  if (attempt.evidence !== undefined) {
+    const outcome = evidenceOutcome(attempt.evidence);
+    if (outcome === 'unsupported') return 'unsupported';
+    if (outcome === 'timed_out') return 'timed_out';
+    return 'failed';
+  }
+  return 'failed';
 };
 export const outcomeLabel = (attempt: Attempt) =>
   STATUS_LABELS[statusKind(attempt)];
@@ -308,26 +336,27 @@ export const outcomeLabel = (attempt: Attempt) =>
 export function timetableStatus(
   row: TimetableRow,
   key: WorkflowKey,
-): { kind: StatusKind; label: string; reason?: string } | null {
+): { kind: MacroStatusKind; label: string; reason?: string } | null {
   if ('attempts' in row) {
     const attempt = row.attempts[key];
+    const kind = statusKind(attempt);
     return {
-      kind: statusKind(attempt),
-      label: outcomeLabel(attempt),
+      kind,
+      label: STATUS_LABELS[kind],
       reason: attempt.outcome.reasons[0],
     };
   }
   const run = row.runs.get(key);
   if (!run) return null;
   const outcome = evidenceOutcome(run.evidence),
-    kind =
-      outcome === 'invariant_failed'
-        ? 'failed'
+    kind: MacroStatusKind =
+      outcome === 'met'
+        ? 'verified'
         : outcome === 'unsupported'
           ? 'unsupported'
           : outcome === 'timed_out'
             ? 'timed_out'
-            : 'incomplete';
+            : 'failed';
   return { kind, label: PAPER_OUTCOMES[outcome] };
 }
 
@@ -340,18 +369,51 @@ export const analysisWorkerTime = (campaign: MacroRecord, key: WorkflowKey) =>
 /** Matches plot_macro_cost.py SPINE_IN_DATA: S5 production spine traffic counts in S5 data ops. */
 export const SPINE_IN_DATA: ReadonlySet<WorkflowKey> = new Set(['ops_agent']);
 
-/** Scenario data-operation worker-seconds: includes spine traffic in S5 (ops_agent) only. */
+/**
+ * Scenario data-operation worker-seconds: includes spine traffic in S5 (ops_agent) only.
+ * Returns null for S5 when spine_sec is absent so legacy summaries never silently substitute 0.
+ */
 export const scenarioDataWorkerSec = (
   worker: Pick<WorkerTimeEvidence, 'data_sec' | 'spine_sec'>,
   scenario: WorkflowKey,
-): number =>
-  worker.data_sec + (scenario === 'ops_agent' ? (worker.spine_sec ?? 0) : 0);
+): number | null => {
+  if (scenario === 'ops_agent') {
+    return typeof worker.spine_sec === 'number' &&
+      Number.isFinite(worker.spine_sec)
+      ? worker.data_sec + worker.spine_sec
+      : null;
+  }
+  return worker.data_sec;
+};
 
 /** Recorded engine commit hash on a Macrobenchmark campaign, if present. */
 export const macroEngineCommit = (row: MacroRecord): string | null => {
   const commit = row.engine_commit ?? row.engine?.commit;
   return typeof commit === 'string' && commit.trim() ? commit.trim() : null;
 };
+
+/** True only when candidate is the exact opposite-mode campaign for the same system, revision, machine, and configs. */
+export function sameModeCohortPair(
+  candidate: MacroRecord,
+  row: MacroRecord,
+  keys: readonly WorkflowKey[],
+): boolean {
+  return (
+    candidate.folder === row.folder &&
+    candidate.version === row.version &&
+    candidate.machine === row.machine &&
+    candidate.preset === row.preset &&
+    candidate.execution_profile === row.execution_profile &&
+    candidate.commit === row.commit &&
+    macroEngineCommit(candidate) === macroEngineCommit(row) &&
+    candidate.native_only !== row.native_only &&
+    keys.every(
+      (key) =>
+        candidate.attempts[key]?.config_sha256 ===
+        row.attempts[key]?.config_sha256,
+    )
+  );
+}
 
 export type Table4Code = 'N' | 'S' | '—' | '?';
 export interface Table4VerbEntry {

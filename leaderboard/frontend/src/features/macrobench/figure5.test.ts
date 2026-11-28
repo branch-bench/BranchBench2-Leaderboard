@@ -271,12 +271,60 @@ describe('Figure 5 grouping, ordering, and panel metrics', () => {
     expect(ordered.rows.map((r) => r.system)).toEqual(['Fast', 'Slow']);
   });
 
-  it('adds S5 spine_sec to S5 data ops while excluding spine_sec in S3, S4, and S6', () => {
+  it('adds S5 spine_sec to S5 data ops while excluding spine_sec in S3, S4, and S6, and guards missing S5 spine_sec', () => {
     const sys = makeCampaign('Alpha', { ops_agent: 10, dev_agent: 10 });
     const s5Data = figure5Cell(sys, 'ops_agent', 'data_sec');
     const s4Data = figure5Cell(sys, 'dev_agent', 'data_sec');
     expect(s5Data).toEqual({ kind: 'value', value: 18 }); // 6 + 12 spine_sec
     expect(s4Data).toEqual({ kind: 'value', value: 6 });
+
+    const legacyS5 = makeCampaign('LegacyS5', { ops_agent: 10 });
+    const opsAttempt = legacyS5.attempts.ops_agent!;
+    const legacyRow: MacroRecord = {
+      ...legacyS5,
+      attempts: {
+        ...legacyS5.attempts,
+        ops_agent: {
+          ...opsAttempt,
+          evidence: {
+            ...opsAttempt.evidence,
+            worker_time: { branch_sec: 4, data_sec: 6, total_sec: 10 },
+          },
+        },
+      },
+    };
+    expect(figure5Cell(legacyRow, 'ops_agent', 'branch_sec')).toEqual({
+      kind: 'value',
+      value: 4,
+    });
+    expect(figure5Cell(legacyRow, 'ops_agent', 'data_sec')).toEqual({
+      kind: 'unrecorded',
+    });
+
+    const flaggedS5 = makeCampaign('FlaggedS5', { ops_agent: 10 });
+    const flaggedRow: MacroRecord = {
+      ...flaggedS5,
+      attempts: {
+        ...flaggedS5.attempts,
+        ops_agent: {
+          ...flaggedS5.attempts.ops_agent!,
+          outcome: {
+            status: 'failed',
+            reasons: ['19 work units finished but only 16 were expected'],
+            elapsed_sec: 10,
+            completion_sec: null,
+          },
+        },
+      },
+    };
+    expect(figure5Cell(flaggedRow, 'ops_agent', 'elapsed_sec')).toEqual({
+      kind: 'value',
+      value: 10,
+    });
+    expect(figure5Cell(flaggedRow, 'ops_agent', 'data_sec')).toEqual({
+      kind: 'value',
+      value: 18,
+    });
   });
 
   it('marks unsuccessful runs as failed with no bar and missing worker_time as unrecorded (never 0)', () => {

@@ -24,13 +24,15 @@ export const seconds = (value: number | null) =>
   value === null ? 'Failed' : `${figure(value)}s`;
 /** A time in seconds to three decimals, without a unit, as the timetables print it. */
 export const fixed = (value: number, digits = 3) => value.toFixed(digits);
+export const presetLabel = (preset: string) =>
+  preset === 'full' ? 'Full' : preset === 'mini' ? 'Quick (mini)' : preset;
 export const gib = (bytes: number | undefined, digits = 1) =>
   typeof bytes === 'number' ? `${(bytes / 2 ** 30).toFixed(digits)} GiB` : null;
 export function formatBytes(bytes: number | null | undefined): string | null {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes)) return null;
   const sign = bytes < 0 ? '−' : '';
   const abs = Math.abs(bytes);
-  if (abs < 1024) return `${sign}${Math.round(abs)} B`;
+  if (Math.round(abs) < 1024) return `${sign}${Math.round(abs)} B`;
   const units = ['KB', 'MB', 'GB', 'TB'] as const;
   let value = abs;
   let unit: (typeof units)[number] = 'KB';
@@ -40,7 +42,7 @@ export function formatBytes(bytes: number | null | undefined): string | null {
     if (value < 1024) break;
   }
   const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
-  return `${sign}${value.toFixed(digits)} ${unit}`;
+  return `${sign}${Number(value.toFixed(digits))} ${unit}`;
 }
 export const uniq = (values: readonly string[]) =>
   [...new Set(values)].sort((a, b) =>

@@ -1,8 +1,9 @@
 import type { KeyboardEvent } from 'react';
+import { useApp } from '../../app/context';
+import { routeHash } from '../../app/routes';
 import { EvidenceDrawer } from '../../components/evidence-drawer';
 import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
-import { StatusChip } from '../../components/status';
 import { Stepper } from '../../components/stepper';
 import {
   branchModeLabel,
@@ -12,6 +13,7 @@ import {
   formatBytes,
   ordinal,
 } from '../../domain/format';
+import { STATUS_LABELS } from '../../domain/status';
 import {
   analysisWorkerTime,
   branchOperations,
@@ -21,6 +23,8 @@ import {
   macroStorageEvidence,
   paperOutcome,
   paperOutcomeText,
+  runnerAudit,
+  sameModeCohortPair,
   scenarioDataWorkerSec,
   statusKind,
   table4VerbSupport,
@@ -57,7 +61,8 @@ function WorkflowPanel({
   onStep: (direction: 1 | -1) => void;
   onRank?: () => void;
 }) {
-  const { keys, workflow } = useCatalog(),
+  const { bootstrap, state } = useApp(),
+    { keys, workflow } = useCatalog(),
     spec = workflow(workflowKey),
     scenarioStepper = (
       <Stepper
@@ -164,7 +169,11 @@ function WorkflowPanel({
       <div className="actions">
         <a
           className="link"
-          href={`#workflows?workflow=${encodeURIComponent(workflowKey)}`}
+          href={routeHash(
+            { ...state, macro: { ...state.macro, workflow: workflowKey } },
+            bootstrap,
+            '#workflows',
+          )}
         >
           Workflow explorer
         </a>
@@ -221,16 +230,14 @@ function EvidencePanel({
     work = workCounts(attempt.evidence),
     checks = checkCounts(attempt.evidence),
     worker = analysisWorkerTime(row, workflowKey),
+    dataSec = worker ? scenarioDataWorkerSec(worker, workflowKey) : null,
     branch = branchOperations(attempt),
     storage = macroStorageEvidence(attempt.evidence),
     table4 = table4VerbSupport(attempt.evidence),
-    otherModeRun = onHost.find(
-      (candidate) =>
-        candidate.folder === row.folder &&
-        candidate.machine === row.machine &&
-        candidate.preset === row.preset &&
-        candidate.execution_profile === row.execution_profile &&
-        candidate.native_only !== row.native_only,
+    completedWithFailedChecks =
+      attempt.evidence?.status === 'completed' && (checks?.failed ?? 0) > 0,
+    otherModeRun = onHost.find((candidate) =>
+      sameModeCohortPair(candidate, row, keys),
     ),
     otherModeAttempt = otherModeRun?.attempts[workflowKey],
     otherModeText = otherModeAttempt
@@ -290,16 +297,15 @@ function EvidencePanel({
       ) : (
         <div className="reading">
           <span className="v">
-            <span className="outcome-mark outcome-fail" aria-hidden="true">
-              ✗
-            </span>{' '}
-            <StatusChip kind={kind} />
+            <span className={`status-chip status-${kind}`}>
+              <span className="outcome-mark outcome-fail" aria-hidden="true">
+                ✗
+              </span>
+              <span className="status-word">{STATUS_LABELS[kind]}</span>
+            </span>
           </span>
           {attempt.outcome.reasons[0] && (
             <span className="r">{attempt.outcome.reasons[0]}</span>
-          )}
-          {kind === 'unranked' && (
-            <span className="n">Unranked: failed runner verification.</span>
           )}
         </div>
       )}
@@ -312,16 +318,12 @@ function EvidencePanel({
           ],
           ['Execution mode', branchModeLabel(row.native_only)],
           [`${branchModeLabel(!row.native_only)} (Table 5)`, otherModeText],
-          [
-            'Leaderboard verification',
-            time !== null ? 'Verified' : 'Not verified',
-          ],
+          ['Runner audit', runnerAudit(attempt)],
           time !== null
             ? ['Wall-clock elapsed', secondsOrMissing(time)]
             : [
-                // A completed run that the leaderboard did not verify has a whole elapsed time and no rank.
-                kind === 'unranked'
-                  ? 'Wall-clock elapsed, unranked'
+                completedWithFailedChecks
+                  ? 'Wall-clock elapsed (unranked, failed checks)'
                   : 'Wall-clock elapsed, partial',
                 secondsOrMissing(attempt.outcome.elapsed_sec),
               ],
@@ -342,23 +344,23 @@ function EvidencePanel({
           ],
           [
             'Data operations, worker time',
-            workerSecondsOrMissing(
-              worker ? scenarioDataWorkerSec(worker, workflowKey) : null,
-            ),
+            worker
+              ? dataSec !== null
+                ? `${fixed(dataSec)} worker-sec`
+                : 'Not recorded in summary'
+              : 'Not recorded',
           ],
           ...(storage.measured
             ? ([
                 ['Storage scope (§4.3)', storage.scope ?? 'Not recorded'],
-                ...(storage.beforeDelete !== null
-                  ? ([
-                      [
-                        'Storage before branch deletion',
-                        formatBytes(storage.beforeDelete) ?? 'Not measured',
-                      ],
-                    ] as const)
-                  : []),
                 [
-                  'Storage after workflow',
+                  'Storage before branch deletion',
+                  formatBytes(storage.beforeDelete) ?? 'Not measured',
+                ],
+                [
+                  attempt.evidence?.status === 'completed'
+                    ? 'Storage after branch deletion'
+                    : 'Storage at run exit',
                   formatBytes(storage.afterWorkflow) ?? 'Not measured',
                 ],
                 [
@@ -370,13 +372,15 @@ function EvidencePanel({
               ] as const)
             : ([['Storage (§4.3)', 'Not measured']] as const)),
           ...(table4
-            ? ([['Table 4 support (8 ops)', summarizeTable4(table4)]] as const)
+            ? ([
+                ['Recorded adapter support (8 ops)', summarizeTable4(table4)],
+              ] as const)
             : []),
           ...(time === null
             ? ([
                 [
                   'Correct scenarios',
-                  `${keys.filter((key) => row.attempts[key].outcome.status === 'verified').length} of ${count(keys.length)}`,
+                  `${keys.filter((key) => completion(row, key) !== null).length} of ${count(keys.length)}`,
                 ],
               ] as const)
             : []),

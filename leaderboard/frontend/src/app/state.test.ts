@@ -3,7 +3,7 @@ import type { Bootstrap } from '../data/types';
 import { matchesFilters } from '../domain/filter';
 import { SCENARIOS } from '../features/macrobench/definitions';
 import type { DataOpsRecord } from '../features/microbench/dataops-model';
-import { initialState } from './state';
+import { appReducer, initialState } from './state';
 
 const dataRecord: DataOpsRecord = {
   system: 'Doltgres',
@@ -48,5 +48,26 @@ describe('microbenchmark filters', () => {
     expect(micro.filters.systems).toEqual({ Doltgres: true });
     expect(micro.filters.machines).toEqual({ 'data-only-box': true });
     expect(matchesFilters(dataRecord, micro.filters)).toBe(true);
+    expect(micro.statistic).toBe('median');
+    expect(micro.operation).toBe('');
+    expect(micro.condition).toBe('');
+    expect(micro.figure3).toBe('');
+
+    const reduce = appReducer(bootstrap);
+    const updated = reduce(initialState(bootstrap), {
+      type: 'microView',
+      patch: {
+        statistic: 'mean',
+        operation: 'branch',
+        condition: 'live',
+        figure3: 'branch:live',
+      },
+    });
+    expect(updated.micro).toMatchObject({
+      statistic: 'mean',
+      operation: 'branch',
+      condition: 'live',
+      figure3: 'branch:live',
+    });
   });
 });
