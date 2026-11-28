@@ -55,7 +55,7 @@ ENDINGS = ("exited", "killed", "interrupted", "launch_failed")
 STOPS = ("pending", "stopped", "failed", "not_started")
 EXECUTION_PROFILES = ("local_single_host", "economic_single_vm", "paper_separated_vms")
 ExecutionProfile = str
-VERBS = ("branch", "commit", "diff", "log", "merge", "rebase", "revert", "reset", "delete")
+VERBS = ("branch", "commit", "diff", "merge", "rebase", "revert", "reset", "delete")
 ATTEMPT_RE = re.compile(r"bb_[0-9a-f]{8}")
 CAMPAIGN_RE = re.compile(r"[0-9a-f]{8}")
 CAMPAIGN_FILE_RE = re.compile(r"campaign_[0-9a-f]{8}")
@@ -139,7 +139,16 @@ def scrubbed(value, depth: int = 0):
 
 def evidence_summary(e2e: dict) -> dict:
     """The allowlisted, scrubbed part of a child's e2e stats."""
-    return {key: scrubbed(e2e[key]) for key in EVIDENCE_KEYS if key in e2e}
+    summary = {key: scrubbed(e2e[key]) for key in EVIDENCE_KEYS if key in e2e}
+    impl = summary.get("implementation")
+    if isinstance(impl, dict):
+        verbs = impl.get("verbs")
+        if isinstance(verbs, dict):
+            impl["verbs"] = {k: v for k, v in verbs.items() if k in VERBS}
+        notes = impl.get("notes")
+        if isinstance(notes, dict):
+            impl["notes"] = {k: v for k, v in notes.items() if k in VERBS}
+    return summary
 
 
 def non_finite(value, where: str = "$") -> list[str]:
@@ -254,6 +263,8 @@ def evidence_problems(e: dict) -> list[str]:
     def _valid_storage(st: dict) -> bool:
         if not isinstance(st, dict):
             return False
+        if "unit" in st and not isinstance(st["unit"], str):
+            return False
         if "scope" in st and not isinstance(st["scope"], str):
             return False
         if "points" in st:
@@ -343,7 +354,7 @@ def classify(evidence: dict | None, child: dict, *, allow_native_only: bool = Fa
         failed.append(f"{inv['failed']} correctness check{'s' if inv['failed'] > 1 else ''} failed: " + "; ".join(names[:3]))
     elif inv["checked"] == 0 and inv["enabled"]:
         incomplete.append("no correctness check was applicable")
-    if inv["not_applicable"]:
+    if inv["not_applicable"] and (status != "completed" or evidence["unsupported_ops"] or inv["failed"]):
         names = [r["name"] for r in inv["results"] if r.get("passed") is None]
         incomplete.append(f"{inv['not_applicable']} check{'s' if inv['not_applicable'] > 1 else ''} not applicable: " + "; ".join(names[:3]))
     if unsupported := evidence["unsupported_ops"]:

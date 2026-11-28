@@ -599,5 +599,78 @@ class AwsWorker(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
+class PaperConformance(unittest.TestCase):
+    def test_paper_21_axes_match_appendix_and_exclude_delete_live(self) -> None:
+        from leaderboard import site, validate_macro, verbs
+
+        expected_pairs = (
+            ("branch", "scale"), ("branch", "age"), ("branch", "live"),
+            ("commit", "rows"), ("commit", "scale"),
+            ("diff", "rows"), ("diff", "scale"),
+            ("merge", "rows"), ("merge", "scale"), ("merge", "conflict"),
+            ("rebase", "rows"), ("rebase", "commits"), ("rebase", "scale"),
+            ("reset", "distance"), ("reset", "scale"),
+            ("revert", "rows"), ("revert", "scale"),
+            ("delete", "scale"), ("delete", "commits"), ("delete", "written"), ("delete", "parallel"),
+        )
+        self.assertEqual(verbs.PAPER_AXIS_KEYS, expected_pairs)
+        self.assertEqual([(a["verb"], a["name"]) for a in site.verbs_grid()], list(expected_pairs))
+        self.assertNotIn(("delete", "live"), verbs.PAPER_AXIS_KEYS)
+        self.assertEqual(validate_macro.VERBS, ("branch", "commit", "diff", "merge", "rebase", "revert", "reset", "delete"))
+
+    def test_not_applicable_invariants_do_not_downgrade_completed_passing_runs(self) -> None:
+        from leaderboard.test_macro import CHILD, good_evidence, invariants
+        from leaderboard.validate_macro import classify
+
+        passing_with_na = good_evidence(
+            invariants=invariants(
+                checked=2,
+                passed=2,
+                failed=0,
+                not_applicable=1,
+                results=[
+                    {"name": "S1.1", "passed": True, "detail": ""},
+                    {"name": "S1.2", "passed": True, "detail": ""},
+                    {"name": "S1.3", "passed": None, "detail": "n/a"},
+                ],
+            )
+        )
+        self.assertEqual(classify(passing_with_na, CHILD), ("verified", []))
+
+        failed_with_na = good_evidence(
+            invariants=invariants(
+                checked=2,
+                passed=1,
+                failed=1,
+                not_applicable=1,
+                all_passed=False,
+                results=[
+                    {"name": "S1.1", "passed": True, "detail": ""},
+                    {"name": "S1.2", "passed": False, "detail": "bad"},
+                    {"name": "S1.3", "passed": None, "detail": "n/a"},
+                ],
+            )
+        )
+        status, reasons = classify(failed_with_na, CHILD)
+        self.assertEqual(status, "failed")
+        self.assertTrue(any("not applicable" in r for r in reasons), reasons)
+
+        unsupported_with_na = {**passing_with_na, "unsupported_ops": ["MERGE:not implemented"]}
+        status, reasons = classify(unsupported_with_na, CHILD)
+        self.assertEqual(status, "incomplete")
+        self.assertTrue(any("not applicable" in r for r in reasons), reasons)
+
+        all_na = good_evidence(
+            invariants=invariants(
+                checked=0,
+                passed=0,
+                failed=0,
+                not_applicable=1,
+                results=[{"name": "S1.1", "passed": None, "detail": "n/a"}],
+            )
+        )
+        self.assertEqual(classify(all_na, CHILD)[0], "incomplete")
+
+
 if __name__ == "__main__":
     unittest.main()

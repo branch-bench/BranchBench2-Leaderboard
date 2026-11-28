@@ -38,6 +38,29 @@ ROOT = BOARD.parent
 VERB_RUNS = runtime.RUNS / "verbs"
 VERBS_SUITE = "verbs-1"
 VERBS_RE = re.compile(r"[a-z0-9_]+/verbs/\d{8}/bb_[0-9a-f]{8}\.json")
+# Exact 21 paper (verb, condition) pairs matching APPENDIX in plot_micro_tradeoff.py (excludes delete:live).
+PAPER_AXIS_KEYS: tuple[tuple[str, str], ...] = (
+    ("branch", "scale"), ("branch", "age"), ("branch", "live"),
+    ("commit", "rows"), ("commit", "scale"),
+    ("diff", "rows"), ("diff", "scale"),
+    ("merge", "rows"), ("merge", "scale"), ("merge", "conflict"),
+    ("rebase", "rows"), ("rebase", "commits"), ("rebase", "scale"),
+    ("reset", "distance"), ("reset", "scale"),
+    ("revert", "rows"), ("revert", "scale"),
+    ("delete", "scale"), ("delete", "commits"), ("delete", "written"), ("delete", "parallel"),
+)
+_AXES_BY_KEY = {(axis.verb, axis.name): axis for axis in AXES}
+PAPER_AXES = tuple(_AXES_BY_KEY[key] for key in PAPER_AXIS_KEYS)
+PAPER_AXIS_IDS = frozenset(axis.key for axis in PAPER_AXES)
+
+
+def _is_paper_point(point: object) -> bool:
+    if not isinstance(point, dict):
+        return False
+    pid = point.get("id")
+    if not isinstance(pid, str) or pid == "control":
+        return False
+    return pid.partition("=")[0] in PAPER_AXIS_IDS
 def _scrub_deep(value):
     if isinstance(value, str):
         return scrub(value)
@@ -586,6 +609,8 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
     for slot in sorted(by_slot):
         _, rel, path = sorted(by_slot[slot], key=lambda item: item[0])[-1]
         data = json.loads(path.read_text())
+        stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+        setup = stats.get("setup") if isinstance(stats.get("setup"), dict) else {}
         entries.append({
             "source": rel,
             "run_id": data["run_id"],
@@ -608,7 +633,8 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
             "version": data["version"],
             "native_only": data["native_only"],
             "outcome": data["outcome"],
-            "points": (data.get("stats") or {}).get("points", []),
+            "setup_storage_bytes": setup.get("storage_bytes"),
+            "points": [pt for pt in stats.get("points", []) if _is_paper_point(pt)],
         })
     return entries, excluded
 

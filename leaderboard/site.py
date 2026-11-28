@@ -78,10 +78,10 @@ def phase(value: str | None = None, env: dict = os.environ) -> str:
 
 
 def verbs_grid() -> list[dict]:
-    """The browser's condition grid, read from the pinned benchmark engine."""
+    """The browser's 21-axis paper condition grid, read from the pinned benchmark engine."""
     return [
         {"verb": axis.verb, "name": axis.name, "label": axis.label, "values": list(axis.values)}
-        for axis in verbs_lane.AXES
+        for axis in verbs_lane.PAPER_AXES
     ]
 
 

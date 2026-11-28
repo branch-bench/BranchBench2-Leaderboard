@@ -10,9 +10,12 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
 from leaderboard import imported, runtime, serve, site
 from leaderboard.test_site import Board
-from leaderboard.validate_macro import classify
+from leaderboard.validate_macro import classify, evidence_problems
 
 
 def summary(backend: str = "DOLT_MYSQL", scenario: str = "ops_agent", **changes) -> dict:
@@ -117,3 +120,120 @@ class Archive(Board):
                 with self.subTest(refused), self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(f"{origin}/{refused}")
                 self.assertEqual(error.exception.code, 404)
+
+    def _write_trace(self, summary_path: Path, rows: list[dict], *, schema: pa.Schema | None = None) -> Path:
+        parquet_path = summary_path.with_name(summary_path.name.removesuffix("_e2e_stats.json") + ".parquet")
+        table = pa.Table.from_pylist(rows, schema=schema) if schema is not None else pa.Table.from_pylist(rows)
+        pq.write_table(table, parquet_path)
+        return parquet_path
+
+    def test_archive_preserves_storage_and_filters_implementation_to_paper_verbs(self):
+        raw = summary(
+            "NEON",
+            "ops_agent",
+            implementation={
+                "verbs": {
+                    "branch": "native", "commit": "native", "diff": "simulated", "log": "simulated",
+                    "merge": "simulated", "rebase": "simulated", "revert": "simulated",
+                    "reset": "native", "delete": "native", "commit_refs": "native", "multi_ref_exec": "unsupported",
+                },
+                "notes": {"branch": "POST /branches", "log": "bookkeeping", "commit_refs": "lsn"},
+            },
+            storage={
+                "unit": "bytes",
+                "scope": "project",
+                "points": {"after_setup": 145743872, "after_workflow": 158507008, "after_gc": 158507008, "after_cleanup": 0},
+                "gc": {"status": "UNSUPPORTED", "latency_sec": 0.0, "error": "neon does not support gc"},
+            },
+        )
+        self.write_summary(raw, backend="neon")
+        [run] = imported.build_archive(self.board)[0]
+        ev = run["evidence"]
+        self.assertEqual(ev["storage"]["unit"], "bytes")
+        self.assertEqual(ev["storage"]["scope"], "project")
+        self.assertEqual(ev["storage"]["points"]["after_setup"], 145743872)
+        self.assertEqual(ev["storage"]["points"]["after_workflow"], 158507008)
+        self.assertEqual(ev["storage"]["gc"]["status"], "UNSUPPORTED")
+        self.assertEqual(
+            set(ev["implementation"]["verbs"]),
+            {"branch", "commit", "diff", "merge", "rebase", "revert", "reset", "delete"},
+        )
+        self.assertEqual(ev["implementation"]["notes"], {"branch": "POST /branches"})
+        self.assertNotIn("worker_time", ev, "without a sibling parquet trace, worker_time stays absent")
+        self.assertFalse(any("storage" in p or "implementation" in p for p in evidence_problems(ev)))
+
+    def test_archive_computes_worker_time_from_sibling_parquet_using_figure_5_rules(self):
+        rows = [
+            # Branch ops (all 11 branch op_names)
+            {"op_name": "BRANCH", "label": "work", "latency": 0.1},
+            {"op_name": "CONNECT", "label": "work", "latency": 0.2},
+            {"op_name": "COMMIT", "label": "work", "latency": 0.3},
+            {"op_name": "DIFF", "label": "work", "latency": 0.4},
+            {"op_name": "SCHEMA_DIFF", "label": "work", "latency": 0.5},
+            {"op_name": "MERGE", "label": "work", "latency": 0.6},
+            {"op_name": "REBASE", "label": "work", "latency": 0.7},
+            {"op_name": "RESET", "label": "work", "latency": 0.8},
+            {"op_name": "REVERT", "label": "work", "latency": 0.9},
+            {"op_name": "LOG", "label": "work", "latency": 1.0},
+            {"op_name": "DELETE", "label": "work", "latency": 1.1},
+            # Ordinary data ops
+            {"op_name": "READ", "label": "work", "latency": 2.0},
+            {"op_name": "UPDATE", "label": "work", "latency": 3.0},
+            # Excluded rows (EXEC, invariant, API_RETRY_WAIT)
+            {"op_name": "EXEC", "label": "work", "latency": 99.0},
+            {"op_name": "EXEC", "label": "spine", "latency": 88.0},
+            {"op_name": "READ", "label": "invariant", "latency": 77.0},
+            {"op_name": "API_RETRY_WAIT", "label": "retry", "latency": 66.0},
+            {"op_name": "API_RETRY_WAIT", "label": "spine", "latency": 55.0},
+            # Spine traffic
+            {"op_name": "INSERT", "label": "spine", "latency": 4.0},
+            {"op_name": "UPDATE", "label": "spine_update", "latency": 1.5},
+        ]
+        # Non-S5 (dev_agent): spine/spine_update excluded from data_sec, tracked in spine_sec.
+        dev_path = self.write_summary(summary("DOLT_MYSQL", "dev_agent"))
+        self._write_trace(dev_path, rows)
+        # S5 (ops_agent): non-EXEC spine/spine_update SQL latencies included in data_sec AND tracked in spine_sec.
+        ops_path = self.write_summary(summary("DOLT_MYSQL", "ops_agent"))
+        self._write_trace(ops_path, rows)
+
+        by_scenario = {run["scenario"]: run for run in imported.build_archive(self.board)[0]}
+        dev_wt = by_scenario["dev_agent"]["evidence"]["worker_time"]
+        self.assertAlmostEqual(dev_wt["branch_sec"], 6.6)
+        self.assertAlmostEqual(dev_wt["data_sec"], 5.0)
+        self.assertAlmostEqual(dev_wt["total_sec"], 11.6)
+        self.assertAlmostEqual(dev_wt["spine_sec"], 5.5)
+
+        ops_wt = by_scenario["ops_agent"]["evidence"]["worker_time"]
+        self.assertAlmostEqual(ops_wt["branch_sec"], 6.6)
+        self.assertAlmostEqual(ops_wt["data_sec"], 10.5)
+        self.assertAlmostEqual(ops_wt["total_sec"], 17.1)
+        self.assertAlmostEqual(ops_wt["spine_sec"], 5.5)
+
+        for run in by_scenario.values():
+            self.assertFalse(any("worker_time" in p for p in evidence_problems(run["evidence"])))
+
+        # Local site assembly includes worker_time in macro-data.js without copying the .parquet file.
+        local = self.assemble("local")
+        self.assertFalse(any(f.endswith(".parquet") for f in self.files(local)))
+
+    def test_archive_leaves_worker_time_absent_on_missing_corrupt_incomplete_or_symlinked_parquet(self):
+        missing = self.write_summary(summary("DOLT_MYSQL", "rl_env"), name="macro_missing")
+        corrupt = self.write_summary(summary("DOLT_MYSQL", "context_mgmt"), name="macro_corrupt")
+        corrupt.with_name("macro_corrupt.parquet").write_bytes(b"not a parquet file")
+        no_cols = self.write_summary(summary("DOLT_MYSQL", "multi_agent"), name="macro_nocols")
+        self._write_trace(no_cols, [{"op_name": "BRANCH", "latency": 0.5}])
+        bad_lat = self.write_summary(summary("DOLT_MYSQL", "data_agent"), name="macro_badlat")
+        self._write_trace(bad_lat, [{"op_name": "BRANCH", "label": "work", "latency": "oops"}])
+        linked = self.write_summary(summary("DOLT_MYSQL", "ops_agent"), name="macro_linked")
+        outside = self.board.parent / f"{self.board.name}-outside.parquet"
+        pq.write_table(pa.Table.from_pylist([{"op_name": "BRANCH", "label": "work", "latency": 0.5}]), outside)
+        self.addCleanup(outside.unlink)
+        linked.with_name("macro_linked.parquet").symlink_to(outside)
+
+        runs, excluded = imported.build_archive(self.board)
+        self.assertEqual(excluded, [])
+        self.assertEqual(len(runs), 5)
+        for run in runs:
+            with self.subTest(source=run["source"]):
+                self.assertNotIn("worker_time", run["evidence"])
+        self.assertTrue(missing.is_file())

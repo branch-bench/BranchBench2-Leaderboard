@@ -207,9 +207,40 @@ class Local(Board):
         data = self.read(self.assemble("local"))
         expected = [
             {"verb": axis.verb, "name": axis.name, "label": axis.label, "values": list(axis.values)}
-            for axis in site.verbs_lane.AXES
+            for axis in site.verbs_lane.PAPER_AXES
         ]
+        self.assertEqual(len(data["verbsGrid"]), 21)
         self.assertEqual(data["verbsGrid"], expected)
+        self.assertNotIn(("delete", "live"), [(a["verb"], a["name"]) for a in data["verbsGrid"]])
+        self.assertEqual(
+            data["macroSuite"]["verbs"],
+            ["branch", "commit", "diff", "merge", "rebase", "revert", "reset", "delete"],
+        )
+
+    def test_verbs_export_filters_non_paper_points_and_exposes_setup_storage_bytes(self):
+        full = self.payload(run_id="bb_1111aaaa", date="2026-09-30")
+        full["stats"]["setup"] = {"storage_bytes": 145743872}
+        full["stats"]["points"].insert(0, {"id": "control", "verb": "control", "status": "ok", "failed": 0})
+        path = self.write(full, day_dir="20260930")
+        self.assertEqual(verbs.validate_verbs(path, self.board), [], "validate_verbs keeps accepting control and delete:live")
+        entries, excluded = verbs.build_verbs(self.board)
+        self.assertEqual(excluded, [])
+        [entry] = entries
+        self.assertEqual(entry["setup_storage_bytes"], 145743872)
+        exported_ids = [pt["id"] for pt in entry["points"]]
+        self.assertNotIn("control", exported_ids)
+        self.assertFalse(any(pid.startswith("delete:live=") for pid in exported_ids))
+        self.assertTrue(any(pid.startswith("delete:parallel=") for pid in exported_ids))
+        self.assertTrue(any(pid.startswith("branch:live=") for pid in exported_ids))
+
+        zero_setup = self.payload(run_id="bb_2222bbbb", date="2026-10-01", machine="box2")
+        zero_setup["stats"]["setup"] = {"storage_bytes": 0}
+        self.write(zero_setup, day_dir="20261001")
+        no_setup = self.payload(run_id="bb_3333cccc", date="2026-10-02", machine="box3")
+        self.write(no_setup, day_dir="20261002")
+        by_run = {e["run_id"]: e for e in verbs.build_verbs(self.board)[0]}
+        self.assertEqual(by_run["bb_2222bbbb"]["setup_storage_bytes"], 0)
+        self.assertIsNone(by_run["bb_3333cccc"]["setup_storage_bytes"])
 
     def test_every_shipped_page_links_only_to_shipped_files_and_never_to_markdown(self):
         """A relative href or src on a shipped page resolves to a file of the same phase,

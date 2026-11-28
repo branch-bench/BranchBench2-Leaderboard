@@ -84,15 +84,21 @@ class Throughput(unittest.TestCase):
         self.assertEqual((shrunk["storage"]["p50"], shrunk["storage"]["min"]), (-512, -512))
         zero = point(operation="point_read", clients=1, interval=1.02)
         self.assertEqual((zero["storage"]["p50"], zero["storage"]["n"]), (0, 10), "a measured zero is a measurement")
+        project = point(operation="point_update", clients=1, interval=1.02, grow=8192, scope="project")
+        self.assertEqual(project["storage"], {"scope": "project", "n": 10, "p50": 8192, "min": 8192, "max": 8192})
         self.assertIsNone(point(clients=4)["storage"], "several clients: a change cannot be attributed to one call")
         self.assertIsNone(point(clients=1, interval=1.02, scope=None)["storage"], "an unknown scope is not a measurement")
+        self.assertIsNone(point(clients=1, interval=1.02, scope="cluster")["storage"], "an invalid scope is not a measurement")
         unread = [Call(True, 0.1, 100.0, 100.1)] * CALLS  # the engine took no storage reading
         self.assertIsNone(summarize_point("point_read", 1, CALLS, 100, unread, 1.02, engine_summary(unread, 1.02), "database")["storage"])
-        for candidate in (grown, shrunk, zero):
+        for candidate in (grown, shrunk, zero, project):
             self.assertEqual(point_problems(candidate, CALLS), [])
         attributed = {**point(clients=4), "storage": grown["storage"]}
         self.assertTrue(any("storage change is malformed or attributed to several clients" in problem
                             for problem in point_problems(attributed, CALLS)))
+        bad_scope = {**project, "storage": {**project["storage"], "scope": "cluster"}}
+        self.assertTrue(any("storage change is malformed or attributed to several clients" in problem
+                            for problem in point_problems(bad_scope, CALLS)))
 
     def test_failed_calls_are_counted_and_leave_the_throughput_to_successful_calls(self):
         measured = point(clients=4, failed=3)
@@ -192,6 +198,9 @@ class Contract(Board):
         path = self.write_dataops(record())
         self.assertEqual(dataops.validate_dataops(path, self.board), [])
         self.assertNotIn("sha256", json.dumps(record()))
+        project_points = [point(op, count, scope="project") for op in dataops.OPERATIONS for count in (1, 4)]
+        project_path = self.write_dataops(record(run_id="bb_0123abce", points=project_points))
+        self.assertEqual(dataops.validate_dataops(project_path, self.board), [])
 
     def test_bad_records_are_rejected_with_their_reason(self):
         good = record()

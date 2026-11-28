@@ -68,7 +68,7 @@ LANE_FILE = "lane.json"  # what the child reports about the target beside the en
 # The start barrier releases every client slightly before the first call starts.
 INTERVAL_SLACK_SEC = 0.05
 QUANTILES = ("min", "p10", "p50", "p90", "max")
-STORAGE_SCOPES = ("database", "server")  # what the system adapter's storage reading covers
+STORAGE_SCOPES = ("database", "server", "project")  # what the system adapter's storage reading covers
 
 
 @dataclass(frozen=True)
