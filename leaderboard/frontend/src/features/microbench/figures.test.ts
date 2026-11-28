@@ -447,18 +447,146 @@ describe('Figure 4 (concurrent branch deletion)', () => {
     expect(html).toContain('class="micro-fig-svg"');
     expect(html).toContain('role="group"');
     expect(html).toContain('class="micro-fig-marker" tabindex="0" role="img"');
+    expect(html).toContain('class="micro-fig-marker" tabindex="-1" role="img"');
+    // Figure 4 caption states the paper's exact fixed conditions.
+    expect(html).toContain(
+      'one client each (<code>W = 1</code>, 100 rows and one commit per branch)',
+    );
     // All 20 single-client axes appear as options in the Figure 3 panel selector.
     for (const axis of PAPER_SINGLE_CLIENT_AXES) {
       expect(html).toContain(`value="${axis.key}"`);
     }
     expect(html).not.toContain('value="delete:parallel"');
     expect(html).not.toContain('value="delete:live"');
-    // Graceful empty state for Figure 4 when no delete:parallel points exist.
+    // Graceful empty state for Figure 4 when no concurrent delete points exist, without raw engine IDs.
     const emptyFig4Html = render(
       measurements.filter((m) => m.axis.name !== 'parallel'),
     );
     expect(emptyFig4Html).toContain(
-      'No concurrent branch deletion (<code>delete:parallel</code>)',
+      'No concurrent delete measurements are recorded in this selection.',
     );
+    expect(emptyFig4Html).not.toContain('delete:parallel');
+  });
+
+  it('shares one latency Y-axis across all 6 highlighted Figure 3 panels and keeps single-pair tight, with roving tabindex per panel', () => {
+    const rec = makeRecord({
+      source: 'dolt-shared-y.json',
+      setup_storage_bytes: 120_000_000,
+      storage_scope: 'database',
+      points: [
+        {
+          id: 'branch:live=1',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.012 },
+          storage: { n: 10, p50: 4096 },
+        },
+        {
+          id: 'branch:live=128',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.024 },
+          storage: { n: 10, p50: 8192 },
+        },
+        {
+          id: 'branch:age=0',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.5 },
+          storage: { n: 10, p50: 4096 },
+        },
+        {
+          id: 'branch:age=128',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 1.8 },
+          storage: { n: 10, p50: 16_384 },
+        },
+        // Non-ok point with leftover reps must be ignored by Figure 3 and Figure 4.
+        {
+          id: 'commit:rows=1',
+          verb: 'commit',
+          status: 'failed',
+          latency: { n: 2, p50: 99 },
+          storage: { n: 2, p50: 4096 },
+          reps: [{ status: 'OK', latency: 99, storage_delta: 4096 }],
+        },
+        {
+          id: 'delete:parallel=1',
+          verb: 'delete',
+          status: 'ok',
+          latency: { n: 10, p50: 0.02 },
+        },
+        {
+          id: 'delete:parallel=8',
+          verb: 'delete',
+          status: 'ok',
+          latency: { n: 10, p50: 0.12 },
+        },
+      ],
+    });
+    const measurements = measurementsFor([rec], fullPaperGrid);
+    const columns = columnsFor(measurements);
+
+    const highlightedHtml = renderToStaticMarkup(
+      createElement(
+        TipProvider,
+        null,
+        createElement(MicroFigures, {
+          measurements,
+          columns,
+          grid: fullPaperGrid,
+          figure3: '',
+        }),
+      ),
+    );
+    const fig3Section = highlightedHtml.slice(
+      highlightedHtml.indexOf('id="micro-figure-3"'),
+      highlightedHtml.indexOf('id="micro-figure-4"'),
+    );
+    const svgs =
+      fig3Section.match(/<svg class="micro-fig-svg"[\s\S]*?<\/svg>/g) ?? [];
+    expect(svgs).toHaveLength(2);
+    const yTicksOf = (svg: string) =>
+      [
+        ...svg.matchAll(
+          /<text class="micro-fig-tick" x="55"[^>]*>([^<]+)<\/text>/g,
+        ),
+      ].map((match) => match[1]);
+    // Both highlighted panels share the exact same latency Y-axis ticks (spanning 10 ms to 10 s).
+    expect(yTicksOf(svgs[0]!)).toEqual(yTicksOf(svgs[1]!));
+    expect(yTicksOf(svgs[0]!)).toContain('10 s');
+
+    // Exactly one tabindex="0" marker per SVG panel, all other markers use tabindex="-1".
+    for (const svg of svgs) {
+      expect(svg.match(/class="micro-fig-marker" tabindex="0"/g)).toHaveLength(
+        1,
+      );
+      expect(svg.match(/class="micro-fig-marker" tabindex="-1"/g)).toHaveLength(
+        1,
+      );
+    }
+
+    // Single-pair view uses its own tight domain (branch:live does not stretch to 10 s).
+    const singleHtml = renderToStaticMarkup(
+      createElement(
+        TipProvider,
+        null,
+        createElement(MicroFigures, {
+          measurements,
+          columns,
+          grid: fullPaperGrid,
+          figure3: 'branch:live',
+        }),
+      ),
+    );
+    const singleFig3 = singleHtml.slice(
+      singleHtml.indexOf('id="micro-figure-3"'),
+      singleHtml.indexOf('id="micro-figure-4"'),
+    );
+    const singleSvgs =
+      singleFig3.match(/<svg class="micro-fig-svg"[\s\S]*?<\/svg>/g) ?? [];
+    expect(singleSvgs).toHaveLength(1);
+    expect(yTicksOf(singleSvgs[0]!)).toEqual(['10 ms', '100 ms']);
   });
 });

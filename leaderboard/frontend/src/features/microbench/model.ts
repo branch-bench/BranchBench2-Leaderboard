@@ -1,5 +1,9 @@
 import type { Bootstrap } from '../../data/types';
-import type { VerbPoint, VerbRecord } from '../macrobench/types';
+import type {
+  VerbPoint,
+  VerbRecord,
+  VerbRepetition,
+} from '../macrobench/types';
 import {
   isBranchOperation,
   isPaperBranchAxis,
@@ -27,6 +31,31 @@ type VerbRecordWithStorage = VerbRecord & {
 type VerbStorageWithScope = NonNullable<VerbPoint['storage']> & {
   readonly scope?: string | null;
 };
+
+type VerbRepetitionWithTimed = VerbRepetition & {
+  readonly timed?: boolean;
+};
+
+const EMPTY_LATENCY: LatencySummary = {
+  samples: [],
+  count: 0,
+  median: null,
+  mean: null,
+};
+
+/** Whether a branch-operation point succeeded with zero failed timed repetitions. */
+export const isOkBranchPoint = (point: VerbPoint): boolean =>
+  point.status === 'ok' && (point.failed ?? 0) === 0;
+
+/** Whether a recorded repetition is timed (excludes explicit `timed: false` warm-ups). */
+export const isTimedRep = (rep: VerbRepetition): boolean =>
+  (rep as VerbRepetitionWithTimed).timed !== false;
+
+/** Grouping key for per-row branch heatmap scales: execution mode plus repetition/warm-up protocol. */
+export const branchProtocolKey = (
+  record: Pick<VerbRecord, 'native_only' | 'reps' | 'warmup'>,
+): string =>
+  `${record.native_only ? 'native' : 'sim'}\u0000${record.reps}\u0000${record.warmup}`;
 
 const POINT_ID = /^([a-z_]+):([a-z_]+)=(-?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
@@ -91,18 +120,27 @@ export const cellKey = (measurement: Measurement) =>
   `${configurationKey(measurement.record)}\u0000${measurement.operation}\u0000${measurement.axis.name}\u0000${measurement.value}`;
 
 /**
- * The latency of a condition from its successful timed repetitions. A record lists only timed repetitions, and a
- * concurrent-delete batch is one repetition: its latency is the batch's wall-clock time, never per-client `per_delete`.
+ * The latency of a condition from its successful timed repetitions. Non-ok points, points with
+ * failed repetitions, untimed warm-ups (`timed: false`), and failed reps are excluded. A
+ * concurrent-delete batch is one repetition: its latency is the batch's wall-clock time, never
+ * per-client `per_delete`.
  */
-export const branchLatency = (point: VerbPoint): LatencySummary =>
-  latencySummary(
-    point.reps
-      ? point.reps
-          .filter((rep) => rep.status === 'OK' && rep.latency !== undefined)
-          .map((rep) => rep.latency!)
-      : null,
-    point.latency ?? {},
-  );
+export const branchLatency = (point: VerbPoint): LatencySummary => {
+  if (!isOkBranchPoint(point)) return EMPTY_LATENCY;
+  if (point.reps?.length) {
+    const timedOk = point.reps
+      .filter(
+        (rep): rep is VerbRepetitionWithTimed & { readonly latency: number } =>
+          isTimedRep(rep) &&
+          (rep.status === undefined || rep.status === 'OK') &&
+          typeof rep.latency === 'number' &&
+          Number.isFinite(rep.latency),
+      )
+      .map((rep) => rep.latency);
+    return timedOk.length ? latencySummary(timedOk, {}) : EMPTY_LATENCY;
+  }
+  return latencySummary(null, point.latency ?? {});
+};
 
 /**
  * Whether a verbs record has valid storage measurement instrumentation.
@@ -119,13 +157,14 @@ export function branchRecordMeasuresStorage(record: VerbRecord): boolean {
 }
 
 /**
- * Signed median immediate storage overhead in bytes, or null when unmeasured.
+ * Signed median immediate storage overhead in bytes, or null when unmeasured or non-ok.
  * Uses only immediate `point.storage`, never `point.deferred`.
  */
 export function branchStorageMedian(
   record: VerbRecord,
   point: VerbPoint,
 ): number | null {
+  if (!isOkBranchPoint(point)) return null;
   if (!branchRecordMeasuresStorage(record)) return null;
   const p50 = point.storage?.p50;
   return typeof p50 === 'number' && Number.isFinite(p50) ? p50 : null;
@@ -146,8 +185,9 @@ export function branchStorageScope(
 /** Timed repetitions that did not succeed. */
 export const failedRuns = (point: VerbPoint) =>
   point.failed ??
-  point.reps?.filter((rep) => rep.status !== undefined && rep.status !== 'OK')
-    .length ??
+  point.reps?.filter(
+    (rep) => isTimedRep(rep) && rep.status !== undefined && rep.status !== 'OK',
+  ).length ??
   0;
 
 export const sourceKey = (measurement: Measurement) =>

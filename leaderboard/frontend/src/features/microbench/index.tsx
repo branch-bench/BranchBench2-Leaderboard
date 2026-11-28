@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId } from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
@@ -33,6 +33,7 @@ import {
 import {
   axisFilterOptions,
   branchLatency,
+  branchProtocolKey,
   branchRecordMeasuresStorage,
   branchStorageMedian,
   branchStorageScope,
@@ -40,6 +41,8 @@ import {
   columnsFor,
   failedRuns,
   filterGridAxes,
+  isOkBranchPoint,
+  isTimedRep,
   measurementsFor,
   paperAxes,
   sourceKey,
@@ -51,6 +54,7 @@ import {
   axisNote,
   BRANCH_OPERATIONS,
   isBatchAxis,
+  isBranchOperation,
   type BranchOperation,
   type StorageScope,
 } from './operations';
@@ -124,15 +128,16 @@ function TimedRuns({
   point: VerbPoint;
   storageMeasured: boolean;
 }) {
-  if (!point.reps?.length) return null;
+  const timedReps = point.reps?.filter(isTimedRep) ?? [];
+  if (!timedReps.length) return null;
   return (
-    <Disclosure title={`Timed runs (${point.reps.length})`}>
+    <Disclosure title={`Timed runs (${timedReps.length})`}>
       <DetailTable
         label="Timed runs"
         className="micro-repetitions"
         head={['Run', 'Status', 'Latency', 'Storage overhead']}
       >
-        {point.reps.map((rep, index) => (
+        {timedReps.map((rep, index) => (
           <tr key={index}>
             <th scope="row">{index + 1}</th>
             <td>{rep.status ?? 'Not recorded'}</td>
@@ -304,20 +309,21 @@ function MeasurementCell({
   onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
 }) {
   const { point, record, operation } = measurement;
-  const summary = branchLatency(point),
-    value = statisticOf(summary, statistic),
-    measured = latencyParts(value),
+  const ok = isOkBranchPoint(point),
+    summary = branchLatency(point),
+    value = ok ? statisticOf(summary, statistic) : null,
+    measured = ok ? latencyParts(value) : null,
     storageMedian = branchStorageMedian(record, point),
     kind = pointKind(point);
-  const level = heat.level(value);
+  const level = ok ? heat.level(value) : undefined;
   // A timed point without the selected statistic is a measured point, not a failed one.
-  const timed = point.status === 'ok' && summary.count > 0;
+  const timed = ok && summary.count > 0;
   return (
     <td className={`tile ${level ? `h${level}` : timed ? '' : 'na'}`}>
       <button
         type="button"
         id={cellId(measurement)}
-        className={`micro-cell${value !== null && heat.fastest === value ? ' fast' : ''}${selected ? ' sel' : ''}`}
+        className={`micro-cell${ok && value !== null && heat.fastest === value ? ' fast' : ''}${selected ? ' sel' : ''}`}
         aria-expanded={selected || undefined}
         onClick={(event) => onOpen(measurement, event.currentTarget)}
       >
@@ -448,19 +454,30 @@ function OperationHeatmap({
                       const row = columns.map((column) =>
                         byCell.get(lookupKey(column, axis, value)),
                       );
-                      const heatForMode = (nativeOnly: boolean) =>
-                        heatColumn(
-                          row.map((measurement) =>
-                            measurement?.record.native_only === nativeOnly
-                              ? statisticOf(
-                                  branchLatency(measurement.point),
-                                  statistic,
-                                )
-                              : null,
+                      const protocolKeys = columns.map((column) =>
+                        branchProtocolKey(column.record),
+                      );
+                      const heatByProtocol = new Map<
+                        string,
+                        ReturnType<typeof heatColumn>
+                      >();
+                      for (const protocolKey of new Set(protocolKeys)) {
+                        heatByProtocol.set(
+                          protocolKey,
+                          heatColumn(
+                            row.map((measurement, index) =>
+                              measurement &&
+                              isOkBranchPoint(measurement.point) &&
+                              protocolKeys[index] === protocolKey
+                                ? statisticOf(
+                                    branchLatency(measurement.point),
+                                    statistic,
+                                  )
+                                : null,
+                            ),
                           ),
                         );
-                      const native = heatForMode(true),
-                        simulated = heatForMode(false);
+                      }
                       return (
                         <tr key={value}>
                           <th scope="row">{conditionValue(axis, value)}</th>
@@ -470,11 +487,7 @@ function OperationHeatmap({
                                 key={columns[index].key}
                                 measurement={measurement}
                                 statistic={statistic}
-                                heat={
-                                  measurement.record.native_only
-                                    ? native
-                                    : simulated
-                                }
+                                heat={heatByProtocol.get(protocolKeys[index])!}
                                 selected={
                                   selected !== null &&
                                   sourceKey(selected) === sourceKey(measurement)
@@ -505,21 +518,17 @@ function OperationHeatmap({
 }
 
 export function MicrobenchView() {
-  const { bootstrap, state } = useApp();
-  const { filters, search } = state.micro;
+  const { bootstrap, state, dispatch } = useApp();
+  const { filters, search, statistic, operation, condition, figure3 } =
+    state.micro;
   const {
     selection: evidenceSelection,
     open: openEvidence,
     close: closeEvidence,
     dismiss: dismissEvidence,
   } = useCellEvidence<MicroSelection>('micro-evidence-title');
-  const [statistic, setStatistic] = useState<Statistic>('median');
-  const [operationFilter, setOperationFilter] = useState<
-    BranchOperation | 'all'
-  >('all');
-  const [axisFilter, setAxisFilter] = useState<string>('all');
   const operationSelectId = useId();
-  const axisSelectId = useId();
+  const conditionSelectId = useId();
   const onHost = (record: PublishedRecord) => hostKey(record) === state.host;
   const hostRecords = bootstrap.verbs.filter(onHost);
   const records = hostRecords.filter(
@@ -527,19 +536,20 @@ export function MicrobenchView() {
       matchesFilters(record, filters) && matchesSearch(record, search),
   );
   const paperGrid = paperAxes(bootstrap.verbsGrid);
-  const axisOptions = axisFilterOptions(paperGrid, operationFilter);
-  const effectiveAxisFilter =
-    axisFilter !== 'all' &&
-    axisOptions.some((option) => option.name === axisFilter)
-      ? axisFilter
-      : 'all';
+  const operationFilter: BranchOperation | 'all' = isBranchOperation(operation)
+    ? operation
+    : 'all';
+  const conditionOptions = axisFilterOptions(paperGrid, operationFilter);
+  const effectiveCondition =
+    condition && conditionOptions.some((option) => option.name === condition)
+      ? condition
+      : '';
   const visibleGrid = filterGridAxes(
     paperGrid,
     operationFilter,
-    effectiveAxisFilter,
+    effectiveCondition || 'all',
   );
-  const rowFiltered =
-    operationFilter !== 'all' || effectiveAxisFilter !== 'all';
+  const rowFiltered = operationFilter !== 'all' || effectiveCondition !== '';
   const available = measurementsFor(records, paperGrid);
   const columns = columnsFor(available);
   const dataRecords = bootstrap.dataOps.filter(
@@ -586,8 +596,8 @@ export function MicrobenchView() {
             overhead from one run. Select a cell for evidence and raw JSON.
           </p>
           <p className="micro-source">
-            Source: verified <code>microbench.verbs</code> records from the
-            pinned BranchBench2 engine.
+            Source: verified branch-operation records from the pinned
+            BranchBench2 engine.
           </p>
         </div>
         <div className="micro-table-actions">
@@ -597,7 +607,9 @@ export function MicrobenchView() {
               label="Latency statistic"
               options={Object.entries(STATISTICS) as [Statistic, string][]}
               value={statistic}
-              onChange={setStatistic}
+              onChange={(next) =>
+                dispatch({ type: 'microView', patch: { statistic: next } })
+              }
             />
           </div>
           <a className="link" href="#methodology">
@@ -620,38 +632,47 @@ export function MicrobenchView() {
             <select
               id={operationSelectId}
               className="micro-filter-select"
-              value={operationFilter}
+              value={operationFilter === 'all' ? '' : operationFilter}
               onChange={(event) => {
-                const nextOp = event.target.value as BranchOperation | 'all';
-                setOperationFilter(nextOp);
-                if (
-                  axisFilter !== 'all' &&
-                  !axisFilterOptions(paperGrid, nextOp).some(
-                    (option) => option.name === axisFilter,
+                const nextOp = isBranchOperation(event.target.value)
+                  ? event.target.value
+                  : '';
+                const nextCondition =
+                  condition &&
+                  axisFilterOptions(paperGrid, nextOp || 'all').some(
+                    (option) => option.name === condition,
                   )
-                ) {
-                  setAxisFilter('all');
-                }
+                    ? condition
+                    : '';
+                dispatch({
+                  type: 'microView',
+                  patch: { operation: nextOp, condition: nextCondition },
+                });
               }}
             >
-              <option value="all">All operations</option>
-              {BRANCH_OPERATIONS.map((operation) => (
-                <option key={operation} value={operation}>
-                  {operation}
+              <option value="">All operations</option>
+              {BRANCH_OPERATIONS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
                 </option>
               ))}
             </select>
           </div>
           <div className="micro-row-filter">
-            <label htmlFor={axisSelectId}>Axis</label>
+            <label htmlFor={conditionSelectId}>Condition</label>
             <select
-              id={axisSelectId}
+              id={conditionSelectId}
               className="micro-filter-select"
-              value={effectiveAxisFilter}
-              onChange={(event) => setAxisFilter(event.target.value)}
+              value={effectiveCondition}
+              onChange={(event) =>
+                dispatch({
+                  type: 'microView',
+                  patch: { condition: event.target.value },
+                })
+              }
             >
-              <option value="all">All axes</option>
-              {axisOptions.map((option) => (
+              <option value="">All conditions</option>
+              {conditionOptions.map((option) => (
                 <option key={option.name} value={option.name}>
                   {option.label}
                 </option>
@@ -662,10 +683,12 @@ export function MicrobenchView() {
             <button
               type="button"
               className="chip-reset"
-              onClick={() => {
-                setOperationFilter('all');
-                setAxisFilter('all');
-              }}
+              onClick={() =>
+                dispatch({
+                  type: 'microView',
+                  patch: { operation: '', condition: '' },
+                })
+              }
             >
               Reset rows
             </button>
@@ -703,8 +726,8 @@ export function MicrobenchView() {
       {available.length > 0 && (
         <div className="key" aria-label="Key">
           <p>
-            <Ramp /> Each condition and execution mode has its own latency
-            scale. Darker cells are faster within that scale.
+            <Ramp /> Each condition, execution mode, and sampling protocol has
+            its own latency scale. Darker cells are faster within that scale.
           </p>
           <p>
             <span className="na-chip" aria-hidden="true" />
@@ -721,6 +744,10 @@ export function MicrobenchView() {
           measurements={available}
           columns={columns}
           grid={paperGrid}
+          figure3={figure3}
+          onFigure3Change={(next) =>
+            dispatch({ type: 'microView', patch: { figure3: next } })
+          }
         />
       )}
       <DataOperations

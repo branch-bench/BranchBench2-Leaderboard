@@ -200,7 +200,11 @@ function fixtureAttempt(
         `Completed ${expected} work units. Passed all three correctness checks.`,
     },
     evidence: {
-      status: unsupported ? `unsupported:${unsupported}` : 'completed',
+      status: unsupported
+        ? `unsupported:${unsupported}`
+        : state === 'incomplete'
+          ? 'incomplete'
+          : 'completed',
       seed: 42,
       timed_out: state === 'timed_out',
       elapsed_sec: measured,
@@ -456,6 +460,18 @@ function hostVerbRecords(cpus: number): readonly VerbRecord[] {
           reps: timedRuns,
         },
         {
+          id: 'branch:age=1',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.5 },
+          storage: { n: 10, p50: 16384 },
+          reps: Array.from({ length: 10 }, () => ({
+            status: 'OK',
+            latency: 0.5,
+            storage_delta: 16384,
+          })),
+        },
+        {
           id: 'branch:live=1',
           verb: 'branch',
           status: 'ok',
@@ -463,11 +479,18 @@ function hostVerbRecords(cpus: number): readonly VerbRecord[] {
           storage: { n: 10, p50: 8192 },
           reps: timedRuns,
         },
+        // Leftover partial reps/latency on an unsupported point must never produce numeric timing or heat color.
         {
           id: 'merge:rows=100',
           verb: 'merge',
           status: 'unsupported',
           unsupported: 'merge is unsupported by this implementation',
+          latency: { n: 2, p50: 0.004 },
+          storage: { n: 2, p50: 4096 },
+          reps: [
+            { status: 'OK', latency: 0.004, storage_delta: 4096 },
+            { status: 'OK', latency: 0.005, storage_delta: 4096 },
+          ],
         },
         {
           id: 'rebase:commits=128',
@@ -693,8 +716,8 @@ export const dataOpsFixture: readonly DataOpsRecord[] = [
     workload: {
       dataset: 'db_setup/ch_benchmark_seed.sql',
       table: 'item',
-      operations: ['point_read'],
-      clients: [1],
+      operations: ['point_read', 'range_read', 'range_update'],
+      clients: [1, 4],
       range_size: 10,
       calls_per_client: 50,
       warmup_calls_per_client: 5,
@@ -705,6 +728,26 @@ export const dataOpsFixture: readonly DataOpsRecord[] = [
         1,
         Array.from({ length: 101 }, () => 0.003),
       ),
+      dataPoint(
+        'range_read',
+        1,
+        Array.from({ length: 50 }, () => 0.001),
+        { range_size: 10 },
+      ),
+      {
+        id: 'range_update:clients=4',
+        operation: 'range_update',
+        clients: 4,
+        range_size: 10,
+        intended: 200,
+        successful: 0,
+        failed: 200,
+        interval_sec: null,
+        throughput_ops_per_sec: null,
+        latency: null,
+        samples_sec: [],
+        storage: null,
+      },
     ],
   },
 ];

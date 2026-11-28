@@ -33,10 +33,10 @@ export interface DataOpsPoint {
   readonly failed: number;
   readonly interval_sec: number | null;
   readonly throughput_ops_per_sec: number | null;
-  readonly latency: VerbQuantiles;
+  readonly latency: VerbQuantiles | null;
   /** The latency of every successful timed call, in seconds. */
   readonly samples_sec?: readonly number[];
-  readonly summed_latency_sec: number;
+  readonly summed_latency_sec?: number | null;
   /** The signed storage overhead per call, or null when it was not measured or cannot be attributed to one call. */
   readonly storage?: {
     readonly scope: string;
@@ -73,16 +73,30 @@ export interface DataOpsMeasurement {
 export const dataOpsKey = (measurement: DataOpsMeasurement) =>
   `${measurement.record.source}\u0000${measurement.point.id}`;
 
-export const dataLatency = (point: DataOpsPoint): LatencySummary =>
-  latencySummary(point.samples_sec ?? null, point.latency);
+const EMPTY_DATA_LATENCY: LatencySummary = {
+  samples: [],
+  count: 0,
+  median: null,
+  mean: null,
+};
+
+export const dataLatency = (point: DataOpsPoint): LatencySummary => {
+  if (point.successful === 0) return EMPTY_DATA_LATENCY;
+  return latencySummary(point.samples_sec ?? null, point.latency ?? {});
+};
+
+/** Throughput in successful calls per wall-clock second, or null when no call succeeded. */
+export const dataThroughput = (point: DataOpsPoint): number | null =>
+  point.successful === 0 ? null : point.throughput_ops_per_sec;
 
 /**
  * Validated per-call storage reading for a single-client data operation point.
  * Accepts `database`, `server`, and `project` scopes cleanly. Returns null for
- * multi-client points where storage cannot be attributed to one call.
+ * zero-success points or multi-client points where storage cannot be attributed to one call.
  */
 export function dataStorage(point: DataOpsPoint): DataOpsStorage | null {
-  if (point.clients !== 1 || !point.storage) return null;
+  if (point.successful === 0 || point.clients !== 1 || !point.storage)
+    return null;
   if (
     !isStorageScope(point.storage.scope) ||
     !Number.isFinite(point.storage.p50)
@@ -100,6 +114,27 @@ export function dataStorage(point: DataOpsPoint): DataOpsStorage | null {
 
 /** One client measures latency. Several clients measure throughput. */
 export const isThroughputPoint = (point: DataOpsPoint) => point.clients > 1;
+
+export const isRangeOperation = (operation: string): boolean =>
+  operation === 'range_read' || operation === 'range_update';
+
+/**
+ * Compatible workload signature for data-operation row heat scaling.
+ * Range operations isolate by `(range_size, calls_per_client, warmup_calls_per_client)`;
+ * point operations isolate by `(calls_per_client, warmup_calls_per_client)`.
+ */
+export function dataOpsHeatGroupKey(
+  record: DataOpsRecord,
+  operation: string,
+  point?: DataOpsPoint,
+): string {
+  const { calls_per_client, warmup_calls_per_client } = record.workload;
+  if (isRangeOperation(operation)) {
+    const rangeSize = point?.range_size ?? record.workload.range_size;
+    return `range\u0000${rangeSize}\u0000${calls_per_client}\u0000${warmup_calls_per_client}`;
+  }
+  return `point\u0000${calls_per_client}\u0000${warmup_calls_per_client}`;
+}
 
 /** The rows of the table: every operation at every client count that some record measured. */
 export function dataOpsRows(records: readonly DataOpsRecord[]) {

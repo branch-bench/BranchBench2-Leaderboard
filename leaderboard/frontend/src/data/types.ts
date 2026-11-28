@@ -5,7 +5,12 @@ import type {
   VerbRecord,
   WorkflowKey,
 } from '../features/macrobench/types';
-import type { DataOpsRecord } from '../features/microbench/dataops-model';
+import type {
+  DataOpsPoint,
+  DataOpsRecord,
+} from '../features/microbench/dataops-model';
+
+export type { DataOpsPoint, DataOpsRecord };
 
 export interface Environment {
   readonly cpu?: string;

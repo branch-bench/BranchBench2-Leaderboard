@@ -1,6 +1,16 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { VerbRecord } from '../macrobench/types';
-import { dataStorage, type DataOpsPoint } from './dataops-model';
+import { DataOperations, DataOpsEvidencePanel } from './dataops';
+import {
+  dataLatency,
+  dataOpsHeatGroupKey,
+  dataStorage,
+  dataThroughput,
+  type DataOpsPoint,
+  type DataOpsRecord,
+} from './dataops-model';
 import {
   axisBytesText,
   compactConditionValue,
@@ -8,9 +18,11 @@ import {
   storageText,
 } from './format';
 import { pointKind, storageScopeText } from './index';
+import { sanitizeExcludedEntries } from './methodology';
 import {
   axisFilterOptions,
   branchLatency,
+  branchProtocolKey,
   branchRecordMeasuresStorage,
   branchStorageMedian,
   branchStorageScope,
@@ -458,5 +470,326 @@ describe('engine-backed microbenchmark measurements', () => {
     expect(summary.count).toBe(10);
     expect(summary.samples).toHaveLength(10);
     expect(plotsDistribution(summary)).toBe(false);
+  });
+
+  it('rejects leftover reps, latency, and storage on non-ok or partially failed branch points', () => {
+    const rec = record({ setup_storage_bytes: 104_857_600 });
+    const leftover = {
+      latency: { n: 2, p50: 0.005, mean: 0.005 },
+      storage: { n: 2, p50: 4096 },
+      reps: [
+        { status: 'OK', latency: 0.004, storage_delta: 4096 },
+        { status: 'OK', latency: 0.006, storage_delta: 4096 },
+      ],
+    };
+    for (const badPoint of [
+      {
+        id: 'merge:rows=100',
+        verb: 'merge',
+        status: 'unsupported',
+        ...leftover,
+      },
+      {
+        id: 'rebase:commits=128',
+        verb: 'rebase',
+        status: 'timed_out',
+        ...leftover,
+      },
+      { id: 'branch:live=1', verb: 'branch', status: 'failed', ...leftover },
+      { id: 'branch:live=2', verb: 'branch', status: 'crashed', ...leftover },
+      {
+        id: 'branch:live=4',
+        verb: 'branch',
+        status: 'ok',
+        failed: 1,
+        ...leftover,
+      },
+    ]) {
+      expect(branchLatency(badPoint)).toEqual({
+        samples: [],
+        count: 0,
+        median: null,
+        mean: null,
+      });
+      expect(branchStorageMedian(rec, badPoint)).toBeNull();
+    }
+  });
+
+  it('excludes untimed warm-ups and failed reps when computing branch latency from reps', () => {
+    const point = {
+      id: 'branch:scale=1',
+      verb: 'branch',
+      status: 'ok',
+      latency: { n: 5, p50: 9.9 },
+      reps: [
+        { timed: false, status: 'OK', latency: 9.0 },
+        { timed: true, status: 'ERROR', latency: 8.0 },
+        { timed: true, status: 'OK', latency: 0.01 },
+        { status: 'OK', latency: 0.02 },
+        { latency: 0.03 },
+      ],
+    };
+    const summary = branchLatency(point);
+    expect(summary.count).toBe(3);
+    expect(summary.samples).toEqual([0.01, 0.02, 0.03]);
+    expect(summary.median).toBeCloseTo(0.02);
+    expect(summary.mean).toBeCloseTo(0.02);
+
+    // If reps contain only untimed warm-ups, never fall back to summary latency.
+    const warmupOnly = {
+      id: 'branch:scale=1',
+      verb: 'branch',
+      status: 'ok',
+      latency: { n: 1, p50: 0.5 },
+      reps: [{ timed: false, status: 'OK', latency: 0.5 }],
+    };
+    expect(branchLatency(warmupOnly)).toEqual({
+      samples: [],
+      count: 0,
+      median: null,
+      mean: null,
+    });
+  });
+
+  it('isolates heat scaling groups across branch repetition protocols and incompatible dataops workloads', () => {
+    expect(
+      branchProtocolKey(record({ native_only: false, reps: 10, warmup: 3 })),
+    ).not.toBe(
+      branchProtocolKey(record({ native_only: false, reps: 3, warmup: 3 })),
+    );
+    expect(
+      branchProtocolKey(record({ native_only: false, reps: 10, warmup: 3 })),
+    ).not.toBe(
+      branchProtocolKey(record({ native_only: false, reps: 10, warmup: 1 })),
+    );
+    expect(
+      branchProtocolKey(record({ native_only: false, reps: 10, warmup: 3 })),
+    ).not.toBe(
+      branchProtocolKey(record({ native_only: true, reps: 10, warmup: 3 })),
+    );
+
+    const makeDataRecord = (
+      system: string,
+      rangeSize: number,
+      calls = 100,
+      warmup = 10,
+      points: readonly DataOpsPoint[] = [],
+    ): DataOpsRecord => ({
+      system,
+      machine: 'bench-01',
+      source: `${system.toLowerCase()}/dataops.json`,
+      version: '1.0',
+      hosted: 'no',
+      tags: [],
+      execution_profile: 'local_single_host',
+      run_id: 'bb_00000001',
+      date: '2026-11-28',
+      started: '2026-11-28T10:00:00+00:00',
+      commit: '1'.repeat(40),
+      engine_commit: '2'.repeat(40),
+      workload: {
+        dataset: 'db_setup/ch_benchmark_seed.sql',
+        table: 'item',
+        operations: ['point_read', 'range_read'],
+        clients: [1, 4],
+        range_size: rangeSize,
+        calls_per_client: calls,
+        warmup_calls_per_client: warmup,
+      },
+      points,
+    });
+
+    const smallRange = makeDataRecord('AlphaDB', 10, 100, 10, [
+      {
+        id: 'range_read:clients=1',
+        operation: 'range_read',
+        clients: 1,
+        range_size: 10,
+        intended: 100,
+        successful: 100,
+        failed: 0,
+        interval_sec: 0.2,
+        throughput_ops_per_sec: 500,
+        latency: { n: 100, p50: 0.002, mean: 0.002 },
+        samples_sec: Array.from({ length: 100 }, () => 0.002),
+        storage: { scope: 'database', n: 100, p50: 0, min: 0, max: 0 },
+      },
+    ]);
+    const largeRange = makeDataRecord('BetaDB', 1000, 100, 10, [
+      {
+        id: 'range_read:clients=1',
+        operation: 'range_read',
+        clients: 1,
+        range_size: 1000,
+        intended: 100,
+        successful: 100,
+        failed: 0,
+        interval_sec: 2,
+        throughput_ops_per_sec: 50,
+        latency: { n: 100, p50: 0.02, mean: 0.02 },
+        samples_sec: Array.from({ length: 100 }, () => 0.02),
+        storage: { scope: 'database', n: 100, p50: 0, min: 0, max: 0 },
+      },
+    ]);
+
+    // Same calls/warmup share point-op heat key even if range_size differs, but never share range-op heat key.
+    expect(dataOpsHeatGroupKey(smallRange, 'point_read')).toBe(
+      dataOpsHeatGroupKey(largeRange, 'point_read'),
+    );
+    expect(dataOpsHeatGroupKey(smallRange, 'range_read')).not.toBe(
+      dataOpsHeatGroupKey(largeRange, 'range_read'),
+    );
+    expect(
+      dataOpsHeatGroupKey(makeDataRecord('AlphaDB', 100, 50, 10), 'point_read'),
+    ).not.toBe(
+      dataOpsHeatGroupKey(makeDataRecord('BetaDB', 100, 100, 10), 'point_read'),
+    );
+
+    const html = renderToStaticMarkup(
+      createElement(DataOperations, {
+        records: [smallRange, largeRange],
+        statistic: 'median',
+        selected: null,
+        onOpen: () => {},
+      }),
+    );
+    expect(html).not.toMatch(/class="tile h[1-5]"/);
+  });
+
+  it('renders dataops zero-success as ✗ Failed, preserves throughput/storage on partial failures, and shows SQL-only execution mode without summed latency', () => {
+    const partialThroughput: DataOpsPoint = {
+      id: 'range_read:clients=4',
+      operation: 'range_read',
+      clients: 4,
+      range_size: 100,
+      intended: 1000,
+      successful: 198,
+      failed: 802,
+      interval_sec: 1.214,
+      throughput_ops_per_sec: 163.1,
+      latency: { n: 198, p50: 0.015, mean: 0.018 },
+      samples_sec: Array.from({ length: 198 }, () => 0.015),
+      summed_latency_sec: 3.56,
+      storage: null,
+    };
+    const partialSingle: DataOpsPoint = {
+      id: 'point_update:clients=1',
+      operation: 'point_update',
+      clients: 1,
+      range_size: null,
+      intended: 100,
+      successful: 95,
+      failed: 5,
+      interval_sec: 0.5,
+      throughput_ops_per_sec: 190,
+      latency: { n: 95, p50: 0.004, mean: 0.004 },
+      samples_sec: Array.from({ length: 95 }, () => 0.004),
+      storage: { scope: 'database', n: 95, p50: 4096, min: 0, max: 8192 },
+    };
+    const zeroSuccess: DataOpsPoint = {
+      id: 'range_update:clients=4',
+      operation: 'range_update',
+      clients: 4,
+      range_size: 100,
+      intended: 400,
+      successful: 0,
+      failed: 400,
+      interval_sec: 1,
+      throughput_ops_per_sec: 0,
+      latency: null,
+      samples_sec: [],
+      storage: { scope: 'database', n: 1, p50: 4096, min: 4096, max: 4096 },
+    };
+
+    expect(dataLatency(zeroSuccess)).toEqual({
+      samples: [],
+      count: 0,
+      median: null,
+      mean: null,
+    });
+    expect(dataThroughput(zeroSuccess)).toBeNull();
+    expect(dataStorage(zeroSuccess)).toBeNull();
+
+    const dataRec: DataOpsRecord = {
+      system: 'Dolt',
+      machine: 'bench-01',
+      source: 'dolt/dataops/20261128/bb_00000001.json',
+      version: '1.0',
+      hosted: 'no',
+      tags: [],
+      execution_profile: 'local_single_host',
+      run_id: 'bb_00000001',
+      date: '2026-11-28',
+      started: '2026-11-28T10:00:00+00:00',
+      commit: '1'.repeat(40),
+      engine_commit: '2'.repeat(40),
+      workload: {
+        dataset: 'db_setup/ch_benchmark_seed.sql',
+        table: 'item',
+        operations: ['range_read', 'point_update', 'range_update'],
+        clients: [1, 4],
+        range_size: 100,
+        calls_per_client: 100,
+        warmup_calls_per_client: 10,
+      },
+      points: [partialThroughput, partialSingle, zeroSuccess],
+    };
+
+    const tableHtml = renderToStaticMarkup(
+      createElement(DataOperations, {
+        records: [dataRec],
+        statistic: 'median',
+        selected: null,
+        onOpen: () => {},
+      }),
+    );
+    expect(tableHtml).toContain('163.1 ops/s');
+    expect(tableHtml).toContain('802 failed');
+    expect(tableHtml).toContain('+4 KB');
+    expect(tableHtml).toContain('5 failed');
+    expect(tableHtml).toContain('class="tile na"');
+    expect(tableHtml).toContain('✗');
+    expect(tableHtml).toContain('Failed');
+
+    const drawerHtml = renderToStaticMarkup(
+      createElement(DataOpsEvidencePanel, {
+        measurement: { record: dataRec, point: partialThroughput },
+        statistic: 'median',
+        onClose: () => {},
+      }),
+    );
+    expect(drawerHtml).toContain(
+      'Not applicable (SQL-only calls; branch operations are not issued)',
+    );
+    expect(drawerHtml).toContain('163.1 ops/s');
+    expect(drawerHtml).toContain('802 of 1,000');
+    expect(drawerHtml).not.toContain('Summed call latency');
+  });
+
+  it('omits source links on excluded records mentioning credentials or secrets', () => {
+    const entries = sanitizeExcludedEntries(
+      [
+        {
+          system: 'Neon',
+          source: 'neon/verbs/20261128/secret-run.json',
+          reason: 'record contains unscrubbed secret material',
+        },
+        {
+          source: 'dolt/verbs/20261128/cred-run.json',
+          reason: 'invalid database credential in log',
+        },
+        {
+          system: 'Dolt',
+          source: 'dolt/verbs/20261128/clean-fail.json',
+          reason: 'child process exited with code 1',
+        },
+      ],
+      'Microbenchmark',
+    );
+    expect(entries[0].source).toBeUndefined();
+    expect(entries[0].label).toBe('Neon');
+    expect(entries[1].source).toBeUndefined();
+    expect(entries[1].label).toBe('Microbenchmark');
+    expect(entries[2].source).toBe('dolt/verbs/20261128/clean-fail.json');
   });
 });

@@ -76,12 +76,18 @@ test('shows only the paper branch operations and engine condition grid', async (
   await expect(heatmap).not.toContainText(
     /data operations|exec|first query|best repeat|workload breakdown|score/i,
   );
+  await expect(view).not.toContainText(
+    /microbench\.verbs|delete:parallel|delete:live/,
+  );
   // Figures 3 and 4 stay locked to Median and render beside/below the branch heatmap.
   await expect(view.locator('#micro-figure-3')).toContainText(
     'Figure 3: Median latency vs. storage overhead',
   );
   await expect(view.locator('#micro-figure-4')).toContainText(
     'Figure 4: Concurrent branch deletion',
+  );
+  await expect(view.locator('#micro-figure-4')).toContainText(
+    'one client each (W = 1, 100 rows and one commit per branch)',
   );
 });
 
@@ -122,7 +128,7 @@ test('keeps records with other sampling in their own columns with their real cou
   await expect(sidebar).toContainText('Median latency9 s');
 });
 
-test('does not shade a native-only result against fallback timings', async ({
+test('does not shade a native-only or different-protocol result against 10-rep simulation timings', async ({
   page,
 }) => {
   await page.goto('/#microbench');
@@ -135,6 +141,9 @@ test('does not shade a native-only result against fallback timings', async ({
   await expect(live.locator('td').nth(0)).toHaveClass(/\bh5\b/);
   await expect(live.locator('td').nth(1).getByRole('button')).toBeVisible();
   await expect(live.locator('td').nth(1)).not.toHaveClass(/\bh[1-5]\b/);
+  // Nine-run DB (9 reps) and Three-run DB (3 reps) are in their own protocol groups: no heat class.
+  await expect(live.locator('td').nth(3)).not.toHaveClass(/\bh[1-5]\b/);
+  await expect(live.locator('td').nth(4)).not.toHaveClass(/\bh[1-5]\b/);
 });
 
 test('switches every latency between the median and the mean of the same timed runs', async ({
@@ -307,8 +316,18 @@ test('shows the data operations with a distribution from 101 raw samples only', 
   await expect(sidebar).not.toContainText('A distribution is plotted only');
   await expect(sidebar).toContainText('The timer covers one call');
   await page.keyboard.press('Escape');
-  // Several clients: throughput by wall-clock time, and no attributable storage.
-  await cell('Range read', '4 clients').click();
+  // Incompatible workloads (range 100 vs range 10) never share a heat scale.
+  const rangeOneRow = table
+    .getByRole('rowgroup', { name: 'Range read' })
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: '1 client' }) });
+  await expect(rangeOneRow.locator('td').nth(0)).not.toHaveClass(/\bh[1-5]\b/);
+  await expect(rangeOneRow.locator('td').nth(1)).not.toHaveClass(/\bh[1-5]\b/);
+  // Several clients: partial failures keep throughput visible alongside the failure note.
+  const partialCell = cell('Range read', '4 clients');
+  await expect(partialCell).toContainText(/ops\/s/);
+  await expect(partialCell).toContainText('4 failed');
+  await partialCell.click();
   await expect(sidebar).toContainText('Failed calls4');
   await expect(sidebar).toContainText(
     'Median storage overhead per callNot measured',
@@ -319,9 +338,25 @@ test('shows the data operations with a distribution from 101 raw samples only', 
   await expect(sidebar).toContainText(
     'successful calls per wall-clock second of the timed interval',
   );
-  await expect(cell('Range read', '4 clients')).toContainText(
-    '4 of 404 calls failed',
+  await expect(sidebar).toContainText(
+    'Execution modeNot applicable (SQL-only calls; branch operations are not issued)',
   );
+  await expect(sidebar).not.toContainText('Summed call latency');
+  await page.keyboard.press('Escape');
+  // Zero-success point renders ✗ Failed with na styling and full counts in the drawer.
+  const zeroFailBtn = table.getByRole('button', {
+    name: /Doltgres, Range update, 4 clients\./,
+  });
+  await expect(zeroFailBtn.locator('..')).toHaveClass(/\bna\b/);
+  await expect(zeroFailBtn.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
+  await expect(zeroFailBtn).toContainText('✗');
+  await expect(zeroFailBtn).toContainText('Failed');
+  await expect(zeroFailBtn).not.toContainText(/ops\/s|ms/);
+  await zeroFailBtn.click();
+  await expect(sidebar.locator('.reading')).toContainText('✗');
+  await expect(sidebar.locator('.reading')).toContainText('Failed');
+  await expect(sidebar).toContainText('Timed calls, successful0');
+  await expect(sidebar).toContainText('Failed calls200 of 200 intended');
   await page.keyboard.press('Escape');
   // One slow call moves the mean and leaves the median.
   const skewed = cell('Point update', '1 client');
@@ -369,7 +404,7 @@ test('opens engine evidence in the same sidebar pattern as Macrobench', async ({
   await expect(cell).toBeFocused();
 });
 
-test('filters heatmap rows by operation and axis and supports keyboard tooltips on Figure 3 markers', async ({
+test('filters heatmap rows by operation and condition, bookmarks view state in URL hash, and supports Figure 3 shared Y-axis and roving keyboard tooltips', async ({
   page,
 }) => {
   await page.goto('/#microbench');
@@ -378,26 +413,79 @@ test('filters heatmap rows by operation and axis and supports keyboard tooltips 
     name: 'Branching operation costs',
   });
   const opSelect = view.getByLabel('Operation', { exact: true });
-  const axisSelect = view.getByLabel('Axis', { exact: true });
+  const conditionSelect = view.getByLabel('Condition', { exact: true });
   await opSelect.selectOption('branch');
   await expect(heatmap.getByRole('rowgroup', { name: 'branch' })).toBeVisible();
   await expect(heatmap.getByRole('rowgroup', { name: 'commit' })).toHaveCount(
     0,
   );
-  await axisSelect.selectOption('age');
+  await conditionSelect.selectOption('age');
   await expect(heatmap).toContainText('source commit age');
   await expect(heatmap).not.toContainText('live branches');
+  await view.getByRole('button', { name: 'Mean', exact: true }).click();
+  await expect(page).toHaveURL(/#microbench\?.*stat=mean/);
+  await expect(page).toHaveURL(/op=branch/);
+  await expect(page).toHaveURL(/cond=age/);
+
+  // Reloading preserves the URL-synced microbenchmark controls.
+  await page.reload();
+  await expect(
+    view.getByRole('button', { name: 'Mean', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(opSelect).toHaveValue('branch');
+  await expect(conditionSelect).toHaveValue('age');
+  await expect(heatmap.getByRole('rowgroup', { name: 'commit' })).toHaveCount(
+    0,
+  );
+
+  // Direct bookmarked URL restores stat, operation, and condition cleanly.
+  await page.goto('/#microbench?stat=mean&op=branch&cond=age');
+  await expect(opSelect).toHaveValue('branch');
+  await expect(conditionSelect).toHaveValue('age');
   await view.getByRole('button', { name: 'Reset rows' }).click();
   await expect(heatmap.getByRole('rowgroup', { name: 'commit' })).toBeVisible();
 
-  // Keyboard focus on a Figure 3 marker shows a tooltip with latency and storage overhead.
-  const marker = view.locator('#micro-figure-3 .micro-fig-marker').first();
-  await marker.focus();
+  // Figure 3 highlighted 6-panel view shares ONE latency Y-axis across panels (a) and (b).
+  const fig3 = view.locator('#micro-figure-3');
+  const panelSvgs = fig3.locator('svg.micro-fig-svg');
+  const ticksOf = (index: number) =>
+    panelSvgs
+      .nth(index)
+      .locator('text.micro-fig-tick[x="55"]')
+      .allTextContents();
+  const panelATicks = await ticksOf(0);
+  const panelBTicks = await ticksOf(1);
+  expect(panelATicks).toEqual(panelBTicks);
+  expect(panelATicks).toContain('1 s');
+
+  // Roving tabindex: only one marker per SVG panel has tabindex=0; ArrowRight steps focus and updates tooltip.
+  const firstSvg = panelSvgs.first();
+  await expect(firstSvg.locator('.micro-fig-marker[tabindex="0"]')).toHaveCount(
+    1,
+  );
+  const markers = firstSvg.locator('.micro-fig-marker');
+  const firstLabel = await markers.nth(0).getAttribute('aria-label');
+  const secondLabel = await markers.nth(1).getAttribute('aria-label');
+  expect(firstLabel).not.toEqual(secondLabel);
+  await markers.nth(0).focus();
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
   await expect(tip).toContainText(/storage overhead/i);
+  const firstTipText = await tip.textContent();
+  await page.keyboard.press('ArrowRight');
+  await expect(markers.nth(1)).toBeFocused();
+  await expect(markers.nth(1)).toHaveAttribute('tabindex', '0');
+  await expect(markers.nth(0)).toHaveAttribute('tabindex', '-1');
+  await expect(tip).not.toHaveText(firstTipText ?? '');
   await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
+
+  // Single-pair Figure 3 view switches to its own tight latency axis and persists in URL hash.
+  const panelSelect = fig3.getByLabel('Panel view', { exact: true });
+  await panelSelect.selectOption('branch:live');
+  await expect(page).toHaveURL(/fig3=branch%3Alive/);
+  await expect(panelSvgs).toHaveCount(1);
+  expect(await ticksOf(0)).not.toContain('1 s');
 });
 
 test('keeps unsupported, timed-out, and missing operations explicit with ✗ marks on phones', async ({
@@ -412,8 +500,13 @@ test('keeps unsupported, timed-out, and missing operations explicit with ✗ mar
   const unsupported = merge.getByRole('button', {
     name: /Unsupported.*Dolt, merge, rows changed per side: 100/i,
   });
+  // Even with leftover reps/latency on the raw point, an unsupported cell stays na with zero timing or heat color.
+  await expect(unsupported.locator('..')).toHaveClass(/\bna\b/);
+  await expect(unsupported.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
   await expect(unsupported).toContainText('✗');
   await expect(unsupported).toContainText('Unsupported');
+  await expect(unsupported).not.toContainText('4 ms');
+  await expect(unsupported).not.toContainText('+4 KB');
   await unsupported.click();
   const sidebar = page.locator('.micro-evidence');
   await expect(sidebar.locator('.reading')).toContainText('✗');
@@ -466,7 +559,13 @@ test('links the paper measurement rule to the methodology page', async ({
   await expect(methodology).toContainText(
     'branch, commit, reset, diff, merge, rebase, revert, delete',
   );
-  await expect(methodology).not.toContainText(/data operations|\bexec\b/i);
+  await expect(methodology).toContainText('c8i.4xlarge');
+  await expect(methodology).toContainText(
+    'Neon ran as a hosted service in us-east-1',
+  );
+  await expect(methodology).not.toContainText(
+    /data operations|\bexec\b|delete:parallel|delete:live|\bcontrol\b|microbench\.verbs/i,
+  );
   const extension = page.locator('#dataops-methodology');
   await expect(extension).toContainText('An extension lane.');
   await expect(extension).toContainText(

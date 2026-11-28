@@ -1,5 +1,11 @@
 import { scaleLog, scaleSymlog } from 'd3-scale';
-import { useId, useState, type ReactNode } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useTip } from '../../components/tip';
 import { branchModeLabel, capitalize } from '../../domain/format';
 import {
@@ -15,6 +21,7 @@ import {
   branchLatency,
   branchStorageMedian,
   cellKey,
+  isOkBranchPoint,
   type Measurement,
   type SystemColumn,
   type VerbAxis,
@@ -30,7 +37,7 @@ import {
   type PaperAxisMeta,
 } from './operations';
 
-export const FIGURE_3_VIEW_HIGHLIGHTED = 'highlighted' as const;
+export const FIGURE_3_VIEW_HIGHLIGHTED = '' as const;
 export const MARKER_RADIUS_MIN = 2.5;
 export const MARKER_RADIUS_MAX = 6.5;
 
@@ -445,7 +452,7 @@ export function buildFigure3Panel(
     axis.values.forEach((value, conditionIndex) => {
       const key = `${column.key}\u0000${axis.verb}\u0000${axis.name}\u0000${value}`;
       const measurement = byCell.get(key);
-      if (!measurement || measurement.point.status !== 'ok') return;
+      if (!measurement || !isOkBranchPoint(measurement.point)) return;
       // Figure 3 is strictly locked to the paper's Median latency (§5.3).
       const latencySec = branchLatency(measurement.point).median;
       if (
@@ -506,7 +513,7 @@ export function buildFigure4Data(
       if (k <= 0) continue;
       const key = `${column.key}\u0000${axis.verb}\u0000${axis.name}\u0000${k}`;
       const measurement = byCell.get(key);
-      if (!measurement || measurement.point.status !== 'ok') continue;
+      if (!measurement || !isOkBranchPoint(measurement.point)) continue;
       // Figure 4 is strictly locked to the paper's Median batch wall-clock latency.
       const latencySec = branchLatency(measurement.point).median;
       if (
@@ -641,6 +648,67 @@ function MarkerGraphic({
   }
 }
 
+/** Collect all plotted median latency values across Figure 3 panels for a shared Y-axis scale. */
+export function sharedFigure3LatencyValues(
+  panels: readonly Figure3PanelData[],
+): readonly number[] {
+  return panels.flatMap((panel) =>
+    panel.series.flatMap((entry) =>
+      entry.points.map((point) => point.latencySec),
+    ),
+  );
+}
+
+/** Roving tabindex state for one SVG panel: one Tab stop per panel, arrows and Home/End move between markers. */
+function useRovingMarkers(markerCount: number) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const markerRefs = useRef<(SVGGElement | null)[]>([]);
+  const safeActive =
+    markerCount > 0 ? Math.min(activeIndex, markerCount - 1) : 0;
+
+  const focusMarker = (nextIndex: number) => {
+    if (markerCount <= 0) return;
+    const wrapped = ((nextIndex % markerCount) + markerCount) % markerCount;
+    setActiveIndex(wrapped);
+    markerRefs.current[wrapped]?.focus();
+  };
+
+  const onKeyDown = (index: number, event: KeyboardEvent<SVGGElement>) => {
+    if (markerCount <= 1) return;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        event.preventDefault();
+        focusMarker(index + 1);
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        event.preventDefault();
+        focusMarker(index - 1);
+        break;
+      case 'Home':
+        event.preventDefault();
+        focusMarker(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        focusMarker(markerCount - 1);
+        break;
+      default:
+        break;
+    }
+  };
+
+  return {
+    activeIndex: safeActive,
+    setRef: (index: number) => (node: SVGGElement | null) => {
+      markerRefs.current[index] = node;
+    },
+    onActivate: (index: number) => setActiveIndex(index),
+    onKeyDown,
+  };
+}
+
 function Marker({
   shape,
   cx,
@@ -650,6 +718,10 @@ function Marker({
   hollow,
   title,
   tipTarget,
+  tabIndex = 0,
+  markerRef,
+  onActivate,
+  onKeyDown,
 }: {
   shape: MarkerShape;
   cx: number;
@@ -659,6 +731,10 @@ function Marker({
   hollow: boolean;
   title?: string;
   tipTarget?: TipTargetProps;
+  tabIndex?: number;
+  markerRef?: (node: SVGGElement | null) => void;
+  onActivate?: () => void;
+  onKeyDown?: (event: KeyboardEvent<SVGGElement>) => void;
 }) {
   const fill = hollow ? 'var(--paper)' : color;
   const stroke = hollow ? color : 'var(--paper)';
@@ -677,12 +753,24 @@ function Marker({
   if (!title || !tipTarget) return graphic;
   return (
     <g
+      ref={markerRef}
       className="micro-fig-marker"
-      tabIndex={0}
+      tabIndex={tabIndex}
       role="img"
       aria-label={title}
-      {...tipTarget}
-      onClick={(event) => event.currentTarget.focus()}
+      onPointerEnter={tipTarget.onPointerEnter}
+      onPointerDown={tipTarget.onPointerDown}
+      onPointerLeave={tipTarget.onPointerLeave}
+      onBlur={tipTarget.onBlur}
+      onFocus={(event) => {
+        onActivate?.();
+        tipTarget.onFocus(event);
+      }}
+      onKeyDown={onKeyDown}
+      onClick={(event) => {
+        onActivate?.();
+        event.currentTarget.focus();
+      }}
     >
       <title>{title}</title>
       <circle
@@ -772,13 +860,17 @@ function Figure3Panel({
   data,
   letter,
   wide,
+  sharedLatencyValues,
 }: {
   data: Figure3PanelData;
   letter?: string;
   wide: boolean;
+  sharedLatencyValues?: readonly number[];
 }) {
   const tip = useTip();
   const { axis, meta, series, omittedUnmeasuredStorage } = data;
+  const allPoints = series.flatMap((entry) => entry.points);
+  const roving = useRovingMarkers(allPoints.length);
   const width = wide ? 560 : 340;
   const height = wide ? 290 : 220;
   const pad = { top: 18, right: 18, bottom: 44, left: 62 };
@@ -795,7 +887,6 @@ function Figure3Panel({
       : meta.conditionLabel;
   const titleText = `${letter ? `(${letter}) ` : ''}${capitalize(meta.verb)}`;
 
-  const allPoints = series.flatMap((entry) => entry.points);
   if (!allPoints.length) {
     return (
       <figure className="micro-fig-panel">
@@ -813,7 +904,9 @@ function Figure3Panel({
   }
 
   const yScale = buildLatencyScale(
-    allPoints.map((point) => point.latencySec),
+    sharedLatencyValues && sharedLatencyValues.length > 0
+      ? sharedLatencyValues
+      : allPoints.map((point) => point.latencySec),
     [plotBottom, plotTop],
     wide ? 5 : 4,
   );
@@ -824,6 +917,12 @@ function Figure3Panel({
   );
   const zeroX = xScale.hasZeroLine ? xScale.map(0) : null;
   const svgSummary = `${titleText} (${rangeNote}): Figure 3 scatter-path plot of median latency (log scale) against signed median immediate storage overhead (${xScale.kind} scale) across ${count(series.length, 'series')}.`;
+  const seriesOffsets = series.reduce<number[]>((offsets, _, idx) => {
+    offsets.push(
+      idx === 0 ? 0 : offsets[idx - 1] + series[idx - 1].points.length,
+    );
+    return offsets;
+  }, []);
 
   return (
     <figure className="micro-fig-panel">
@@ -947,7 +1046,7 @@ function Figure3Panel({
         >
           Median latency
         </text>
-        {series.map((entry) => {
+        {series.map((entry, seriesIndex) => {
           const coords = entry.points.map((point) => ({
             point,
             x: xScale.map(point.storageBytes),
@@ -972,7 +1071,8 @@ function Figure3Panel({
                   strokeDasharray={entry.style.dashed ? '4 3' : undefined}
                 />
               )}
-              {coords.map(({ point, x, y }) => {
+              {coords.map(({ point, x, y }, pointIndex) => {
+                const markerIndex = seriesOffsets[seriesIndex] + pointIndex;
                 const valueText = conditionValue(axis, point.value);
                 const latText = latencyText(point.latencySec);
                 const stoText = storageText(point.storageBytes);
@@ -995,6 +1095,10 @@ function Figure3Panel({
                     hollow={entry.style.hollow}
                     title={title}
                     tipTarget={tip.target(tipContent)}
+                    tabIndex={roving.activeIndex === markerIndex ? 0 : -1}
+                    markerRef={roving.setRef(markerIndex)}
+                    onActivate={() => roving.onActivate(markerIndex)}
+                    onKeyDown={(event) => roving.onKeyDown(markerIndex, event)}
                   />
                 );
               })}
@@ -1010,15 +1114,34 @@ export function Figure3Section({
   measurements,
   columns,
   grid,
+  figure3,
+  onFigure3Change,
 }: {
   measurements: readonly Measurement[];
   columns: readonly SystemColumn[];
   grid: readonly VerbAxis[];
+  figure3?: string;
+  onFigure3Change?: (next: string) => void;
 }) {
   const selectId = useId();
-  const [selectedView, setSelectedView] = useState<string>(
-    FIGURE_3_VIEW_HIGHLIGHTED,
+  const [localView, setLocalView] = useState<string>(
+    figure3 ?? FIGURE_3_VIEW_HIGHLIGHTED,
   );
+  const rawView = onFigure3Change ? (figure3 ?? '') : localView;
+  const selectedView = PAPER_SINGLE_CLIENT_AXES.some(
+    (item) => item.key === rawView,
+  )
+    ? rawView
+    : FIGURE_3_VIEW_HIGHLIGHTED;
+  const setSelectedView = (next: string) => {
+    const normalized = PAPER_SINGLE_CLIENT_AXES.some(
+      (item) => item.key === next,
+    )
+      ? next
+      : FIGURE_3_VIEW_HIGHLIGHTED;
+    if (onFigure3Change) onFigure3Change(normalized);
+    else setLocalView(normalized);
+  };
 
   const isHighlighted = selectedView === FIGURE_3_VIEW_HIGHLIGHTED;
   const activeKeys: readonly string[] = isHighlighted
@@ -1028,6 +1151,9 @@ export function Figure3Section({
     .map((key) => resolvePaperAxis(key, grid))
     .filter((axis): axis is VerbAxis => axis !== null)
     .map((axis) => buildFigure3Panel(axis, measurements, columns));
+  const sharedLatencyValues = isHighlighted
+    ? sharedFigure3LatencyValues(panels)
+    : undefined;
 
   const legendEntries = new Map<
     string,
@@ -1111,6 +1237,7 @@ export function Figure3Section({
             data={panel}
             letter={isHighlighted ? String.fromCharCode(97 + index) : undefined}
             wide={!isHighlighted}
+            sharedLatencyValues={sharedLatencyValues}
           />
         ))}
       </div>
@@ -1135,6 +1262,13 @@ export function Figure4Section({
   const tip = useTip();
   const data = buildFigure4Data(measurements, columns, grid);
   const allPoints = data.series.flatMap((entry) => entry.points);
+  const roving = useRovingMarkers(allPoints.length);
+  const seriesOffsets = data.series.reduce<number[]>((offsets, _, idx) => {
+    offsets.push(
+      idx === 0 ? 0 : offsets[idx - 1] + data.series[idx - 1].points.length,
+    );
+    return offsets;
+  }, []);
   const width = 620;
   const height = 270;
   const pad = { top: 18, right: 20, bottom: 44, left: 68 };
@@ -1163,14 +1297,14 @@ export function Figure4Section({
           <h2 id="micro-fig4-title">Figure 4: Concurrent branch deletion</h2>
           <p className="micro-fig-caption">
             <strong>Median</strong> batch wall-clock elapsed time vs. <em>k</em>{' '}
-            branches deleted at once (<code>W = 1</code>).
+            branches deleted at once, one client each (<code>W = 1</code>, 100
+            rows and one commit per branch).
           </p>
         </div>
       </div>
       {!allPoints.length || !yScale ? (
         <div className="micro-fig-empty" role="status">
-          No concurrent branch deletion (<code>delete:parallel</code>)
-          measurements are recorded in this selection.
+          No concurrent delete measurements are recorded in this selection.
         </div>
       ) : (
         <>
@@ -1263,7 +1397,7 @@ export function Figure4Section({
               >
                 Median batch wall-clock
               </text>
-              {data.series.map((entry) => {
+              {data.series.map((entry, seriesIndex) => {
                 const coords = entry.points.map((point) => ({
                   point,
                   x: xScale.map(point.k),
@@ -1288,7 +1422,9 @@ export function Figure4Section({
                         strokeDasharray={entry.style.dashed ? '4 3' : undefined}
                       />
                     )}
-                    {coords.map(({ point, x, y }) => {
+                    {coords.map(({ point, x, y }, pointIndex) => {
+                      const markerIndex =
+                        seriesOffsets[seriesIndex] + pointIndex;
                       const latText = latencyText(point.latencySec);
                       const title = `${entry.label}, k = ${point.k} branches deleted at once — Median batch wall-clock ${latText}`;
                       const tipContent = (): ReactNode => (
@@ -1308,6 +1444,12 @@ export function Figure4Section({
                           hollow={entry.style.hollow}
                           title={title}
                           tipTarget={tip.target(tipContent)}
+                          tabIndex={roving.activeIndex === markerIndex ? 0 : -1}
+                          markerRef={roving.setRef(markerIndex)}
+                          onActivate={() => roving.onActivate(markerIndex)}
+                          onKeyDown={(event) =>
+                            roving.onKeyDown(markerIndex, event)
+                          }
                         />
                       );
                     })}
@@ -1326,10 +1468,14 @@ export function MicroFigures({
   measurements,
   columns,
   grid,
+  figure3,
+  onFigure3Change,
 }: {
   measurements: readonly Measurement[];
   columns: readonly SystemColumn[];
   grid: readonly VerbAxis[];
+  figure3?: string;
+  onFigure3Change?: (next: string) => void;
 }) {
   return (
     <div
@@ -1341,6 +1487,8 @@ export function MicroFigures({
         measurements={measurements}
         columns={columns}
         grid={grid}
+        figure3={figure3}
+        onFigure3Change={onFigure3Change}
       />
       <Figure4Section
         measurements={measurements}

@@ -1,9 +1,28 @@
 import { useApp } from '../../app/context';
 import { ExcludedRuns } from '../../components/excluded';
+import type { ExcludedRecord } from '../../data/types';
 import { BRANCH_OPERATIONS } from './operations';
+
+const SENSITIVE_REASON = /credential|secret/i;
+
+export const sanitizeExcludedEntries = (
+  entries: readonly ExcludedRecord[],
+  fallbackLabel: string,
+) =>
+  entries.map((entry) => {
+    const sensitive = SENSITIVE_REASON.test(entry.reason);
+    return {
+      label:
+        entry.system ??
+        (sensitive ? fallbackLabel : (entry.source ?? fallbackLabel)),
+      source: sensitive ? undefined : entry.source,
+      reason: entry.reason,
+    };
+  });
 
 export function MicroMethodology() {
   const { bootstrap } = useApp();
+  const localPhase = bootstrap.phase === 'local';
   return (
     <>
       <section className="paper-micro" id="micro-methodology">
@@ -43,9 +62,10 @@ export function MicroMethodology() {
             <dt>Comparison</dt>
             <dd>
               One condition varies at a time (§5.3). The data size sweep uses{' '}
-              <code>W = 1, 2, 4, 8</code> CH-benCHmark warehouses. Other axes
-              run at <code>W = 1</code>. Color scales are separate for each
-              condition and execution mode (Native only and Simulation enabled).
+              <code>W = 1, 2, 4, 8</code> CH-benCHmark warehouses. Other
+              conditions run at <code>W = 1</code>. Color scales are separate
+              for each condition, execution mode (Native only and Simulation
+              enabled), and repetition protocol.
             </dd>
           </div>
           <div>
@@ -72,13 +92,11 @@ export function MicroMethodology() {
           <div>
             <dt>Grid coverage</dt>
             <dd>
-              The heatmap covers the paper’s exact 20 single-client
-              operation–condition pairs plus Figure 4’s concurrent delete (
-              <code>delete:parallel</code>), matching the paper’s appendix grid.
-              Non-paper engine points (<code>delete:live</code> and{' '}
-              <code>control</code>) remain valid during ingestion and are
-              excluded from the heatmap and figures. A dash marks a condition
-              without a record.
+              The heatmap covers the paper’s 20 single-client
+              operation–condition pairs plus Figure 4’s concurrent delete,
+              matching the paper’s appendix grid. Extra diagnostic conditions
+              outside the paper’s grid are excluded from the heatmap and
+              figures. A dash marks a condition without a record.
             </dd>
           </div>
           <div>
@@ -95,22 +113,22 @@ export function MicroMethodology() {
           <div>
             <dt>Hardware</dt>
             <dd>
-              The paper ran the driver and each database on separate c8i.4xlarge
-              instances. Results here come from the host named in the hardware
-              selector. They are new measurements with the paper’s metrics, not
-              the paper’s numbers.
+              In the paper (§5.1), the driver and every self-hosted database ran
+              on separate <code>c8i.4xlarge</code> EC2 instances, while Neon ran
+              as a hosted service in <code>us-east-1</code>. Results here come
+              from the host named in the hardware selector. They are new
+              measurements with the paper’s metrics, not the paper’s numbers.
             </dd>
           </div>
         </dl>
         <ExcludedRuns
           id="micro-excluded-panel"
           summary="Runs without a result"
-          linked={bootstrap.phase !== 'prod'}
-          entries={bootstrap.verbsExcluded.map((entry) => ({
-            label: entry.system ?? entry.source ?? 'Microbenchmark',
-            source: entry.source,
-            reason: entry.reason,
-          }))}
+          linked={localPhase}
+          entries={sanitizeExcludedEntries(
+            bootstrap.verbsExcluded,
+            'Microbenchmark',
+          )}
         />
       </section>
       {(bootstrap.dataOps.length > 0 ||
@@ -162,12 +180,11 @@ export function MicroMethodology() {
           <ExcludedRuns
             id="dataops-excluded-panel"
             summary="Data-operation runs without a result"
-            linked={bootstrap.phase !== 'prod'}
-            entries={bootstrap.dataOpsExcluded.map((entry) => ({
-              label: entry.system ?? entry.source ?? 'Data operations',
-              source: entry.source,
-              reason: entry.reason,
-            }))}
+            linked={localPhase}
+            entries={sanitizeExcludedEntries(
+              bootstrap.dataOpsExcluded,
+              'Data operations',
+            )}
           />
         </section>
       )}
