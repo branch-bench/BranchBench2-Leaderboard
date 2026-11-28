@@ -236,6 +236,7 @@ export function buildFigure3Panel(
         name: axis.name,
         conditionLabel: axis.label,
         titleLabel: axis.label,
+        description: '',
         family: 'rows',
         kind: 'single-client',
         defaultValues: axis.values,

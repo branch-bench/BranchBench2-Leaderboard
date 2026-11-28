@@ -119,12 +119,40 @@ export function OverviewSheet({
   return (
     <div className="micro-overview" id="micro-overview">
       <div className="micro-sheet-head">
-        <div>
-          <h2>Key sweeps</h2>
-          <p className="micro-op-desc">
-            Median latency against signed immediate storage overhead across six
-            primary sweeps. Select a plot to inspect its measurements below.
-          </p>
+        <div className="micro-sheet-head-live" aria-live="polite">
+          {active ? (
+            <div className="micro-sheet-summary" key={active.meta.key}>
+              <div className="micro-sheet-copy">
+                <h2 className="micro-active-heading">
+                  <span className="micro-active-op">{active.meta.verb}</span>
+                  <span>{active.meta.titleLabel}</span>
+                </h2>
+                <p className="micro-op-desc">{active.meta.description}</p>
+              </div>
+              <button
+                type="button"
+                className="micro-inline-btn"
+                onClick={() =>
+                  onView({
+                    operation: active.meta.verb,
+                    condition: active.meta.name,
+                  })
+                }
+              >
+                All{' '}
+                {count(operationAxesMeta(active.meta.verb).length, 'condition')}{' '}
+                for {active.meta.verb}
+              </button>
+            </div>
+          ) : (
+            <div className="micro-sheet-copy">
+              <h2>Key sweeps</h2>
+              <p className="micro-op-desc">
+                Select a plot to inspect its latency and storage measurements
+                below.
+              </p>
+            </div>
+          )}
         </div>
         <SeriesLegend
           entries={legend}
@@ -166,26 +194,6 @@ export function OverviewSheet({
       <OmittedStorageNote points={omittedStorage(panels)} />
       {active && (
         <section className="micro-sweep-section" key={active.meta.key}>
-          <div className="micro-sweep-bar">
-            <p className="micro-sweep-label">
-              <strong>{active.meta.verb}</strong>
-              <span> · {active.meta.titleLabel}</span>
-            </p>
-            <button
-              type="button"
-              className="micro-inline-btn"
-              onClick={() =>
-                onView({
-                  operation: active.meta.verb,
-                  condition: active.meta.name,
-                })
-              }
-            >
-              All{' '}
-              {count(operationAxesMeta(active.meta.verb).length, 'condition')}{' '}
-              for {active.meta.verb}
-            </button>
-          </div>
           <SweepHeatmap
             {...heatmap}
             axis={active.axis}
@@ -204,23 +212,25 @@ export function OverviewSheet({
         aria-labelledby="micro-concurrent-title"
       >
         <div className="micro-sheet-head">
-          <div>
-            <h2 id="micro-concurrent-title">Concurrent branch deletion</h2>
-            <p className="micro-op-desc">
-              Median batch wall-clock elapsed time against <em>k</em> branches
-              deleted at once, one client per branch (<code>W = 1</code>, 100
-              rows and one commit per branch).
-            </p>
+          <div className="micro-sheet-summary">
+            <div className="micro-sheet-copy">
+              <h2 id="micro-concurrent-title">Concurrent branch deletion</h2>
+              <p className="micro-op-desc">
+                Median batch wall-clock elapsed time against <em>k</em> branches
+                deleted at once, one client per branch (<code>W = 1</code>, 100
+                rows and one commit per branch).
+              </p>
+            </div>
+            <button
+              type="button"
+              className="micro-inline-btn"
+              onClick={() =>
+                onView({ operation: 'delete', condition: 'parallel' })
+              }
+            >
+              Open delete sheet
+            </button>
           </div>
-          <button
-            type="button"
-            className="micro-inline-btn"
-            onClick={() =>
-              onView({ operation: 'delete', condition: 'parallel' })
-            }
-          >
-            Open delete sheet
-          </button>
         </div>
         <div
           className={clsx(
@@ -340,6 +350,11 @@ export function OperationSheet({
 
       {axis && (
         <section className="micro-sweep-section" key={axisKey(axis)}>
+          <div className="micro-sweep-bar">
+            <p className="micro-sweep-desc">
+              <strong>{active.titleLabel}.</strong> {active.description}
+            </p>
+          </div>
           <SweepHeatmap
             axis={axis}
             measurements={sweeps.measurements}

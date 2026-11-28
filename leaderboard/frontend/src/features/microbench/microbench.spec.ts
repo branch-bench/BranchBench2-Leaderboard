@@ -56,9 +56,30 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
     /Figure 3|Figure 4|§5\.3|§4\.2|microbench\.verbs|delete:parallel|delete:live|1 → 10k|1 → 128/,
   );
 
-  // Overview renders the 6 key sweeps with shared Y-axis and concurrent branch deletion below.
+  // Overview renders the 6 key sweeps with shared Y-axis and live active-sweep explanation in the header.
+  const overview = view.locator('#micro-overview');
+  await expect(overview.locator('.micro-active-heading')).toHaveText(
+    /branch\s*Live branches/,
+  );
+  await expect(
+    overview.locator('.micro-sheet-head-live .micro-op-desc'),
+  ).toContainText('live branches already exist on the database');
   const grid = view.locator('#micro-tradeoff-grid');
   await expect(grid.locator('figure.micro-plate')).toHaveCount(6);
+  await expect(grid.locator('figure.micro-plate').nth(0)).toHaveClass(
+    /\bis-active\b/,
+  );
+  await grid.locator('.micro-plate-btn').nth(1).click();
+  await expect(grid.locator('figure.micro-plate').nth(1)).toHaveClass(
+    /\bis-active\b/,
+  );
+  await expect(overview.locator('.micro-active-heading')).toHaveText(
+    /branch\s*Source commit age/,
+  );
+  await expect(
+    overview.locator('.micro-sheet-head-live .micro-op-desc'),
+  ).toContainText('commits behind head');
+  await grid.locator('.micro-plate-btn').nth(0).click();
   const panelSvgs = grid.locator('svg.micro-fig-svg');
   const ticksOf = (index: number) =>
     panelSvgs
@@ -126,14 +147,20 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await expect(plateBtns.nth(1)).toHaveText('Data size (W)');
   await expect(plateBtns.nth(0)).toHaveAttribute('aria-pressed', 'true');
 
-  // Focused sweep table first column header shows only "Rows changed", never "commit".
+  // Focused sweep table first column header shows only "Rows changed", never "commit", with condition description above it.
+  await expect(sheet.locator('.micro-sweep-desc')).toContainText(
+    'Rows changed. Commits 1 to 10,000 uncommitted row updates',
+  );
   const table = sheet.getByRole('table');
   const headers = table.getByRole('columnheader');
   await expect(headers.nth(0)).toHaveText('Rows changed');
 
-  // Switching condition plot to Data size updates the table and URL hash cleanly.
+  // Switching condition plot to Data size updates the description, table, and URL hash cleanly.
   await plateBtns.nth(1).click();
   await expect(page).toHaveURL(/op=commit&cond=scale/);
+  await expect(sheet.locator('.micro-sweep-desc')).toContainText(
+    'Data size (W). Commits 100 uncommitted row updates',
+  );
   await expect(headers.nth(0)).toHaveText('Data size (W)');
   await expect(table).toContainText('W = 1');
   await expect(table).toContainText('W = 8');

@@ -1561,18 +1561,27 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .micro-op-tab.has-sep { margin-inline-start: var(--s-3); }
 .micro-op-tab.has-sep::before { content: ""; position: absolute; left: calc(-1 * var(--s-2)); top: 12px; bottom: 12px; width: 1px; background: var(--rule-2); pointer-events: none; }
 
-/* Stage and sweep enter transitions: quiet compositor fade + 5px settle. */
-.micro-stage, .micro-sweep-section { opacity: 1; translate: 0 0; }
+/* Stage, active summary, and sweep enter transitions: quiet compositor fade + subtle settle. */
+.micro-stage, .micro-sweep-section, .micro-sheet-summary { opacity: 1; translate: 0 0; }
 @media (prefers-reduced-motion: no-preference) {
     .micro-stage, .micro-sweep-section { transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out); }
-    @starting-style { .micro-stage, .micro-sweep-section { opacity: 0; translate: 0 5px; } }
+    .micro-sheet-summary { transition: opacity var(--dur-micro) var(--ease-out), translate var(--dur-micro) var(--ease-out); }
+    @starting-style {
+        .micro-stage, .micro-sweep-section { opacity: 0; translate: 0 5px; }
+        .micro-sheet-summary { opacity: 0; translate: 0 3px; }
+    }
 }
 
-.micro-sheet-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin-bottom: var(--s-3); }
+.micro-sheet-head { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-2); margin-bottom: var(--s-4); }
+.micro-sheet-head-live { min-width: 0; }
+.micro-sheet-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2) var(--s-5); }
+.micro-sheet-copy { min-width: 0; flex: 1 1 28rem; }
 .micro-sheet-head h2 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.02em; color: var(--ink); }
-.micro-op-desc { margin: var(--s-1) 0 0; max-width: 68ch; color: var(--ink-2); font-size: var(--text-s); line-height: 1.45; }
+.micro-active-heading { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
+.micro-active-op { font: 600 var(--text-l)/1.2 var(--mono); color: var(--branch); }
+.micro-op-desc { margin: var(--s-1) 0 0; max-width: 75ch; color: var(--ink-2); font-size: var(--text-s); line-height: 1.45; }
 
-.micro-fig-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--s-2) var(--s-5); font-size: var(--text-xs); color: var(--ink-2); }
+.micro-fig-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--s-2) var(--s-5); padding-top: var(--s-1); font-size: var(--text-xs); color: var(--ink-2); }
 .micro-fig-series-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: 0; padding: 0; list-style: none; }
 .micro-fig-series-item, .micro-fig-size-key { display: inline-flex; align-items: center; gap: var(--s-2); }
 .micro-fig-legend-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); color: var(--muted); }
@@ -1580,25 +1589,36 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .micro-fig-swatch { display: block; flex: none; overflow: visible; }
 .micro-fig-size-dot { fill: var(--muted); }
 
-/* Flat hairline-divided figure plates: zero nested card boxes. */
-.micro-plate-grid { display: grid; gap: 1px; background: var(--rule); border-block: 1px solid var(--rule); }
+/* Spaced figure plates directly on canvas: perimeter border emphasis on selection, zero nested boxes. */
+.micro-plate-grid { display: grid; gap: var(--s-4); }
 .micro-plate-grid.is-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .micro-plate-grid.is-cols-1 { grid-template-columns: minmax(0, 1fr); max-width: 30rem; }
-.micro-plate-grid.is-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 48rem; }
-.micro-plate-grid.is-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 72rem; }
+.micro-plate-grid.is-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 52rem; }
+.micro-plate-grid.is-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 76rem; }
 .micro-plate-grid.is-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
-.micro-plate { position: relative; margin: 0; display: flex; flex-direction: column; min-width: 0; background: var(--paper); }
-.micro-plate::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--accent); opacity: 0; transform: scaleX(0.92); transform-origin: center; pointer-events: none; transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
-.micro-plate.is-active::before { opacity: 1; transform: scaleX(1); }
-.micro-plate.is-batch { box-shadow: inset 2px 0 0 var(--rule-2); }
-.micro-plate-btn { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); width: 100%; padding: var(--s-3) var(--s-4) var(--s-2); border: 0; background: transparent; text-align: left; color: var(--ink-2); transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
-.micro-plate-btn:hover { background: var(--canvas); color: var(--ink); }
-.micro-plate.is-active .micro-plate-btn { background: var(--tint); color: var(--ink); }
-.micro-plate-op { flex: none; font: 600 var(--text-xs)/1.2 var(--mono); color: var(--branch); }
+.micro-plate { position: relative; margin: 0; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); box-shadow: inset 0 0 0 0 transparent; transition: border-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out); }
+.micro-plate.is-batch { border-color: var(--rule-2); }
+.micro-plate:not(.is-active):hover { border-color: var(--field); }
+.micro-plate:not(.is-active):hover .micro-plate-btn { color: var(--ink); }
+.micro-plate.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.micro-plate-btn { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); width: 100%; padding: var(--s-3) var(--s-4) var(--s-2); border: 0; border-radius: calc(var(--r-control) - 1px) calc(var(--r-control) - 1px) 0 0; background: transparent; text-align: left; color: var(--ink-2); transition: color var(--dur-micro) var(--ease-out); }
+.micro-plate-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@supports selector(:has(*)) {
+    .micro-plate:has(> .micro-plate-btn:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .micro-plate:has(> .micro-plate-btn:focus-visible) > .micro-plate-btn:focus-visible { outline: none; }
+    .micro-plate:not(.is-active):has(> .micro-plate-btn:active) { border-color: var(--accent); }
+}
+@media (forced-colors: active) {
+    .micro-plate.is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+.micro-plate.is-active .micro-plate-btn { color: var(--accent); }
+.micro-plate-op { flex: none; font: 600 var(--text-xs)/1.2 var(--mono); color: var(--branch); transition: color var(--dur-micro) var(--ease-out); }
+.micro-plate.is-active .micro-plate-op { color: var(--accent); }
 .micro-plate-title { font: 600 var(--text-s)/1.3 var(--font-ui); color: inherit; margin-inline-end: auto; }
 .micro-plate-sub { flex: none; font-size: var(--text-xs); font-weight: 400; color: var(--muted); }
-.micro-plate-plot { flex: 1; padding: var(--s-2) var(--s-3) var(--s-3); cursor: pointer; }
+.micro-plate-plot { flex: 1; padding: var(--s-1) var(--s-4) var(--s-4); cursor: pointer; }
+.micro-plate.is-active .micro-plate-plot { cursor: default; }
 
 .micro-fig-svg { display: block; width: 100%; height: auto; font-variant-numeric: tabular-nums; }
 .micro-fig-grid { stroke: var(--rule); stroke-width: 1; }
@@ -1614,13 +1634,13 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .micro-fig-hl-ring { fill: none; stroke-width: 1.8; opacity: 0; pointer-events: none; transition: opacity var(--dur-micro) var(--ease-out); }
 .micro-fig-marker.is-hl .micro-fig-hl-ring, .micro-fig-marker:hover .micro-fig-hl-ring { opacity: 0.9; }
 .micro-fig-empty { display: grid; place-items: center; min-height: 156px; padding: var(--s-4); color: var(--muted); font-size: var(--text-xs); text-align: center; }
-.micro-fig-note { max-width: 72ch; margin: var(--s-2) 0 0; color: var(--muted); font-size: var(--text-xs); }
+.micro-fig-note { max-width: 72ch; margin: var(--s-3) 0 0; color: var(--muted); font-size: var(--text-xs); }
 
 /* Focused sweep table: intrinsic column widths, zero bloated first column. */
-.micro-sweep-section { margin-top: var(--s-5); }
-.micro-sweep-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-2); }
-.micro-sweep-label { margin: 0; font-size: var(--text-s); color: var(--ink-2); }
-.micro-sweep-label strong { color: var(--ink); font-weight: 600; }
+.micro-sweep-section { margin-top: var(--s-6); }
+.micro-sweep-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
+.micro-sweep-desc { margin: 0; max-width: 72ch; font-size: var(--text-s); line-height: 1.45; color: var(--ink-2); }
+.micro-sweep-desc strong { color: var(--ink); font-weight: 600; }
 .micro-sweep-wrap { min-width: 0; }
 .micro-matrix.micro-sweep-table { min-width: 0; }
 .micro-matrix.micro-sweep-table tr:not(.micro-axis-row, .micro-operation-row) > th:first-child { min-width: 9.5rem; height: 50px; padding-inline: var(--s-3); text-align: right; font-variant-numeric: tabular-nums; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
@@ -1638,7 +1658,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 
 .micro-concurrent-band { margin-top: var(--s-7); padding-top: var(--s-5); border-top: 1px solid var(--rule); }
 .micro-concurrent-layout { display: grid; gap: var(--s-5); align-items: start; }
-.micro-concurrent-plot { padding: var(--s-3) var(--s-3) var(--s-2); border-block: 1px solid var(--rule); background: var(--paper); min-width: 0; }
+.micro-concurrent-plot { padding: var(--s-4); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); min-width: 0; }
 .micro-concurrent-table { min-width: 0; }
 
 @media (min-width: 1080px) {
@@ -1658,7 +1678,6 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 }
 @media (max-width: 720px) {
     .micro-plate-grid.is-overview, .micro-plate-grid.is-cols-2, .micro-plate-grid.is-cols-3, .micro-plate-grid.is-cols-4 { grid-template-columns: minmax(0, 1fr); }
-    .micro-plate.is-batch { box-shadow: none; }
     .micro-fig-legend { justify-content: flex-start; }
 }
 @media (pointer: coarse) {
@@ -1666,5 +1685,5 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .micro-sim-control { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .fig5-sys-item, .fig5-bar-row, .modes-segmented .ind, .modes-segmented .mode, .micro-op-tab, .micro-plate::before, .micro-plate-btn, .micro-fig-hl-ring, .micro-sim-check, .micro-info-btn { transition: none; }
+    .fig5-sys-item, .fig5-bar-row, .modes-segmented .ind, .modes-segmented .mode, .micro-op-tab, .micro-plate, .micro-plate-btn, .micro-plate-op, .micro-fig-hl-ring, .micro-sim-check, .micro-info-btn { transition: none; }
 }
