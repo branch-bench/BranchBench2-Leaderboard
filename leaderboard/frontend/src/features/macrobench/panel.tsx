@@ -4,21 +4,31 @@ import { Icon } from '../../components/icon';
 import { MetaGrid } from '../../components/meta';
 import { StatusChip } from '../../components/status';
 import { Stepper } from '../../components/stepper';
-import { capitalize, fixed, fmt, ordinal } from '../../domain/format';
+import {
+  branchModeLabel,
+  capitalize,
+  fixed,
+  fmt,
+  formatBytes,
+  ordinal,
+} from '../../domain/format';
 import {
   analysisWorkerTime,
   branchOperations,
   checkCounts,
   completion,
-  PAPER_OUTCOMES,
+  macroStorageEvidence,
   paperOutcome,
+  paperOutcomeText,
   statusKind,
+  table4VerbSupport,
   workCounts,
+  type Table4VerbEntry,
 } from './domain';
 import { BranchDiagram } from './diagram';
 import { count, type Stats } from './board';
 import { CampaignDetails } from './campaign';
-import { useCatalog } from './hooks';
+import { useCatalog, useMacroSelection } from './hooks';
 import { useCrossfade, type Result } from './result';
 import type { MacroRecord, TimetableRow, WorkflowKey } from './types';
 
@@ -174,7 +184,20 @@ const secondsOrMissing = (value: number | null | undefined) =>
 const workerSecondsOrMissing = (value: number | null | undefined) =>
   typeof value === 'number' ? `${fixed(value)} worker-s` : 'Not recorded';
 
-/** One result first, then six facts, then the full record one action away. */
+function summarizeTable4(entries: readonly Table4VerbEntry[]): string {
+  const native = entries.filter((entry) => entry.code === 'N').length;
+  const simulated = entries.filter((entry) => entry.code === 'S').length;
+  const unsupported = entries.filter((entry) => entry.code === '—').length;
+  return [
+    native ? `${native} native (N)` : '',
+    simulated ? `${simulated} simulated (S)` : '',
+    unsupported ? `${unsupported} unsupported` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** One result first, then supporting measurements, then the full record one action away. */
 function EvidencePanel({
   row,
   workflowKey,
@@ -193,6 +216,7 @@ function EvidencePanel({
   onClose: () => void;
 }) {
   const { keys, workflow } = useCatalog(),
+    { onHost } = useMacroSelection(),
     spec = workflow(workflowKey),
     attempt = row.attempts[workflowKey],
     time = completion(row, workflowKey),
@@ -200,6 +224,20 @@ function EvidencePanel({
     checks = checkCounts(attempt.evidence),
     worker = analysisWorkerTime(row, workflowKey),
     branch = branchOperations(attempt),
+    storage = macroStorageEvidence(attempt.evidence),
+    table4 = table4VerbSupport(attempt.evidence),
+    otherModeRun = onHost.find(
+      (candidate) =>
+        candidate.folder === row.folder &&
+        candidate.machine === row.machine &&
+        candidate.preset === row.preset &&
+        candidate.execution_profile === row.execution_profile &&
+        candidate.native_only !== row.native_only,
+    ),
+    otherModeAttempt = otherModeRun?.attempts[workflowKey],
+    otherModeText = otherModeAttempt
+      ? paperOutcomeText(paperOutcome(otherModeAttempt))
+      : 'Not run',
     kind = statusKind(attempt),
     rank = stats.rank.get(row),
     of = stats.timed.length,
@@ -209,8 +247,10 @@ function EvidencePanel({
     : !checks.enabled
       ? 'Disabled'
       : checks.checked
-        ? `${checks.passed} of ${checks.checked} passed`
-        : 'None applicable';
+        ? `${checks.passed} of ${checks.checked} passed${checks.not_applicable ? ` (${checks.not_applicable} N/A)` : ''}`
+        : checks.not_applicable
+          ? `0 evaluated (${checks.not_applicable} N/A)`
+          : 'None applicable';
   return (
     <>
       <div className="p-top">
@@ -246,12 +286,15 @@ function EvidencePanel({
           </span>
           <span className="n">
             Wall-clock elapsed time. Includes stopping background traffic.
-            Excludes setup and cleanup.
+            Seed-data setup is neither timed nor reported (§4.1).
           </span>
         </div>
       ) : (
         <div className="reading">
           <span className="v">
+            <span className="outcome-mark outcome-fail" aria-hidden="true">
+              ✗
+            </span>{' '}
             <StatusChip kind={kind} />
           </span>
           {attempt.outcome.reasons[0] && (
@@ -260,7 +303,7 @@ function EvidencePanel({
           <span className="n">
             {kind === 'unranked'
               ? 'No completion-time rank. The attempt met the paper’s correctness criteria. The leaderboard’s stricter verification rejected it for the reason above.'
-              : 'No completion time. Only a verified attempt receives one.'}
+              : 'No completion time. Only a correct verified attempt receives one.'}
           </span>
         </div>
       )}
@@ -269,8 +312,10 @@ function EvidencePanel({
         items={[
           [
             'Paper correctness (Table 5)',
-            PAPER_OUTCOMES[paperOutcome(attempt)],
+            paperOutcomeText(paperOutcome(attempt)),
           ],
+          ['Execution mode', branchModeLabel(row.native_only)],
+          [`${branchModeLabel(!row.native_only)} (Table 5)`, otherModeText],
           [
             'Leaderboard verification',
             time !== null ? 'Verified' : 'Not verified',
@@ -284,7 +329,6 @@ function EvidencePanel({
                   : 'Wall-clock elapsed, partial',
                 secondsOrMissing(attempt.outcome.elapsed_sec),
               ],
-          ['Setup time', secondsOrMissing(attempt.outcome.setup_sec)],
           [
             'Branch operations measured',
             branch ? `${fmt(branch.calls)} successful calls` : 'Not recorded',
@@ -304,6 +348,32 @@ function EvidencePanel({
             'Data operations, worker time',
             workerSecondsOrMissing(worker?.data_sec),
           ],
+          ...(storage.measured
+            ? ([
+                ['Storage scope (§4.3)', storage.scope ?? 'Not recorded'],
+                ...(storage.beforeDelete !== null
+                  ? ([
+                      [
+                        'Storage before branch deletion',
+                        formatBytes(storage.beforeDelete) ?? 'Not measured',
+                      ],
+                    ] as const)
+                  : []),
+                [
+                  'Storage after workflow',
+                  formatBytes(storage.afterWorkflow) ?? 'Not measured',
+                ],
+                [
+                  'Storage after GC',
+                  storage.afterGc !== null
+                    ? (formatBytes(storage.afterGc) ?? 'Not measured')
+                    : 'Not measured',
+                ],
+              ] as const)
+            : ([['Storage (§4.3)', 'Not measured']] as const)),
+          ...(table4
+            ? ([['Table 4 support (8 ops)', summarizeTable4(table4)]] as const)
+            : []),
           ...(time === null
             ? ([
                 [

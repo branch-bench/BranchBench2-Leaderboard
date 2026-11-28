@@ -221,6 +221,12 @@ export function Timetable<Row extends TimetableRow>({
                           </>
                         ))}
                       >
+                        <span
+                          className="outcome-mark outcome-fail"
+                          aria-hidden="true"
+                        >
+                          ✗
+                        </span>
                         <StatusChip
                           kind={kind}
                           word={kind === 'timed_out' ? undefined : label}

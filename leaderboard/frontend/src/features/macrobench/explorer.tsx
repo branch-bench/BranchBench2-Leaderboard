@@ -83,6 +83,7 @@ export function WorkflowExplorer() {
                 spec={current.diagram}
                 name={current.name}
                 description={current.alt}
+                showLegend
                 stepwise
               />
             ) : (

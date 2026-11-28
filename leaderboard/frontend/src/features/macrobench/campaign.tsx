@@ -3,7 +3,13 @@ import { useApp } from '../../app/context';
 import type { EvidenceView } from '../../data/types';
 import { StatusChip } from '../../components/status';
 import type { MacroEvidence } from '../../data/types';
-import { gib, ordinal, PROFILE_LABELS, seconds } from '../../domain/format';
+import {
+  branchModeLabel,
+  gib,
+  ordinal,
+  PROFILE_LABELS,
+  seconds,
+} from '../../domain/format';
 import { AttemptBody, Disclosure, Meta } from './attempt';
 import {
   completion,
@@ -50,7 +56,7 @@ export function CampaignDetails({
     ['Memory', gib(campaign.environment?.memory_bytes, 1) ?? 'unknown'],
     ['Started', campaign.started],
     ['Finished', campaign.finished],
-    ...(campaign.native_only ? ([['Mode', 'Native-only']] as const) : []),
+    ['Execution mode', branchModeLabel(campaign.native_only)],
     ['Execution profile', PROFILE_LABELS[campaign.execution_profile]],
   ];
   const verdict =

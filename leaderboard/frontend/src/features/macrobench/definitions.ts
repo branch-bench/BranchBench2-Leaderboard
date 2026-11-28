@@ -32,7 +32,7 @@ export const DRIVER_TERMS: readonly (readonly [string, string])[] = [
     'exec()',
     'Appendix B lists the statements issued by each scenario’s exec() calls.',
   ],
-  ['Data scale', 'The data scale sets how large the database is.'],
+  ['Data scale', 'The data scale W sets how large the database is.'],
   [
     'Branch intensity',
     'The branch intensity sets how many branch operations the scenario issues.',
@@ -50,11 +50,11 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     caption:
       'This scenario stresses bursty branch creation and deletion, and isolation across large numbers of related branches.',
     summary:
-      'It generates S tasks, each in a separate branch, and initializes the branch with injected errors. The task’s branches are then deleted.',
+      'It generates T tasks, each in a separate branch, and initializes the branch with injected errors. The task’s branches are then deleted.',
     steps: [
-      'It generates S tasks, each in a separate branch, and initializes the branch with injected errors.',
-      'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
-      'Each task then computes diffs between its T leaves and the initial state U_L, and performs a cross-branch query across all T leaves within its group to compute GRPO rewards.',
+      'It generates T tasks, each in a separate branch, and initializes the branch with injected errors.',
+      'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
+      'Each task then computes diffs between its G leaves and the initial state t_i, and performs a cross-branch query across all G leaves within its group to compute GRPO rewards.',
       'The task’s branches are then deleted.',
     ],
     settings: [
@@ -68,11 +68,11 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     terms: [
       [
         'Rollouts',
-        'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
+        'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
       ],
     ],
     ops: ['branch', 'commit', 'diff', 'delete'],
-    alt: 'It generates S tasks, each in a separate branch, and initializes the branch with injected errors. The agent in each branch executes tree-based exploration to generate T rollouts. Each task then computes diffs between its T leaves and the initial state. The task’s branches are then deleted.',
+    alt: 'It generates T tasks, each in a separate branch, and initializes the branch with injected errors. The agent in each branch executes tree-based exploration to generate G rollouts of S steps from roots t_1 through t_T. Each task computes diffs between its G leaves and the initial state t_i, and deletes the task’s branches after scoring.',
     story:
       'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
     summaryDiagram: SUMMARY_DIAGRAMS.rl_env,
@@ -84,11 +84,11 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     caption:
       'This scenario stresses history manipulation and branch retention with modest data volumes.',
     summary:
-      'The agent commits each branch and compares them to tentatively select X, and fast-forwards (ff) into main. If later evaluations suggest it was a poor strategy, the agent reverts X and rebases the later interactions onto branch W.',
+      'The agent commits each branch and compares them to tentatively select B, and fast-forwards (ff) into main. If later evaluations suggest it was a poor strategy, the agent reverts B and rebases the later interactions onto branch A.',
     steps: [
-      'At the start of compaction, the agent forks V branches (e.g., W, X, and Y) to try alternative strategies.',
-      'The agent commits each branch and compares them to tentatively select X, and fast-forwards (ff) into main.',
-      'If later evaluations suggest it was a poor strategy, the agent reverts X and rebases the later interactions onto branch W.',
+      'At the start of compaction, the agent forks N branches (e.g., A, B, and C) to try alternative strategies.',
+      'The agent commits each branch and compares them to tentatively select B, and fast-forwards (ff) into main.',
+      'If later evaluations suggest it was a poor strategy, the agent reverts B and rebases the later interactions onto branch A.',
     ],
     settings: [
       ['Agent workers', '3'],
@@ -103,7 +103,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     ],
     terms: [],
     ops: ['branch', 'commit', 'merge', 'rebase', 'revert', 'delete'],
-    alt: 'At the start of compaction, the agent forks V branches to try alternative strategies. The agent commits each branch and compares them, and fast-forwards into main. The agent reverts X and rebases the later interactions onto branch W.',
+    alt: 'At the start of compaction, the agent forks N branches (A, B, and C) to try alternative strategies. The agent commits each branch, tentatively selects B, and fast-forwards (ff) into main. The agent reverts B and rebases the later interactions onto branch A, deleting C past the retention period.',
     story:
       'For long-running agents, they periodically run compaction when the context exceeds the finite context-window.',
     summaryDiagram: SUMMARY_DIAGRAMS.context_mgmt,
@@ -117,8 +117,8 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     summary:
       'Agents merge into main individually. To reconcile conflicts, each agent reviews the conflicting histories and chooses a resolution strategy. Agent branches are deleted post-merge.',
     steps: [
-      'Over Z rounds, agents branch from a common checkpoint and perform small batches of reads and writes, with row updates overlapping on a keys, and wait for all agents to merge with main.',
-      'The main branch runs concurrent reads, creates commits, and updates at rate b.',
+      'Over R rounds, N agents branch from a common checkpoint and perform small batches of reads and writes, with row updates overlapping on K keys, and wait for all agents to merge with main.',
+      'The main branch runs concurrent reads, creates commits, and updates at rate λ.',
       'Agents merge into main individually.',
       'To reconcile conflicts, each agent reviews the conflicting histories and chooses a resolution strategy.',
       'Agent branches are deleted post-merge.',
@@ -133,9 +133,9 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     ],
     terms: [],
     ops: ['branch', 'commit', 'merge', 'delete'],
-    alt: 'Agents branch from a common checkpoint and perform small batches of reads and writes. Agents merge into main individually. Each agent reviews the conflicting histories and chooses a resolution strategy. Agent branches are deleted post-merge.',
+    alt: 'Over R rounds, N agents branch from a common checkpoint and perform small batches of reads and writes overlapping on K keys while main updates at rate λ. Agents merge into main individually, resolve conflicts, and delete their branches after merge.',
     story:
-      'Motivated by multi-agent systems like Beads and Gastown, V agents manage tasks, assignments, and other shared state.',
+      'Motivated by multi-agent systems like Beads and Gastown, N agents manage tasks, assignments, and other shared state.',
     summaryDiagram: SUMMARY_DIAGRAMS.multi_agent,
     diagram: PAPER_DIAGRAMS.multi_agent,
   },
@@ -147,7 +147,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     summary:
       'Each branch makes many schema and data changes during development, periodically rebases to main, then enters a quieter review phase with occasional modifications. After review, code changes and schema migrations are deployed to production, and development branches are deleted.',
     steps: [
-      'Agents create V feature branches, with c concurrent at a time.',
+      'Agents create N feature branches, with M concurrent at a time.',
       'Each branch makes many schema and data changes during development, periodically rebases to main, then enters a quieter review phase with occasional modifications.',
       'The main branch is constantly under heavy production traffic, which may result in a rebase conflict for the dev branch.',
       'After review, code changes and schema migrations are deployed to production, and development branches are deleted.',
@@ -163,7 +163,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     ],
     terms: [],
     ops: ['branch', 'commit', 'rebase', 'delete'],
-    alt: 'Each branch makes many schema and data changes during development, periodically rebases to main, then enters a quieter review phase with occasional modifications. The main branch is constantly under heavy production traffic. Development branches are deleted.',
+    alt: 'Agents create N feature branches with M concurrent. Each branch makes many schema and data changes during development, periodically rebases to main under heavy production traffic, then enters a quieter review phase before development branches are deleted.',
     story:
       'The main branch is constantly under heavy production traffic, which may result in a rebase conflict for the dev branch.',
     summaryDiagram: SUMMARY_DIAGRAMS.dev_agent,
@@ -175,11 +175,11 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     caption:
       'This scenario stresses historical access and point-in-time recovery under production load.',
     summary:
-      'It creates X investigation branches from historical commits. Each branch runs diagnostic queries and calls diff() to compare its historical state with the current head. After finding a valid recovery point, the agent hard-resets main to that commit and deletes the branches.',
+      'It creates B investigation branches from historical commits within the most recent W_h commits. Each branch runs diagnostic queries and calls diff() to compare its historical state with the current head. After finding a valid recovery point, the agent hard-resets main to that commit and deletes the branches.',
     steps: [
-      'The workload generates a dense history of d main commits and places a corrupting deployment e commits before the head.',
+      'The workload generates a dense history of H main commits and places a corrupting deployment F commits before the head.',
       'An operations agent investigates when corruption began and identifies a recovery point.',
-      'It creates X investigation branches from historical commits. Each branch runs diagnostic queries and calls diff() to compare its historical state with the current head.',
+      'It creates B investigation branches from historical commits within the most recent W_h commits. Each branch runs diagnostic queries and calls diff() to compare its historical state with the current head.',
       'After finding a valid recovery point, the agent hard-resets main to that commit and deletes the branches.',
     ],
     settings: [
@@ -196,7 +196,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     ],
     terms: [],
     ops: ['branch', 'commit', 'diff', 'reset', 'delete'],
-    alt: 'The workload generates a dense history of main commits and places a corrupting deployment before the head. It creates investigation branches from historical commits. Each branch calls diff() to compare its historical state with the current head. The agent hard-resets main to a valid recovery point and deletes the branches.',
+    alt: 'The workload generates a dense history of H main commits and places a corrupting deployment F commits before the head. It creates B investigation branches from historical commits within the most recent W_h commits, runs diff() against the current head, hard-resets main, and deletes the branches.',
     story:
       'An operations agent investigates when corruption began and identifies a recovery point.',
     summaryDiagram: SUMMARY_DIAGRAMS.ops_agent,
@@ -210,8 +210,8 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     summary:
       'Completed batches are rebased onto the latest warehouse state, conflicts are resolved, and the batches are merged. Their branches are then deleted.',
     steps: [
-      'Each batch branches from the latest commit on main, updates base and derived tables over Q execution steps, periodically commits completed updates, and reads data for verification.',
-      'Every ingestion pipeline may fail S validations, then resume after resetting to an earlier commit.',
+      'Each batch branches from the latest commit on main, updates base and derived tables over S execution steps, periodically commits completed updates, and reads data for verification.',
+      'Every ingestion pipeline may fail T validations, then resume after resetting to an earlier commit.',
       'Completed batches are rebased onto the latest warehouse state, conflicts are resolved, and the batches are merged.',
       'Their branches are then deleted.',
     ],
@@ -226,9 +226,9 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     ],
     terms: [],
     ops: ['branch', 'commit', 'merge', 'rebase', 'reset', 'delete'],
-    alt: 'Each batch branches from the latest commit on main, updates base and derived tables, periodically commits completed updates, and reads data for verification. Every ingestion pipeline may fail validations, then resume after resetting to an earlier commit. Completed batches are rebased, conflicts are resolved, and the batches are merged. Their branches are then deleted.',
+    alt: 'Data pipeline agents ingest B batches of M order rows with up to C concurrent batches over S execution steps. Pipelines may fail T validations, reset to an earlier commit, rebase onto main, resolve conflicts, merge, and delete their branches after merge.',
     story:
-      'Data pipeline agents ingest X batches of c order rows each, with up to Y concurrent batches, while analysts run heavy analytical queries on the main branch of the retailer’s warehouse.',
+      'Data pipeline agents ingest B batches of M order rows each, with up to C concurrent batches, while analysts run heavy analytical queries on the main branch of the retailer’s warehouse.',
     summaryDiagram: SUMMARY_DIAGRAMS.data_agent,
     diagram: PAPER_DIAGRAMS.data_agent,
   },

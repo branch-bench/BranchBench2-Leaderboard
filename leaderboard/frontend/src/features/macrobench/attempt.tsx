@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { MetaGrid } from '../../components/meta';
 import { DetailTable } from '../../components/detail-table';
 import { StatusChip } from '../../components/status';
-import { fixed, fmt, gib, seconds } from '../../domain/format';
+import { fixed, fmt, formatBytes, seconds } from '../../domain/format';
 import {
   branchOperations,
   checkCounts,
@@ -10,12 +10,14 @@ import {
   checkSummary,
   duration,
   ENDINGS,
-  PAPER_OUTCOMES,
+  macroStorageEvidence,
   paperOutcome,
+  paperOutcomeText,
   record,
   retryWaitSeconds,
   STATEMENT_ROWS,
   statusKind,
+  table4VerbSupport,
   unsupportedOps,
   VERBS,
   workCounts,
@@ -33,8 +35,6 @@ const timeOf = (value: unknown) =>
   duration(value) ? seconds(value) : 'Not recorded';
 const workerTimeOf = (value: unknown) =>
   duration(value) ? `${fixed(value)} worker-s` : 'Not recorded';
-const bytes = (value: unknown, digits: number) =>
-  typeof value === 'number' ? gib(value, digits) : null;
 const tallyOf = (value: unknown) =>
   value && typeof value === 'object'
     ? Object.entries(value)
@@ -197,16 +197,11 @@ function CheckEvidence({ attempt }: { attempt: Attempt }) {
 function OperationEvidence({ attempt }: { attempt: Attempt }) {
   const evidence = attempt.evidence ?? {},
     counts = record(evidence.op_status_counts),
-    implementation = record(record(evidence.implementation).verbs),
+    table4 = table4VerbSupport(evidence),
     capabilities = record(evidence.capabilities),
-    notes = record(record(evidence.implementation).notes),
     exec = record(counts.EXEC);
   const worker = record(evidence.worker_time),
-    storage = record(evidence.storage),
-    points =
-      storage.points && typeof storage.points === 'object'
-        ? record(storage.points)
-        : storage;
+    storage = macroStorageEvidence(evidence);
   const unsupported = unsupportedOps(evidence);
   return (
     <>
@@ -218,27 +213,26 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
       )}
       <Disclosure title="Operations, SQL breakdown and metrics">
         <DetailTable
-          label="Branch operations: declared implementation and observed outcomes"
+          label="Branch operations (Table 4): declared implementation and observed outcomes"
           className="ops-table"
-          head={['Operation', 'Declared', 'Observed', 'OK time']}
+          head={['Operation', 'Support (Table 4)', 'Observed', 'OK time']}
         >
           {VERBS.map((verb) => {
             const count = record(counts[verb.toUpperCase()]),
-              declared =
-                implementation[verb] ||
-                (verb in capabilities
+              entry = table4?.find((item) => item.verb === verb),
+              declared = entry
+                ? entry.code === 'N' || entry.code === 'S'
+                  ? `${entry.code} (${entry.label})`
+                  : entry.label
+                : verb in capabilities
                   ? capabilities[verb]
-                    ? 'supported'
-                    : 'unsupported'
-                  : 'not declared');
+                    ? 'Supported'
+                    : 'Unsupported'
+                  : 'Not declared';
             return (
               <tr key={verb}>
                 <th scope="row">{verb}</th>
-                <td>
-                  {notes[verb]
-                    ? `${scalar(declared)}, ${scalar(notes[verb])}`
-                    : scalar(declared)}
-                </td>
+                <td>{entry?.note ? `${declared}, ${entry.note}` : declared}</td>
                 <td>{observed(count)}</td>
                 <td>{count.ok ? timeOf(count.ok_seconds) : '—'}</td>
               </tr>
@@ -297,13 +291,13 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
                   ],
                   ['Total worker time', workerTimeOf(worker.total_sec)],
                   [
-                    'Spine time (not in worker time)',
+                    'Spine time',
                     duration(worker.spine_sec)
                       ? workerTimeOf(worker.spine_sec)
                       : null,
                   ],
                   [
-                    'Retry waits (not in worker time)',
+                    'Retry waits (excluded from worker time)',
                     duration(retryWaitSeconds(attempt))
                       ? workerTimeOf(retryWaitSeconds(attempt))
                       : null,
@@ -311,32 +305,47 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
                 ]}
               />
               <p className="fine">
-                Worker time sums the latency of the agents’ branch and data
-                operations across concurrent agents, so it can exceed the
-                wall-clock elapsed time. It leaves out background spine traffic
-                and retry waits (§5.4). The paper’s Figure 5 plot counts retry
-                waits as data operations and adds spine traffic to the S5 data
-                bar, so these values are not that plot’s values.
+                Worker time sums non-EXEC, non-invariant, non-retry-wait
+                operation latencies across concurrent workers, so it can exceed
+                wall-clock elapsed time. Background spine traffic is excluded in
+                S3, S4, and S6; Figure 5 adds S5 spine production statement
+                latencies to S5 data ops.
               </p>
             </>
           )}
-        {evidence.storage !== null && typeof evidence.storage === 'object' && (
-          <Meta
-            items={[
-              [
-                'Storage scope',
-                typeof storage.scope === 'string' ? storage.scope : null,
-              ],
-              ['Storage after setup', bytes(points.after_setup, 2)],
-              ['Storage after workflow', bytes(points.after_workflow, 2)],
-              ['Storage after GC', bytes(points.after_gc, 2)],
-              ['GC status', record(storage.gc).status],
-              ['Storage before cleanup', bytes(points.before_cleanup, 2)],
-              ['Storage after cleanup', bytes(points.after_cleanup, 2)],
-              ['Retained delta', bytes(evidence.storage_delta_bytes, 2)],
-            ]}
-          />
-        )}
+        <Meta
+          items={
+            storage.measured
+              ? [
+                  ['Storage scope (§4.3)', storage.scope ?? 'Not recorded'],
+                  [
+                    'Storage after setup',
+                    formatBytes(storage.afterSetup) ?? 'Not measured',
+                  ],
+                  ...(storage.beforeDelete !== null
+                    ? ([
+                        [
+                          'Storage before branch deletion',
+                          formatBytes(storage.beforeDelete) ?? 'Not measured',
+                        ],
+                      ] as const)
+                    : []),
+                  [
+                    'Storage after workflow (branches deleted)',
+                    formatBytes(storage.afterWorkflow) ?? 'Not measured',
+                  ],
+                  [
+                    'Storage after GC',
+                    storage.afterGc !== null
+                      ? (formatBytes(storage.afterGc) ?? 'Not measured')
+                      : storage.gcStatus
+                        ? `Not measured (GC ${storage.gcStatus})`
+                        : 'Not measured',
+                  ],
+                ]
+              : [['Storage (§4.3)', 'Not measured']]
+          }
+        />
         {Array.isArray(evidence.stalls) &&
           evidence.stalls
             .filter((stall) => stall && typeof stall === 'object')
@@ -407,8 +416,8 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
     ],
     [
       'Paper correctness',
-      PAPER_OUTCOMES[paperOutcome(attempt)],
-      'Table 5 criteria: the run completed, reported no unsupported operation and passed every invariant check',
+      paperOutcomeText(paperOutcome(attempt)),
+      'Table 5 criteria: the run completed, reported no unsupported operation, and passed every evaluated invariant check (failed === 0)',
     ],
     [
       'Leaderboard verification',
@@ -421,17 +430,12 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
       'Completion time',
       status === 'verified' ? timeOf(attempt.outcome.completion_sec) : '—',
       status === 'verified'
-        ? 'Wall-clock elapsed time. Includes stopping background traffic. Excludes setup and cleanup.'
+        ? 'Wall-clock elapsed time. Includes stopping background traffic. Seed-data setup is neither timed nor reported (§4.1).'
         : typeof attempt.outcome.elapsed_sec !== 'number'
           ? 'No elapsed time recorded'
           : statusKind(attempt) === 'unranked'
             ? `The run completed in ${seconds(attempt.outcome.elapsed_sec)}. Without leaderboard verification it has no rank`
             : `Partial elapsed ${seconds(attempt.outcome.elapsed_sec)}, not a completion time`,
-    ],
-    [
-      'Setup time',
-      timeOf(attempt.outcome.setup_sec),
-      'Schema and seed data, before the clock starts',
     ],
     ...(unsupported.length
       ? [

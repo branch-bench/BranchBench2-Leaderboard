@@ -11,8 +11,9 @@ import { branchModeLabel, fixed, plural } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
 import { ArchiveEvidencePanel } from './archive';
 import { archiveOptions, archiveRowId, archiveRows } from './archive-model';
-import { completion, statusKind } from './domain';
+import { timetableSeconds, timetableStatus } from './domain';
 import { cellId, orderBy, statsFor } from './board';
+import { Figure5Chart } from './figure5';
 import { useCatalog, useMacroSelection } from './hooks';
 import { PairedPanel } from './panel';
 import { RankChart } from './rankchart';
@@ -46,9 +47,8 @@ function MacroBoard() {
     { keys, workflow } = useCatalog(),
     rank = macro.rank,
     search = macro.search,
-    preview = archiveOptions(bootstrap).find(
-      (option) => option.value === macro.archive,
-    ),
+    archiveList = archiveOptions(bootstrap),
+    preview = archiveList.find((option) => option.value === macro.archive),
     records: readonly TimetableRow[] = preview
       ? archiveRows(bootstrap.macroArchive, preview.value)
       : group.rows,
@@ -107,14 +107,36 @@ function MacroBoard() {
       .at(-1),
     filtered = isFiltered(macro.filters),
     missing = NO_TIME.filter((kind) =>
-      campaigns.some((row) =>
+      matching.some((row) =>
         keys.some(
           (key) =>
-            completion(row, key) === null &&
-            statusKind(row.attempts[key]) === kind,
+            timetableSeconds(row, key) === null &&
+            timetableStatus(row, key)?.kind === kind,
         ),
       ),
     ),
+    otherModeRecorded = preview
+      ? preview.nativeOnly !== null &&
+        archiveList.some(
+          (option) =>
+            option.archive === preview.archive &&
+            option.nativeOnly === !preview.nativeOnly,
+        )
+      : selection.selected[0] !== undefined &&
+        selection.onHost.some(
+          (campaign) =>
+            campaign.preset === selection.selected[0]!.preset &&
+            campaign.execution_profile ===
+              selection.selected[0]!.execution_profile &&
+            campaign.native_only !== Boolean(group.nativeOnly),
+        ),
+    unrecordedModeNote = preview
+      ? preview.nativeOnly !== null && !otherModeRecorded
+        ? `${branchModeLabel(!preview.nativeOnly)}: Not run`
+        : null
+      : selection.selected[0] && !otherModeRecorded
+        ? `${branchModeLabel(!group.nativeOnly)}: Not run`
+        : null,
     sample = tableStats[rank].fastest,
     slowest = tableStats[rank].timed.at(-1)?.time;
   const empty =
@@ -157,7 +179,7 @@ function MacroBoard() {
               {search.trim() ? `${matching.length} of ` : ''}
               {plural(records.length, 'system')}
               {preview
-                ? ` · ${preview.mode}`
+                ? ` · ${preview.mode}${unrecordedModeNote ? ` · ${unrecordedModeNote}` : ''}`
                 : filtered
                   ? ' after filters'
                   : ''}
@@ -168,7 +190,8 @@ function MacroBoard() {
                 {selection.selected[0] && (
                   <span>
                     {selection.selected[0].preset} workload ·{' '}
-                    {branchModeLabel(group.nativeOnly)}.{' '}
+                    {branchModeLabel(group.nativeOnly)}
+                    {unrecordedModeNote ? ` · ${unrecordedModeNote}` : ''}.{' '}
                   </span>
                 )}
                 <span id="macro-updated">
@@ -186,8 +209,8 @@ function MacroBoard() {
               {preview
                 ? 'Recorded wall-clock seconds from one archived run per system and workflow. Only completed runs with passing recorded checks receive a time.'
                 : 'Wall-clock completion time in seconds. One run per system and workflow, from the latest matching campaign by default. Only verified results receive a time.'}
-              {preview?.fallbacks &&
-                ' Branch fallbacks use the real database when it has no native operation.'}
+              {preview?.simulated &&
+                ' Simulation enabled allows the adapter to supply missing or semantically different branch operations over the system’s own versioned read, snapshot, or clone without copying rows or state outside the database (§4.4, Table 4).'}
             </p>
             <BoardControls showFilters={!preview} />
           </div>
@@ -291,16 +314,29 @@ function MacroBoard() {
           )}
         </div>
         {records.length > 0 && (
-          <RankChart
-            rows={records}
-            shown={shown}
-            stats={tableStats}
-            sorted={rank}
-            hover={hover}
-            pin={pin}
-            onHover={setHover}
-            onPin={setPin}
-          />
+          <>
+            <RankChart
+              rows={records}
+              shown={shown}
+              stats={tableStats}
+              sorted={rank}
+              hover={hover}
+              pin={pin}
+              onHover={setHover}
+              onPin={setPin}
+            />
+            <Figure5Chart
+              rows={records}
+              shown={shown}
+              stats={tableStats}
+              sorted={rank}
+              verbs={bootstrap.verbs}
+              hover={hover}
+              pin={pin}
+              onHover={setHover}
+              onPin={setPin}
+            />
+          </>
         )}
       </div>
     </>

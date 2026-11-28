@@ -1,147 +1,21 @@
 import type { CSSProperties } from 'react';
 import { useApp } from '../../app/context';
-import { Ramp, SystemName } from '../../components/marks';
+import { SystemName } from '../../components/marks';
 import { ScrollRegion } from '../../components/scroll-region';
 import { StatusChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import { fixed } from '../../domain/format';
-import { heatColumn } from '../../domain/heat';
 import { matchesSearch } from '../../domain/search';
-import {
-  analysisWorkerTime,
-  completion,
-  opCounts,
-  statusKind,
-  VERBS,
-} from './domain';
+import { analysisWorkerTime, completion, statusKind } from './domain';
 import { orderBy, rowKey, statsFor } from './board';
 import { useCatalog, useMacroSelection } from './hooks';
 import { PairedPanel } from './panel';
 import { useResult } from './result';
-import type { MacroRecord, WorkflowKey } from './types';
+import type { MacroRecord } from './types';
 
 const nameId = (row: MacroRecord) => `name-${row.campaign_id}`;
 
-/** Mean time per successful call of each branch operation, shaded within its column. */
-function OperationTable({
-  rows,
-  workflowKey,
-}: {
-  rows: readonly MacroRecord[];
-  workflowKey: WorkflowKey;
-}) {
-  const counts = rows.map((row) => opCounts(row.attempts[workflowKey]) ?? {});
-  const verbs = VERBS.filter((verb) =>
-    counts.some((count) => {
-      const c = count[verb.toUpperCase()];
-      return c && c.ok + c.failed + c.unsupported > 0;
-    }),
-  );
-  if (!rows.length || !verbs.length) return null;
-  const means = verbs.map((verb) =>
-    counts.map((count) => {
-      const c = count[verb.toUpperCase()];
-      return c && c.ok ? (c.ok_seconds / c.ok) * 1000 : null;
-    }),
-  );
-  const heat = means.map((column) => heatColumn(column));
-  return (
-    <section className="sect" aria-labelledby="ops-title">
-      <div className="t-head">
-        <h2 id="ops-title">Branch operation detail</h2>
-        <p>
-          Mean time per successful call in this workflow, including partial
-          runs.
-        </p>
-      </div>
-      <ScrollRegion label="Mean time per branch operation">
-        <table className="timetable ops-t" aria-labelledby="ops-title">
-          <colgroup>
-            <col className="c-sys" />
-            {verbs.map((verb) => (
-              <col key={verb} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className="sys">
-                System
-              </th>
-              {verbs.map((verb) => (
-                <th key={verb} scope="col">
-                  {verb[0]?.toUpperCase()}
-                  {verb.slice(1)}
-                  {' (ms)'}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={row.campaign_id}>
-                <th scope="row" className="sys">
-                  <SystemName row={row} />
-                </th>
-                {verbs.map((verb, v) => {
-                  const c = counts[r]?.[verb.toUpperCase()],
-                    calls = c ? c.ok + c.failed + c.unsupported : 0,
-                    mean = means[v][r],
-                    level = heat[v].level(mean),
-                    title = calls
-                      ? `${c?.ok ?? 0} of ${calls} calls succeeded`
-                      : 'Not called in this workflow';
-                  if (mean === null)
-                    return (
-                      <td key={verb} className="tile na" title={title}>
-                        <span className="cell-s">
-                          {!calls ? (
-                            <span className="none">Not called</span>
-                          ) : (
-                            <StatusChip
-                              kind={c?.failed ? 'failed' : 'unsupported'}
-                            />
-                          )}
-                        </span>
-                      </td>
-                    );
-                  return (
-                    <td
-                      key={verb}
-                      className={level ? `tile h${level}` : 'tile'}
-                      title={title}
-                    >
-                      <span
-                        className={
-                          mean === heat[v].fastest ? 'cell-s fast' : 'cell-s'
-                        }
-                      >
-                        {mean.toFixed(1)}
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ScrollRegion>
-      <div className="key">
-        <p>
-          <Ramp />
-          Five steps per column, fastest darkest
-        </p>
-        <p>Milliseconds per call</p>
-        <p className="st-key">
-          <span>Stays visible:</span>
-          <StatusChip kind="unsupported" />
-          <StatusChip kind="failed" />
-        </p>
-      </div>
-    </section>
-  );
-}
-
-/** One workflow's ranking: zero-based bars, seconds, worker time, then the per-call operation detail. */
+/** One workflow's ranking: zero-based completion-time bars in seconds alongside branch and data worker-seconds. */
 export function WorkflowRanking() {
   const { state, dispatch } = useApp(),
     { macro } = state,
@@ -212,7 +86,12 @@ export function WorkflowRanking() {
               />
             </span>
           ) : (
-            <StatusChip kind={statusKind(campaign.attempts[key])} />
+            <span className="rank-status">
+              <span className="outcome-mark outcome-fail" aria-hidden="true">
+                ✗
+              </span>{' '}
+              <StatusChip kind={statusKind(campaign.attempts[key])} />
+            </span>
           )}
         </td>
         <td className="num dim">{worker ? fixed(worker.branch_sec) : ''}</td>
@@ -294,12 +173,12 @@ export function WorkflowRanking() {
           )}
           <p>
             Completion time is wall-clock seconds. Branch ops and data ops are
-            worker-seconds: the summed latency of the agents’ operations across
-            concurrent agents, without spine traffic or retry waits. Worker-
-            seconds can exceed wall-clock seconds.
+            worker-seconds: the summed latency of non-EXEC, non-invariant,
+            non-retry-wait operations across concurrent workers, excluding
+            background spine traffic in S3, S4, and S6. Worker-seconds can
+            exceed wall-clock seconds.
           </p>
         </div>
-        <OperationTable rows={ordered} workflowKey={key} />
       </div>
       <PairedPanel
         result={result}

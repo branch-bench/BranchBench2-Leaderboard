@@ -24,6 +24,60 @@ export type Outcome = OutcomeBase &
       }
   );
 
+export type StorageScope = 'database' | 'server' | 'project';
+
+export interface StoragePoints {
+  readonly after_setup?: number | null;
+  readonly before_delete?: number | null;
+  readonly after_workflow?: number | null;
+  readonly after_gc?: number | null;
+  readonly before_cleanup?: number | null;
+  readonly after_cleanup?: number | null;
+  readonly [key: string]: number | null | undefined;
+}
+
+export interface StorageEvidence {
+  readonly unit?: string;
+  readonly scope?: string;
+  readonly points?: StoragePoints;
+  readonly gc?: {
+    readonly status?: string;
+    readonly latency_sec?: number;
+    readonly error?: string;
+  };
+  readonly after_setup?: number | null;
+  readonly before_delete?: number | null;
+  readonly after_workflow?: number | null;
+  readonly after_gc?: number | null;
+  readonly before_cleanup?: number | null;
+  readonly after_cleanup?: number | null;
+}
+
+export interface ImplementationEvidence {
+  readonly verbs?: Readonly<Record<string, string>>;
+  readonly notes?: Readonly<Record<string, string>>;
+}
+
+export interface WorkerTimeEvidence {
+  readonly branch_sec: number;
+  readonly data_sec: number;
+  readonly total_sec: number;
+  readonly spine_sec?: number;
+}
+
+export interface AttemptEvidence {
+  readonly status?: string;
+  readonly elapsed_sec?: number;
+  readonly timed_out?: boolean;
+  readonly native_only?: boolean;
+  readonly workflow_supported?: boolean;
+  readonly unsupported_ops?: readonly string[];
+  readonly storage?: StorageEvidence | null;
+  readonly implementation?: ImplementationEvidence | null;
+  readonly worker_time?: WorkerTimeEvidence | null;
+  readonly [key: string]: unknown;
+}
+
 export interface Attempt {
   readonly attempt_id: string;
   readonly date: string;
@@ -31,7 +85,7 @@ export interface Attempt {
   readonly config_sha256?: string;
   readonly base_config_sha256?: string;
   readonly outcome: Outcome;
-  readonly evidence?: Readonly<Record<string, unknown>> | null;
+  readonly evidence?: AttemptEvidence | null;
   readonly cleanup?: Readonly<Record<string, unknown>>;
   readonly child?: {
     readonly ended: string;
@@ -49,6 +103,10 @@ export interface MacroRecord extends PublishedRecord {
   readonly preset: string;
   readonly native_only: boolean;
   readonly commit: string;
+  readonly engine_commit?: string;
+  readonly engine?: {
+    readonly commit?: string;
+  };
   readonly started: string;
   readonly finished?: string;
   readonly source_sha256?: string;
@@ -70,7 +128,7 @@ export interface ArchiveRun {
   readonly system: string;
   readonly scenario: WorkflowKey;
   readonly elapsed_sec: number;
-  readonly evidence: Readonly<Record<string, unknown>>;
+  readonly evidence: AttemptEvidence;
   /** The recorded reasons the leaderboard cannot verify the run. */
   readonly unverified: readonly string[];
 }
@@ -130,6 +188,7 @@ export interface VerbRecord extends PublishedRecord {
   readonly commit: string;
   readonly lock_sha256?: string;
   readonly python?: string;
+  readonly setup_storage_bytes?: number | null;
   readonly points: readonly VerbPoint[];
 }
 

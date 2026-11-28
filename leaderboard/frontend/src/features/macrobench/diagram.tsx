@@ -33,6 +33,133 @@ const toneClass: Readonly<Record<BranchTone, string>> = {
 const markerId = (base: string, tone: BranchTone) =>
   `${base}-${toneClass[tone]}`;
 
+function labelContent(text: string): ReactNode {
+  if (!text.includes('_')) return text;
+  const tokens = text.split(/(_[A-Za-z0-9]+)/g).filter(Boolean);
+  let afterSub = false;
+  return tokens.map((token, index) => {
+    if (token.startsWith('_')) {
+      afterSub = true;
+      return (
+        <tspan key={index} className="sub" dy="2.5">
+          {token.slice(1)}
+        </tspan>
+      );
+    }
+    const reset = afterSub;
+    afterSub = false;
+    return (
+      <tspan key={index} dy={reset ? '-2.5' : undefined}>
+        {token}
+      </tspan>
+    );
+  });
+}
+
+function Figure1Legend() {
+  const arrowId = `legend-arrow-${useId().replaceAll(':', '')}`;
+  return (
+    <ul className="diagram-legend" aria-label="Figure 1 legend">
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
+          <circle className="legend-start" cx="9" cy="7" r="4.5" />
+        </svg>
+        <span>starting state</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
+          <circle className="legend-main" cx="9" cy="7" r="4" />
+        </svg>
+        <span>main commit</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
+          <circle className="legend-branch" cx="9" cy="7" r="4" />
+        </svg>
+        <span>side-branch commit</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
+          <circle className="legend-read" cx="9" cy="7" r="4.5" />
+        </svg>
+        <span>final state read across branches</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 22 14" aria-hidden="true">
+          <defs>
+            <marker
+              id={`${arrowId}-b`}
+              viewBox="0 0 8 8"
+              refX="7"
+              refY="4"
+              markerWidth="5"
+              markerHeight="5"
+              orient="auto"
+            >
+              <path className="legend-marker-b" d="M0 0L8 4L0 8Z" />
+            </marker>
+          </defs>
+          <path
+            className="legend-merge"
+            d="M2 7H19"
+            markerEnd={`url(#${arrowId}-b)`}
+          />
+        </svg>
+        <span>merge</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 22 14" aria-hidden="true">
+          <defs>
+            <marker
+              id={`${arrowId}-op`}
+              viewBox="0 0 8 8"
+              refX="7"
+              refY="4"
+              markerWidth="5"
+              markerHeight="5"
+              orient="auto"
+            >
+              <path className="legend-marker-op" d="M0 0L8 4L0 8Z" />
+            </marker>
+          </defs>
+          <path
+            className="legend-rebase"
+            d="M2 7H19"
+            markerEnd={`url(#${arrowId}-op)`}
+          />
+        </svg>
+        <span>rebase or reset</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 22 14" aria-hidden="true">
+          <path className="legend-diff" d="M2 7H20" />
+        </svg>
+        <span>diff</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
+          <text className="legend-conflict" x="9" y="11" textAnchor="middle">
+            !
+          </text>
+        </svg>
+        <span>! conflict</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 18 14" aria-hidden="true">
+          <path className="legend-deleted" d="M5 3L13 11M13 3L5 11" />
+        </svg>
+        <span>× deleted</span>
+      </li>
+      <li>
+        <svg className="legend-swatch" viewBox="0 0 22 14" aria-hidden="true">
+          <path className="legend-heavy" d="M2 7H20" />
+        </svg>
+        <span>heavy read or write traffic</span>
+      </li>
+    </ul>
+  );
+}
+
 function marks(spec: BranchSpec, markerBase: string, sweep: number) {
   const paths: ReactNode[] = [],
     nodes: ReactNode[] = [],
@@ -110,7 +237,7 @@ function marks(spec: BranchSpec, markerBase: string, sweep: number) {
             y={mark.y}
             textAnchor={mark.anchor}
           >
-            {mark.text}
+            {labelContent(mark.text)}
           </text>,
         );
         break;
@@ -132,6 +259,7 @@ export function BranchDiagram({
   name,
   description,
   showCaption = true,
+  showLegend = false,
   stepwise = false,
 }: {
   spec: BranchSpec;
@@ -140,6 +268,8 @@ export function BranchDiagram({
   description: string;
   /** The verbatim Figure 1 caption belongs on the detailed workflow view. */
   showCaption?: boolean;
+  /** Full Figure 1 legend for the Workflows explorer view. */
+  showLegend?: boolean;
   /** A workflow view autoplays slowly and reports each commit-wise step. */
   stepwise?: boolean;
 }) {
@@ -216,6 +346,7 @@ export function BranchDiagram({
         </defs>
         {marks(spec, markerBase, sweep)}
       </svg>
+      {showLegend && <Figure1Legend />}
       <figcaption className={clsx('fig-foot', !showCaption && 'controls-only')}>
         {showCaption && (
           <span>

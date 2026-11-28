@@ -1,4 +1,5 @@
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
+import { branchModeLabel, formatBytes } from '../../domain/format';
 import { describe, expect, it } from 'vitest';
 import {
   analysisWorkerTime,
@@ -10,16 +11,21 @@ import {
   completion,
   evidenceOutcome,
   groupStats,
+  macroStorageEvidence,
   opCounts,
   outcomeLabel,
   paperOutcome,
+  paperOutcomeText,
   retryWaitSeconds,
   statusKind,
+  table4VerbSupport,
+  VERBS,
   workCounts,
   workSummary,
 } from './domain';
 import type { Attempt, MacroRecord } from './types';
 import { scenarioName, workflow, workflowKeys } from './definitions';
+import { PAPER_DIAGRAMS, SUMMARY_DIAGRAMS } from './paper-diagrams';
 
 function attempt(patch: Partial<Attempt> = {}): Attempt {
   return {
@@ -359,8 +365,54 @@ describe('paper correctness and leaderboard verification', () => {
           },
         }),
       ),
-    ).toBe('incomplete');
+    ).toBe('timed_out');
     expect(paperOutcome(attempt({ evidence: null }))).toBe('missing');
+  });
+  it('treats completed runs with failed === 0 and not_applicable > 0 as Table 5 correct', () => {
+    const withNa = {
+      status: 'completed',
+      timed_out: false,
+      unsupported_ops: [],
+      invariants: {
+        enabled: true,
+        checked: 2,
+        passed: 2,
+        failed: 0,
+        not_applicable: 1,
+        results: [
+          { name: 'check 1', passed: true },
+          { name: 'check 2', passed: true },
+          { name: 'check 3', passed: null },
+        ],
+      },
+    };
+    expect(evidenceOutcome(withNa)).toBe('met');
+    expect(paperOutcomeText('met')).toBe('✓ Correct');
+
+    const onlyNa = {
+      ...withNa,
+      invariants: {
+        enabled: true,
+        checked: 0,
+        passed: 0,
+        failed: 0,
+        not_applicable: 2,
+        results: [
+          { name: 'check 1', passed: null },
+          { name: 'check 2', passed: null },
+        ],
+      },
+    };
+    expect(evidenceOutcome(onlyNa)).toBe('met');
+
+    expect(evidenceOutcome({ ...withNa, workflow_supported: false })).toBe(
+      'unsupported',
+    );
+    expect(paperOutcomeText('invariant_failed')).toBe('✗ Failed invariant');
+    expect(paperOutcomeText('unsupported')).toBe('✗ Unsupported');
+    expect(paperOutcomeText('timed_out')).toBe('✗ Timed out');
+    expect(paperOutcomeText('missing')).toBe('Missing');
+    expect(paperOutcomeText('missing')).not.toMatch(/[✓✗]/);
   });
   it('counts the successful calls of the eight branch operations only', () => {
     const count = (ok: number, ok_seconds: number) => ({
@@ -478,5 +530,190 @@ describe('worker time', () => {
         'rl_env',
       ),
     ).toBeNull();
+  });
+});
+
+describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', () => {
+  it('uses paper execution mode labels without legacy fallback terminology', () => {
+    expect(branchModeLabel(true)).toBe('Native only');
+    expect(branchModeLabel(false)).toBe('Simulation enabled');
+    expect(branchModeLabel(undefined)).toBe('Not recorded');
+  });
+
+  it('filters Table 4 implementation.verbs strictly to the 8 paper branch operations and excludes log', () => {
+    const entries = table4VerbSupport({
+      implementation: {
+        verbs: {
+          branch: 'native',
+          commit: 'native',
+          reset: 'simulated',
+          diff: 'simulated',
+          log: 'simulated',
+          merge: 'simulated',
+          rebase: 'unsupported',
+          revert: 'simulated',
+          delete: 'native',
+          commit_refs: 'native',
+          multi_ref_exec: 'unsupported',
+        },
+        notes: {
+          branch: 'FORK DATABASE',
+          log: 'should be excluded',
+        },
+      },
+    });
+    expect(entries).not.toBeNull();
+    expect(entries!.map((entry) => entry.verb)).toEqual([...VERBS]);
+    expect(entries).toHaveLength(8);
+    expect(entries!.some((entry) => (entry.verb as string) === 'log')).toBe(
+      false,
+    );
+    expect(entries!.find((entry) => entry.verb === 'branch')).toEqual({
+      verb: 'branch',
+      code: 'N',
+      label: 'Native',
+      raw: 'native',
+      note: 'FORK DATABASE',
+    });
+    expect(entries!.find((entry) => entry.verb === 'reset')).toMatchObject({
+      code: 'S',
+      label: 'Simulated',
+    });
+    expect(entries!.find((entry) => entry.verb === 'rebase')).toMatchObject({
+      code: '—',
+      label: 'Unsupported',
+    });
+    expect(table4VerbSupport({})).toBeNull();
+  });
+
+  it('applies §4.3 Macro storage predicates and never exposes after_cleanup', () => {
+    const measured = macroStorageEvidence({
+      storage: {
+        scope: 'database',
+        points: {
+          after_setup: 633389056,
+          after_workflow: 3303723008,
+          after_gc: 465195008,
+          after_cleanup: 0,
+        },
+        gc: { status: 'OK', latency_sec: 9.96 },
+      },
+    });
+    expect(measured).toEqual({
+      measured: true,
+      scope: 'database',
+      afterSetup: 633389056,
+      beforeDelete: null,
+      afterWorkflow: 3303723008,
+      afterGc: 465195008,
+      gcStatus: 'OK',
+    });
+    expect('afterCleanup' in measured).toBe(false);
+    expect(formatBytes(118784)).toBe('116 KiB');
+
+    const gcUnsupported = macroStorageEvidence({
+      storage: {
+        scope: 'server',
+        points: {
+          after_setup: 1000,
+          after_workflow: 2000,
+          after_gc: 2000,
+          after_cleanup: 0,
+        },
+        gc: { status: 'UNSUPPORTED' },
+      },
+    });
+    expect(gcUnsupported.measured).toBe(true);
+    expect(gcUnsupported.scope).toBe('server');
+    expect(gcUnsupported.afterWorkflow).toBe(2000);
+    expect(gcUnsupported.afterGc).toBeNull();
+
+    const zeroSetup = macroStorageEvidence({
+      storage: {
+        scope: 'project',
+        points: {
+          after_setup: 0,
+          after_workflow: 0,
+          after_gc: 0,
+          after_cleanup: 0,
+        },
+        gc: { status: 'OK' },
+      },
+    });
+    expect(zeroSetup.measured).toBe(false);
+    expect(zeroSetup.afterWorkflow).toBeNull();
+    expect(zeroSetup.afterGc).toBeNull();
+    expect(macroStorageEvidence({}).measured).toBe(false);
+  });
+});
+
+describe('paper workflow symbols and Figure 1 diagrams', () => {
+  it('preserves exact BranchBench2 §3.1 and Table 3 symbols with zero OCR corruption', () => {
+    const s1 = workflow('rl_env');
+    expect(s1.summary).toContain('T tasks');
+    expect(s1.steps.join(' ')).toContain('G rollouts');
+    expect(s1.steps.join(' ')).toContain('S steps');
+    expect(s1.steps.join(' ')).toContain('t_i');
+    expect(s1.steps.join(' ')).not.toMatch(/U_L|Q steps|S tasks/);
+
+    const s2 = workflow('context_mgmt');
+    expect(s2.steps.join(' ')).toContain('N branches (e.g., A, B, and C)');
+    expect(s2.summary).toContain('select B');
+    expect(s2.summary).toContain('onto branch A');
+    expect(s2.steps.join(' ')).not.toMatch(/V branches|W, X, and Y/);
+
+    const s3 = workflow('multi_agent');
+    expect(s3.story).toContain('N agents');
+    expect(s3.steps.join(' ')).toContain('R rounds');
+    expect(s3.steps.join(' ')).toContain('K keys');
+    expect(s3.steps.join(' ')).toContain('rate λ');
+    expect(s3.steps.join(' ')).not.toMatch(/Z rounds|a keys|rate b/);
+
+    const s4 = workflow('dev_agent');
+    expect(s4.steps.join(' ')).toContain(
+      'N feature branches, with M concurrent',
+    );
+
+    const s5 = workflow('ops_agent');
+    expect(s5.steps.join(' ')).toContain('H main commits');
+    expect(s5.steps.join(' ')).toContain('F commits before the head');
+    expect(s5.steps.join(' ')).toContain('B investigation branches');
+    expect(s5.steps.join(' ')).toContain('W_h commits');
+
+    const s6 = workflow('data_agent');
+    expect(s6.story).toContain('B batches of M order rows');
+    expect(s6.story).toContain('C concurrent batches');
+    expect(s6.steps.join(' ')).toContain('S execution steps');
+    expect(s6.steps.join(' ')).toContain('fail T validations');
+  });
+
+  it('uses exact Figure 1 labels without invented non-paper text', () => {
+    const labelTexts = (spec: (typeof PAPER_DIAGRAMS)['rl_env']) =>
+      spec.marks
+        .filter((mark) => mark.kind === 'label')
+        .map((mark) => mark.text);
+
+    const allPaperLabels = KNOWN_WORKFLOW_KEYS.flatMap((key) =>
+      labelTexts(PAPER_DIAGRAMS[key]),
+    );
+    for (const forbidden of [
+      'later interactions',
+      'resolution strategy',
+      'recovery point',
+      'latest warehouse state',
+      'high-volume writes, X after merge',
+      'tₜ',
+    ]) {
+      expect(allPaperLabels).not.toContain(forbidden);
+    }
+
+    expect(labelTexts(PAPER_DIAGRAMS.rl_env)).toContain('t_1');
+    expect(labelTexts(PAPER_DIAGRAMS.rl_env)).toContain('t_T');
+    expect(labelTexts(PAPER_DIAGRAMS.data_agent)).toContain(
+      'high-volume writes, × after merge',
+    );
+    expect(labelTexts(SUMMARY_DIAGRAMS.data_agent)).toContain(
+      'high-volume writes, × after merge',
+    );
   });
 });

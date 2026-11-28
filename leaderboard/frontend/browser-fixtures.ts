@@ -716,11 +716,22 @@ export async function replaceMacroFixture(page: Page, fixture: MacroFixture) {
 }
 
 export async function installVerbFixture(page: Page | BrowserContext) {
+  await page.route('**/macro-data.js*', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: declarations({
+        ...macroFixture,
+        macroCampaigns: [],
+        macroExcluded: [],
+        macroArchive: [],
+      }),
+    }),
+  );
   await page.route('**/data.js*', async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      body: `${await response.text()}\nverbs.push(...${JSON.stringify(verbFixture)});\ndataOps.push(...${JSON.stringify(dataOpsFixture)});`,
+      body: `${await response.text()}\nverbs.splice(0, verbs.length, ...${JSON.stringify(verbFixture)});\ndataOps.splice(0, dataOps.length, ...${JSON.stringify(dataOpsFixture)});`,
     });
   });
 }

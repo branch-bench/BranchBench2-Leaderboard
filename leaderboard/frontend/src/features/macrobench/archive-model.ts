@@ -3,7 +3,7 @@ import { branchModeLabel } from '../../domain/format';
 import type { ArchiveRow, ArchiveRun, WorkflowKey } from './types';
 
 const sourceOf = (run: ArchiveRun) =>
-  `${run.archive}/${run.evidence.native_only === true ? 'native' : run.evidence.native_only === false ? 'fallbacks' : 'unknown'}`;
+  `${run.archive}/${run.evidence.native_only === true ? 'native' : run.evidence.native_only === false ? 'simulated' : 'unknown'}`;
 
 export function archiveOptions(bootstrap: Bootstrap) {
   if (bootstrap.phase !== 'local') return [];
@@ -13,9 +13,16 @@ export function archiveOptions(bootstrap: Bootstrap) {
     const mode = branchModeLabel(run.evidence.native_only);
     return {
       value,
+      archive: run.archive,
       label: `BB2 archive: ${run.archive} (${mode})`,
       mode,
-      fallbacks: run.evidence.native_only === false,
+      nativeOnly:
+        run.evidence.native_only === true
+          ? true
+          : run.evidence.native_only === false
+            ? false
+            : null,
+      simulated: run.evidence.native_only === false,
     };
   });
 }

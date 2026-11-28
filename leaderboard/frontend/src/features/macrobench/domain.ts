@@ -9,30 +9,32 @@ import type {
   MacroGroup,
   MacroRecord,
   StackSummary,
+  StorageScope,
   TimetableRow,
   WorkflowKey,
 } from './types';
 
 export const STATUS_RULES = {
   verified:
-    'Every planned work unit succeeded, every applicable check passed, nothing was skipped or unsupported. Only this state has a time.',
+    'The scenario completed, reported no unsupported operation, and passed every evaluated invariant check (Table 5 ✓). Only this state receives a time.',
   incomplete:
-    'Work was skipped or degraded. A workflow that reports an unsupported operation is labeled Unsupported, as in the paper.',
+    'Work was skipped or did not finish. A workflow that reports an unsupported operation is labeled Unsupported, as in the paper.',
   failed:
-    'Setup, a worker, an operation or a correctness check failed, and the attempt did not meet the paper’s correctness criteria.',
+    'Setup, a worker, an operation, or an invariant check failed, so the attempt did not meet Table 5 correctness.',
   timed_out:
-    'The deadline ended the attempt; its partial time is in the details only.',
+    'The deadline ended the attempt; its partial elapsed time stays in the details only.',
 } as const;
 export const VERBS = [
   'branch',
   'commit',
+  'reset',
   'diff',
   'merge',
   'rebase',
   'revert',
-  'reset',
   'delete',
 ] as const;
+export type PaperVerb = (typeof VERBS)[number];
 export const STATEMENT_ROWS = {
   CONNECT: 'Connect',
   READ: 'Read',
@@ -235,17 +237,26 @@ export const retryWaitSeconds = (attempt: Attempt) =>
   opCounts(attempt)?.API_RETRY_WAIT?.ok_seconds ?? null;
 
 export const PAPER_OUTCOMES = {
-  met: 'Met',
+  met: 'Correct',
   invariant_failed: 'Failed invariant',
-  unsupported: 'Unsupported operation',
+  unsupported: 'Unsupported',
+  timed_out: 'Timed out',
   incomplete: 'Incomplete',
-  missing: 'No evidence',
+  missing: 'Missing',
 } as const;
 export type PaperOutcome = keyof typeof PAPER_OUTCOMES;
 
+/** Table 5 verdict text: ✓ for correct, ✗ alongside unsuccessful states, neither for unattempted Missing cells. */
+export function paperOutcomeText(outcome: PaperOutcome): string {
+  if (outcome === 'met') return `✓ ${PAPER_OUTCOMES[outcome]}`;
+  if (outcome === 'missing') return PAPER_OUTCOMES[outcome];
+  return `✗ ${PAPER_OUTCOMES[outcome]}`;
+}
+
 /**
- * The paper's correctness outcome (Table 5): a run is correct if it completes, reports no unsupported operation and
- * passes every invariant check. The leaderboard's verification is stricter and is reported separately.
+ * The paper's correctness outcome (Table 5): a run is correct (✓) if it completes (status === 'completed'),
+ * reports no unsupported operation, and passes every evaluated invariant check (failed === 0, including runs
+ * where some invariants are recorded as not_applicable).
  */
 export const paperOutcome = (attempt: Attempt): PaperOutcome =>
   evidenceOutcome(attempt.evidence);
@@ -256,12 +267,14 @@ export function evidenceOutcome(evidence: Attempt['evidence']): PaperOutcome {
   const checks = checkCounts(evidence),
     status = typeof evidence.status === 'string' ? evidence.status : '';
   if (checks?.failed) return 'invariant_failed';
-  if (unsupportedOps(evidence).length || status.startsWith('unsupported:'))
+  if (
+    unsupportedOps(evidence).length ||
+    status.startsWith('unsupported:') ||
+    evidence.workflow_supported === false
+  )
     return 'unsupported';
-  return status === 'completed' &&
-    evidence.timed_out !== true &&
-    checks?.enabled &&
-    checks.checked > 0
+  if (evidence.timed_out === true) return 'timed_out';
+  return status === 'completed' && checks?.enabled && checks.failed === 0
     ? 'met'
     : 'incomplete';
 }
@@ -308,15 +321,113 @@ export function timetableStatus(
         ? 'failed'
         : outcome === 'unsupported'
           ? 'unsupported'
-          : run.evidence.timed_out === true
+          : outcome === 'timed_out'
             ? 'timed_out'
             : 'incomplete';
   return { kind, label: PAPER_OUTCOMES[outcome] };
 }
 
+export const evidenceWorkerTime = (evidence: Attempt['evidence']) =>
+  workerTime.safeParse(evidence?.worker_time).data ?? null;
+
 export const analysisWorkerTime = (campaign: MacroRecord, key: WorkflowKey) =>
-  workerTime.safeParse(campaign.attempts[key].evidence?.worker_time).data ??
-  null;
+  evidenceWorkerTime(campaign.attempts[key].evidence);
+
+export type Table4Code = 'N' | 'S' | '—' | '?';
+export interface Table4VerbEntry {
+  readonly verb: PaperVerb;
+  readonly code: Table4Code;
+  readonly label: 'Native' | 'Simulated' | 'Unsupported' | 'Not declared';
+  readonly raw: string | null;
+  readonly note: string | null;
+}
+
+/** Table 4 per-operation support filtered strictly to the paper's 8 branch operations (excluding internal log). */
+export function table4VerbSupport(
+  evidence: Attempt['evidence'],
+): readonly Table4VerbEntry[] | null {
+  const impl = record(evidence?.implementation),
+    verbs = record(impl.verbs),
+    notes = record(impl.notes);
+  if (!VERBS.some((verb) => typeof verbs[verb] === 'string')) return null;
+  return VERBS.map((verb): Table4VerbEntry => {
+    const raw = typeof verbs[verb] === 'string' ? verbs[verb] : null,
+      lower = raw?.toLowerCase() ?? '',
+      note =
+        typeof notes[verb] === 'string' && notes[verb].trim()
+          ? notes[verb].trim()
+          : null;
+    if (lower.startsWith('native'))
+      return { verb, code: 'N', label: 'Native', raw, note };
+    if (lower.startsWith('simulated'))
+      return { verb, code: 'S', label: 'Simulated', raw, note };
+    if (lower === 'unsupported')
+      return { verb, code: '—', label: 'Unsupported', raw, note };
+    return { verb, code: '?', label: 'Not declared', raw, note };
+  });
+}
+
+const STORAGE_SCOPES = new Set<StorageScope>(['database', 'server', 'project']);
+const finiteNonNeg = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
+
+export interface MacroStorageSummary {
+  readonly measured: boolean;
+  readonly scope: StorageScope | null;
+  readonly afterSetup: number | null;
+  readonly beforeDelete: number | null;
+  readonly afterWorkflow: number | null;
+  readonly afterGc: number | null;
+  readonly gcStatus: string | null;
+}
+
+/**
+ * Section 4.3 Macro storage checkpoints. Storage is measured only when after_setup > 0;
+ * after_gc is reported only when storage.gc.status === 'OK'; after_cleanup is never reported
+ * as branch-deletion storage.
+ */
+export function macroStorageEvidence(
+  evidence: Attempt['evidence'],
+): MacroStorageSummary {
+  const storage = record(evidence?.storage),
+    points =
+      storage.points && typeof storage.points === 'object'
+        ? record(storage.points)
+        : storage,
+    afterSetup = finiteNonNeg(points.after_setup),
+    measured = afterSetup !== null && afterSetup > 0;
+  if (!measured) {
+    return {
+      measured: false,
+      scope: null,
+      afterSetup: null,
+      beforeDelete: null,
+      afterWorkflow: null,
+      afterGc: null,
+      gcStatus: null,
+    };
+  }
+  const rawScope = storage.scope,
+    scope =
+      typeof rawScope === 'string' &&
+      STORAGE_SCOPES.has(rawScope as StorageScope)
+        ? (rawScope as StorageScope)
+        : null,
+    gc = record(storage.gc),
+    gcStatus = typeof gc.status === 'string' ? gc.status : null,
+    afterGc = gcStatus === 'OK' ? finiteNonNeg(points.after_gc) : null;
+  return {
+    measured: true,
+    scope,
+    afterSetup,
+    beforeDelete: finiteNonNeg(points.before_delete),
+    afterWorkflow: finiteNonNeg(points.after_workflow),
+    afterGc,
+    gcStatus,
+  };
+}
 
 export const campaignSlots = (
   campaigns: readonly MacroRecord[],

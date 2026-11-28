@@ -24,7 +24,8 @@ export function MacroMethodology() {
               <dd>
                 Starts once the schema and seed data are in place. Stops when
                 the last workflow step has finished and any background traffic
-                has stopped. Setup and database cleanup are recorded separately.
+                has stopped. Seed-data setup is neither timed nor reported
+                (§4.1).
               </dd>
             </div>
             <div>
@@ -40,39 +41,57 @@ export function MacroMethodology() {
             <div>
               <dt>Rank</dt>
               <dd>
-                Verified results rank by one workflow’s completion time at a
-                time. Compare systems on the same workload, operation mode,
-                benchmark revision, runtime and hardware. Tied times share a
-                rank. There is no overall score.
+                Verified correct results (Table 5 ✓) rank by one workflow’s
+                completion time at a time. Compare systems on the same workload,
+                execution mode, benchmark revision, runtime and hardware. Tied
+                times share a rank. There is no overall score.
               </dd>
             </div>
             <div>
-              <dt>Operation mode</dt>
+              <dt>Execution mode (§4.4, Table 4)</dt>
               <dd>
-                Branch fallbacks allowed means the engine may compose commands
-                on the real database when it has no native operation. Native
-                only disables those fallbacks.
+                Native only restricts each system to operations the database
+                performs natively with §2.2 semantics. Simulation enabled allows
+                the adapter to supply operation logic over the system’s own
+                versioned read, snapshot, or clone without copying rows or state
+                outside the database when native support is missing or has
+                different semantics (Table 4). When a data source records only
+                one execution mode, the unrecorded mode is labeled Not run
+                without inferring native-only outcomes.
               </dd>
             </div>
             <div>
-              <dt>Two outcomes</dt>
+              <dt>Correctness (Table 5)</dt>
               <dd>
-                The paper counts a run as correct when it completes, reports no
-                unsupported operation and passes every invariant check (Table
-                5). The leaderboard also requires agreeing work counts, no
-                unexplained failed operation and readable evidence. An attempt
-                that meets the paper’s criteria and fails the leaderboard’s is
-                Unranked: it has no completion-time rank, and its recorded
-                reason is not a failed invariant.
+                A scenario run is correct (✓) if it completes (status ==
+                "completed"), reports no unsupported operation, and passes every
+                evaluated invariant check (failed == 0, including runs where
+                some invariants are recorded as not applicable). Unsuccessful
+                attempted runs display ✗ alongside Failed, Unsupported, or Timed
+                out. Unattempted Missing cells show neither ✓ nor ✗.
+                Campaign-level integrity and database cleanup gate publication.
               </dd>
             </div>
             <div>
-              <dt>Worker time</dt>
+              <dt>Worker time (Figure 5)</dt>
               <dd>
                 Completion time is wall-clock seconds. Branch and data operation
-                times are worker-seconds: the summed latency of the agents’
-                operations across concurrent agents, without spine traffic or
-                retry waits. They can exceed wall-clock seconds.
+                times are worker-seconds: summed non-EXEC, non-invariant,
+                non-retry-wait operation latencies across concurrent workers.
+                Background spine traffic is excluded in S3, S4, and S6, while S5
+                data ops include S5 non-EXEC spine production statement
+                latencies. Worker-seconds can exceed wall-clock seconds.
+              </dd>
+            </div>
+            <div>
+              <dt>Storage (§4.3)</dt>
+              <dd>
+                When after_setup &gt; 0, evidence reports storage after the
+                scenario deletes its branches (after_workflow), after garbage
+                collection (after_gc) only when GC status is OK, and the storage
+                scope (database, server, or project). When after_setup == 0 or
+                absent, storage is shown as Not measured. Post-delete_database
+                after_cleanup: 0 is never reported as branch-deletion storage.
               </dd>
             </div>
             <div>

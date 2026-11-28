@@ -184,7 +184,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(diagram.locator('.fig-foot')).toHaveClass(/\bcontrols-only\b/);
   await expect(panel.locator('.workflow-config')).toHaveCount(0);
   await expect(panel.locator('.workflow-operation-summary')).toHaveText(
-    'It generates S tasks, each in a separate branch, and initializes the branch with injected errors. The task’s branches are then deleted.',
+    'It generates T tasks, each in a separate branch, and initializes the branch with injected errors. The task’s branches are then deleted.',
   );
   await expect(panel.locator('.workflow-steps > li')).toHaveCount(0);
   await expect(panel.locator('.best-rank')).toHaveText('1st place');
@@ -238,7 +238,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('6 of 6');
   await expect(
-    diagram.getByText('high-volume writes, X after merge'),
+    diagram.getByText('high-volume writes, × after merge'),
   ).toBeVisible();
   for (let expected = 5; expected >= 1; expected -= 1) {
     await page.keyboard.press('ArrowLeft');
@@ -272,11 +272,17 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
     .poll(async () => (await progress.textContent()) ?? '', { timeout: 2000 })
     .not.toMatch(/^Step 1 of/);
   await expect(stage.locator('.workflow-detail-steps > li')).toHaveText([
-    'It generates S tasks, each in a separate branch, and initializes the branch with injected errors.',
-    'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
-    'Each task then computes diffs between its T leaves and the initial state U_L, and performs a cross-branch query across all T leaves within its group to compute GRPO rewards.',
+    'It generates T tasks, each in a separate branch, and initializes the branch with injected errors.',
+    'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
+    'Each task then computes diffs between its G leaves and the initial state t_i, and performs a cross-branch query across all G leaves within its group to compute GRPO rewards.',
     'The task’s branches are then deleted.',
   ]);
+  await expect(diagram.locator('.diagram-legend')).toBeVisible();
+  await expect(diagram.locator('.diagram-legend')).toContainText(
+    'starting state',
+  );
+  await expect(diagram.locator('.diagram-legend')).toContainText('! conflict');
+  await expect(diagram.locator('.diagram-legend')).toContainText('× deleted');
   await expect(stage.getByRole('heading', { name: 'Example' })).toBeVisible();
   await expect(stage.locator('.stage-explanation')).toContainText(
     'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
@@ -294,18 +300,18 @@ test('the workflows page uses the detailed Figure 1 shape and paper procedure', 
     'Appendix B lists the statements issued by each scenario’s exec() calls.',
   );
   await expect(stage.locator('.driver-terms')).toContainText(
-    'The agent in each branch executes tree-based exploration to generate T rollouts, each with a total of Q steps from root U_L to the leaf.',
+    'The agent in each branch executes tree-based exploration to generate G rollouts, each with a total of S steps from root t_i to the leaf.',
   );
 
   await page.locator('#workflow-context_mgmt').click();
   await expect(stage.locator('.workflow-detail-steps > li')).toHaveCount(3);
   await expect(
     diagram.getByText('later interactions', { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await page.locator('#workflow-multi_agent').click();
   await expect(
     diagram.getByText('resolution strategy', { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
 });
 
 test('the workflow diagram leads the panel and the table controls stay with the table', async ({
@@ -575,18 +581,7 @@ test('phone ranking shows elapsed seconds and recorded evidence', async ({
   await expect(seconds).toHaveText('38.400');
   const box = (await seconds.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(320);
-  const operations = page.getByRole('region', {
-    name: 'Mean time per branch operation',
-  });
-  await expect(operations).toHaveAttribute('tabindex', '0');
-  await expect(
-    operations.getByRole('columnheader', { name: 'Branch (ms)' }),
-  ).toBeVisible();
-  await operations.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect
-    .poll(() => operations.evaluate((el) => el.scrollLeft))
-    .toBeGreaterThan(0);
+  await expect(page.locator('#ranking-view .ops-t')).toHaveCount(0);
   const opener = row.locator('.name-btn');
   await opener.click();
   const drawer = page.locator('dialog.pair.ev:modal');
@@ -904,7 +899,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(unranked).toContainText('PostgreSQL (FILE_COPY)');
   await expect(unranked.locator('.status-chip')).toBeVisible();
   await expect(unranked.locator('.bar-fill')).toHaveCount(0);
-  await expect(view.locator('.ops-t tbody tr')).toHaveCount(7);
+  await expect(view.locator('.ops-t')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Data agent', exact: true }).click();
   await expect(page).toHaveURL(/#ranking\?workflow=data_agent&systems=/);
   await expect(table).not.toContainText('Chronos');
@@ -1007,7 +1002,12 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('Recorded wall-clock elapsed time');
   await expect(sidebar).toContainText('Invariant checks10 of 10 passed');
-  await expect(sidebar).toContainText('ModeBranch fallbacks allowed');
+  await expect(sidebar).toContainText('ModeSimulation enabled');
+  await expect(sidebar).not.toContainText('Setup time');
+  await expect(page.locator('#figure-5')).toBeVisible();
+  await expect(page.locator('#figure-5')).toContainText(
+    'Not recorded in summary',
+  );
   await expect(
     sidebar.getByRole('link', { name: /Original engine summary JSON/ }),
   ).toHaveAttribute(

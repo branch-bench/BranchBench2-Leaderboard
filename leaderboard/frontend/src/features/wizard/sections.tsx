@@ -237,9 +237,9 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
         one engine pull request. The Prod workflow checks engine main every five
         minutes. After merge, it benchmarks changed self-hosted systems when the
         controller is online. It runs the full Micro grid and all six Macro
-        workflows with the mini preset and branch fallbacks allowed. Hosted
-        services need a separately configured run. Do not submit local timing
-        records.
+        workflows at Table 3 full configuration in both Native only and
+        Simulation enabled modes. Hosted services need a separately configured
+        run. Do not submit local timing records.
       </p>
       <div className="wizard-fields">
         <label htmlFor="custom-name">

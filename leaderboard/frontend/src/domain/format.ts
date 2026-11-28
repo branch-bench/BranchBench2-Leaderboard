@@ -11,7 +11,7 @@ export const branchModeLabel = (nativeOnly: unknown) =>
   nativeOnly === true
     ? 'Native only'
     : nativeOnly === false
-      ? 'Branch fallbacks allowed'
+      ? 'Simulation enabled'
       : 'Not recorded';
 /** A time in seconds with three to six decimals and no unit, as the Microbench tables print it. */
 export const figure = (value: number) =>
@@ -26,6 +26,22 @@ export const seconds = (value: number | null) =>
 export const fixed = (value: number, digits = 3) => value.toFixed(digits);
 export const gib = (bytes: number | undefined, digits = 1) =>
   typeof bytes === 'number' ? `${(bytes / 2 ** 30).toFixed(digits)} GiB` : null;
+export function formatBytes(bytes: number | null | undefined): string | null {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes)) return null;
+  const sign = bytes < 0 ? '−' : '';
+  const abs = Math.abs(bytes);
+  if (abs < 1024) return `${sign}${Math.round(abs)} B`;
+  const units = ['KiB', 'MiB', 'GiB', 'TiB'] as const;
+  let value = abs;
+  let unit: (typeof units)[number] = 'KiB';
+  for (const next of units) {
+    value /= 1024;
+    unit = next;
+    if (value < 1024) break;
+  }
+  const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
+  return `${sign}${value.toFixed(digits)} ${unit}`;
+}
 export const uniq = (values: readonly string[]) =>
   [...new Set(values)].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true }),
