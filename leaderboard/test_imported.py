@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 
 from leaderboard import imported, runtime, serve, site
 from leaderboard.test_site import Board
-from leaderboard.validate_macro import classify, evidence_problems
+from leaderboard.validate_macro import classify, evidence_problems, worker_time_bucket
 
 
 def summary(backend: str = "DOLT_MYSQL", scenario: str = "ops_agent", **changes) -> dict:
@@ -185,32 +185,44 @@ class Archive(Board):
             {"op_name": "READ", "label": "invariant", "latency": 77.0},
             {"op_name": "API_RETRY_WAIT", "label": "retry", "latency": 66.0},
             {"op_name": "API_RETRY_WAIT", "label": "spine", "latency": 55.0},
-            # Spine-labeled branch ops (never counted in branch_sec, data_sec, or spine_sec)
+            # Spine-labeled branch ops (counted in spine_sec, never branch_sec or data_sec)
             {"op_name": "CONNECT", "label": "spine", "latency": 12.5},
             {"op_name": "COMMIT", "label": "spine_update", "latency": 8.0},
-            # Spine SQL traffic (non-EXEC, non-branch statements counted only in spine_sec)
+            # Spine SQL traffic (non-EXEC, non-API_RETRY_WAIT statements counted in spine_sec)
             {"op_name": "INSERT", "label": "spine", "latency": 4.0},
             {"op_name": "UPDATE", "label": "spine_update", "latency": 1.5},
         ]
         # Non-S5 (dev_agent) and S5 (ops_agent) both keep data_sec strictly to non-spine agent SQL
         # so Figure 5 adds spine_sec once for ops_agent without double-counting.
         dev_path = self.write_summary(summary("DOLT_MYSQL", "dev_agent"))
-        self._write_trace(dev_path, rows)
+        dev_parquet = self._write_trace(dev_path, rows)
         ops_path = self.write_summary(summary("DOLT_MYSQL", "ops_agent"))
         self._write_trace(ops_path, rows)
+
+        direct = imported.parquet_worker_time(dev_parquet)
+        self.assertIsNotNone(direct)
+        self.assertAlmostEqual(direct["spine_sec"], 26.0)
+        self.assertEqual(worker_time_bucket("CONNECT", "spine"), "spine_sec")
+        self.assertEqual(worker_time_bucket("CONNECT", "work"), "branch_sec")
+        self.assertEqual(worker_time_bucket("READ", "work"), "data_sec")
+        self.assertIsNone(worker_time_bucket("EXEC", "spine"))
+        self.assertIsNone(worker_time_bucket("API_RETRY_WAIT", "spine"))
+        self.assertIsNone(worker_time_bucket("READ", "invariant"))
+        self.assertIsNone(worker_time_bucket(123, "work"))
+        self.assertEqual(worker_time_bucket("READ", ["unhashable"]), "data_sec")
 
         by_scenario = {run["scenario"]: run for run in imported.build_archive(self.board)[0]}
         dev_wt = by_scenario["dev_agent"]["evidence"]["worker_time"]
         self.assertAlmostEqual(dev_wt["branch_sec"], 6.6)
         self.assertAlmostEqual(dev_wt["data_sec"], 5.0)
         self.assertAlmostEqual(dev_wt["total_sec"], 11.6)
-        self.assertAlmostEqual(dev_wt["spine_sec"], 5.5)
+        self.assertAlmostEqual(dev_wt["spine_sec"], 26.0)
 
         ops_wt = by_scenario["ops_agent"]["evidence"]["worker_time"]
         self.assertAlmostEqual(ops_wt["branch_sec"], 6.6)
         self.assertAlmostEqual(ops_wt["data_sec"], 5.0)
         self.assertAlmostEqual(ops_wt["total_sec"], 11.6)
-        self.assertAlmostEqual(ops_wt["spine_sec"], 5.5)
+        self.assertAlmostEqual(ops_wt["spine_sec"], 26.0)
 
         for run in by_scenario.values():
             self.assertFalse(any("worker_time" in p for p in evidence_problems(run["evidence"])))
@@ -218,6 +230,27 @@ class Archive(Board):
         # Local site assembly includes worker_time in macro-data.js without copying the .parquet file.
         local = self.assemble("local")
         self.assertFalse(any(f.endswith(".parquet") for f in self.files(local)))
+
+    def test_summary_problems_guards_unhashable_scenario_unsupported_ops_and_workflow_supported(self):
+        self.assertEqual(imported.summary_problems(summary(workflow_supported=True)), [])
+        self.assertEqual(imported.summary_problems(summary(workflow_supported=False)), [])
+
+        missing_unsupported = summary()
+        del missing_unsupported["unsupported_ops"]
+        bad_cases = (
+            ("list scenario", summary(scenario=["ops_agent"]), "unknown scenario"),
+            ("dict scenario", summary(scenario={"name": "ops_agent"}), "unknown scenario"),
+            ("missing unsupported_ops", missing_unsupported, "unsupported_ops"),
+            ("string unsupported_ops", summary(unsupported_ops="MERGE"), "unsupported_ops"),
+            ("non-string unsupported_ops item", summary(unsupported_ops=[123]), "unsupported_ops"),
+            ("string workflow_supported", summary(workflow_supported="false"), "workflow_supported"),
+            ("int workflow_supported", summary(workflow_supported=1), "workflow_supported"),
+            ("null workflow_supported", summary(workflow_supported=None), "workflow_supported"),
+        )
+        for name, candidate, expected in bad_cases:
+            with self.subTest(name):
+                problems = imported.summary_problems(candidate)
+                self.assertTrue(any(expected in problem for problem in problems), problems)
 
     def test_archive_leaves_worker_time_absent_on_missing_corrupt_incomplete_or_symlinked_parquet(self):
         missing = self.write_summary(summary("DOLT_MYSQL", "rl_env"), name="macro_missing")

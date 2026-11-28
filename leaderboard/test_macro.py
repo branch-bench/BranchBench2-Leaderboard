@@ -87,9 +87,12 @@ class Classifier(unittest.TestCase):
             "unsupported": (good_evidence(unsupported_ops=["MERGE:not implemented"]), "incomplete"),
             "collector fallback": (good_evidence(commit_ref_fallbacks=2), "incomplete"),
             "scenario fallback": (good_evidence(metrics={"history_ref_fallbacks": 1}), "incomplete"),
-            "not applicable": (good_evidence(invariants=invariants(checked=2, passed=2, not_applicable=1,
-                                                                   results=[{"name": "S1.1", "passed": True, "detail": ""}, {"name": "S1.2", "passed": True, "detail": ""},
-                                                                            {"name": "S1.3", "passed": None, "detail": "n/a"}])), "incomplete"),
+            "not applicable with unsupported": (good_evidence(
+                unsupported_ops=["MERGE:not implemented"],
+                invariants=invariants(checked=2, passed=2, not_applicable=1,
+                                      results=[{"name": "S1.1", "passed": True, "detail": ""}, {"name": "S1.2", "passed": True, "detail": ""},
+                                               {"name": "S1.3", "passed": None, "detail": "n/a"}])), "incomplete"),
+            "workflow unsupported flag": (good_evidence(workflow_supported=False), "incomplete"),
             "no checks": (good_evidence(invariants=invariants(checked=0, passed=0, results=[])), "incomplete"),
             "checks disabled": (good_evidence(invariants=invariants(enabled=False)), "incomplete"),
             "timed out": (good_evidence(timed_out=True, work={"expected": 8, "succeeded": 3, "failed": 0, "skipped": 0}), "timed_out"),
@@ -116,6 +119,12 @@ class Classifier(unittest.TestCase):
         # Expected spine failures and raw statement failures alone never fail a run.
         self.assertEqual(classify(good_evidence(failed_verbs={"expected": {"spine": 9}, "unexpected": {}}, metrics={"spine_attempted": 40, "spine_failed": 9},
                                                 op_status_counts={"READ": {"ok": 5, "unsupported": 0, "failed": 4, "ok_seconds": 1}}), CHILD)[0], "verified")
+        # Completed runs whose evaluated checks all pass remain verified even when other checks are not applicable.
+        self.assertEqual(classify(good_evidence(invariants=invariants(checked=2, passed=2, not_applicable=1,
+                                                                      results=[{"name": "S1.1", "passed": True, "detail": ""},
+                                                                               {"name": "S1.2", "passed": True, "detail": ""},
+                                                                               {"name": "S1.3", "passed": None, "detail": "n/a"}])), CHILD),
+                         ("verified", []))
 
     def test_an_overcount_with_a_failed_check_is_failed_and_names_the_check(self):
         """A worker that fails a check after its units were counted inflates the work
@@ -128,6 +137,40 @@ class Classifier(unittest.TestCase):
         self.assertEqual(status, "failed")
         self.assertIn("9 work units finished but only 8 were expected", reasons)
         self.assertTrue(any("S6.4 batch 1 rows all on the spine after merge" in r for r in reasons), reasons)
+
+    def test_worker_time_matches_archive_importer_on_spine_and_agent_rows(self):
+        from dblib.result_collector import ResultCollector
+        import dblib.result_pb2 as rslt
+        from leaderboard import imported
+
+        run_id = "bb_spine_parity"
+        with tempfile.TemporaryDirectory() as folder:
+            outdir = Path(folder)
+            collector = ResultCollector(run_id=run_id, output_dir=folder)
+            collector.set_context(table_name="macrobench", table_schema="ops_agent", initial_db_size=0, seed=42)
+            rows = [
+                (rslt.OpType.EXEC, 1.00, "spine"),
+                (rslt.OpType.CONNECT, 0.05, "spine"),
+                (rslt.OpType.UPDATE, 0.30, "spine"),
+                (rslt.OpType.READ, 0.20, "spine_update"),
+                (rslt.OpType.API_RETRY_WAIT, 0.90, "spine"),
+                (rslt.OpType.BRANCH, 0.25, "investigation"),
+                (rslt.OpType.READ, 0.40, "investigation"),
+                (rslt.OpType.READ, 0.70, "invariant"),
+                (rslt.OpType.EXEC, 0.80, "deploy"),
+            ]
+            for idx, (op, lat, lbl) in enumerate(rows):
+                collector.emit(op, status=rslt.OpStatus.OK, latency=lat, start_time=1.0 + idx, end_time=1.0 + idx + lat, label=lbl)
+            collector.write_to_parquet(append=False)
+            raw = good_evidence(run_id=run_id, scenario="ops_agent")
+            del raw["failed_verbs"]
+            raw.update(collector.support_summary())
+            (outdir / f"{run_id}_e2e_stats.json").write_text(json.dumps(raw))
+            ev, problems = run_macro.read_evidence(outdir, run_id)
+            arch_wt = imported.parquet_worker_time(outdir / f"{run_id}.parquet")
+        self.assertEqual(problems, [])
+        self.assertEqual(ev["worker_time"], arch_wt)
+        self.assertEqual(ev["worker_time"], {"branch_sec": 0.25, "data_sec": 0.4, "total_sec": 0.65, "spine_sec": 0.55})
 
     def test_malformed_nested_shapes_are_unverified_not_exceptions(self):
         shapes = {

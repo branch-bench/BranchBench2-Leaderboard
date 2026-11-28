@@ -96,10 +96,10 @@ def dataset_path() -> Path:
     return Path(str(files("db_setup") / "ch_benchmark_seed.sql"))
 
 
-def latency_quantiles(latencies: list[float]) -> dict:
-    """The mean and the spread of the successful calls' latencies. Empty when no call succeeded."""
+def latency_quantiles(latencies: list[float]) -> dict | None:
+    """The mean and the spread of the successful calls' latencies. None when no call succeeded."""
     if not latencies:
-        return {}
+        return None
     ordered = sorted(latencies)
     deciles = statistics.quantiles(ordered, n=10, method="inclusive") if len(ordered) > 1 else [ordered[0]] * 9
     return {"n": len(ordered), "mean": statistics.fmean(ordered), "min": ordered[0], "p10": deciles[0],
@@ -143,7 +143,7 @@ def summarize_point(operation: str, clients: int, calls_per_client: int, range_s
         "successful": len(succeeded),
         "failed": failed,
         "interval_sec": interval_sec if usable else None,
-        "throughput_ops_per_sec": len(succeeded) / interval_sec if usable else None,
+        "throughput_ops_per_sec": (len(succeeded) / interval_sec if usable else None) if succeeded else None,
         "latency": latency_quantiles([call.latency for call in succeeded]),
         "samples_sec": [call.latency for call in succeeded],
         "summed_latency_sec": sum(call.latency for call in succeeded),
@@ -158,7 +158,7 @@ def point_problems(point: dict, calls_per_client: int) -> list[str]:
     pid = point.get("id")
     raw, engine = point.get("raw"), point.get("engine")
     counts = [point.get(key) for key in ("clients", "intended", "successful", "failed")]
-    if (not isinstance(raw, dict) or not isinstance(engine, dict) or not isinstance(point.get("latency"), dict)
+    if (not isinstance(raw, dict) or not isinstance(engine, dict)
             or any(type(count) is not int or count < 0 for count in counts)):
         return [f"point {pid} is malformed"]
     clients, intended, successful, failed = counts
@@ -175,7 +175,25 @@ def point_problems(point: dict, calls_per_client: int) -> list[str]:
     if raw.get("ok_calls") != successful or engine.get("total_ops") != successful:
         problems.append(f"point {pid} successful calls disagree with the raw rows or the engine summary")
     if successful == 0:
-        return problems + [f"point {pid} has no successful call"]
+        if point.get("latency") is not None:
+            problems.append(f"point {pid} with no successful calls must have null latency")
+        if point.get("throughput_ops_per_sec") is not None:
+            problems.append(f"point {pid} with no successful calls must have null throughput")
+        if point.get("storage") is not None:
+            problems.append(f"point {pid} with no successful calls must have null storage")
+        if not (isinstance(point.get("samples_sec"), list) and len(point["samples_sec"]) == 0):
+            problems.append(f"point {pid} with no successful calls must have empty samples_sec")
+        if not (_positive(point.get("summed_latency_sec"), zero=True) and point["summed_latency_sec"] == 0):
+            problems.append(f"point {pid} with no successful calls must have zero summed latency")
+        interval = point.get("interval_sec")
+        if interval is not None and (not _positive(interval) or interval != engine.get("elapsed_time")):
+            problems.append(f"point {pid} has no timed interval from the engine")
+        span = raw.get("span_sec")
+        if not _positive(span, zero=True) or (interval is not None and _positive(interval) and span > interval + INTERVAL_SLACK_SEC):
+            problems.append(f"point {pid} raw calls span {span!r} s, outside the timed interval")
+        return problems
+    if not isinstance(point.get("latency"), dict):
+        return problems + [f"point {pid} is malformed"]
     interval, throughput = point.get("interval_sec"), point.get("throughput_ops_per_sec")
     if not _positive(interval) or interval != engine.get("elapsed_time"):
         return problems + [f"point {pid} has no timed interval from the engine"]
@@ -242,13 +260,24 @@ def classify(points: list[dict], expected: list[str], calls_per_client: int, *, 
         reasons.append("data-operation child exceeded its deadline")
     if exit_code != 0:
         reasons.append(f"child exited with code {exit_code}")
-    by_id = {point.get("id"): point for point in points}
+    by_id: dict[str, dict] = {}
+    has_duplicate = False
+    for point in points:
+        if not isinstance(point, dict) or not isinstance(point.get("id"), str):
+            reasons.append("point must be an object with a string id")
+            continue
+        pid = point["id"]
+        if pid in by_id:
+            has_duplicate = True
+        else:
+            by_id[pid] = point
     if missing := [pid for pid in expected if pid not in by_id]:
         reasons.append(f"missing {len(missing)} expected point(s): {', '.join(missing[:5])}")
-    if len(by_id) != len(points) or set(by_id) - set(expected):
+    if has_duplicate or set(by_id) - set(expected):
         reasons.append("points hold a duplicate or an unexpected point")
     for point in points:
-        reasons += point_problems(point, calls_per_client)
+        if isinstance(point, dict) and isinstance(point.get("id"), str):
+            reasons += point_problems(point, calls_per_client)
     if not reasons:
         return {"status": "verified", "reasons": []}
     return {"status": "failed" if timed_out or exit_code != 0 else "unverified", "reasons": reasons}
@@ -323,6 +352,8 @@ def run(system: str, machine: str, out: Path, *, operations: list[str] | None = 
         raise RunError("--range-size and --calls must be positive, and --warmup must not be negative")
     if not math.isfinite(deadline_min) or deadline_min <= 0:
         raise RunError("--deadline-min must be finite and greater than zero")
+    if os.environ.get("DBFORK_NATIVE_ONLY"):
+        raise RunError("DBFORK_NATIVE_ONLY is set in the environment; unset it before running data operations")
     server, sysdir, meta = load_connector(system), system_dir(system), load_system(system)
     if meta["hosted"] == "yes":
         raise RunError("data operations run only on self-hosted systems")
@@ -391,6 +422,7 @@ def run(system: str, machine: str, out: Path, *, operations: list[str] | None = 
         "date": started.date().isoformat(),
         "started": started.isoformat(timespec="seconds"),
         "version": version,
+        "native_only": False,
         "workload": {"dataset": DATASET, "table": TABLE, "operations": operations, "clients": clients,
                      "range_size": range_size, "calls_per_client": calls, "warmup_calls_per_client": warmup},
         "exit_code": exit_code,
@@ -447,6 +479,8 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
             problems.append(f"{key} must be a non-empty string")
     if data.get("execution_profile") not in EXECUTION_PROFILES:
         problems.append(f"execution_profile must be one of {sorted(EXECUTION_PROFILES)}")
+    if "native_only" in data and data["native_only"] is not None and data["native_only"] is not False:
+        problems.append("native_only must be false or null")
     if data.get("exit_code") != 0 or data.get("timed_out") is not False:
         problems.append("child process did not exit cleanly")
     if not isinstance(data.get("cleanup"), dict) or data["cleanup"].get("status") != "verified":
@@ -507,7 +541,7 @@ def _counts(value) -> bool:
 def build_dataops(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Validated data-operation records, the newest of each comparable configuration, and the excluded files."""
     board = board.resolve()
-    newest: dict[tuple, tuple[str, str, dict]] = {}
+    newest: dict[tuple, tuple[str, str, str, dict]] = {}
     excluded: list[dict] = []
     for path in sorted(board.glob("*/dataops/*/*.json")):
         rel = path.relative_to(board).as_posix()
@@ -521,14 +555,15 @@ def build_dataops(board: Path = BOARD, sources: set[str] | None = None) -> tuple
         slot = (data["system"], data["machine"], data["execution_profile"], json.dumps(data["environment"], sort_keys=True),
                 json.dumps(data["workload"], sort_keys=True))
         if slot not in newest or data["started"] >= newest[slot][0]:
-            newest[slot] = (data["started"], rel, data)
+            newest[slot] = (data["started"], rel, path.parts[-4], data)
     entries = [{
-        "source": rel, "run_id": data["run_id"], "system": data["system"], "hosted": "no", "tags": [],
+        "source": rel, "run_id": data["run_id"], "system": data["system"], "hosted": "no",
+        "tags": list(load_system(system_key).get("tags", [])),
         "machine": data["machine"], "environment": data["environment"], "execution_profile": data["execution_profile"],
         "commit": data["source"]["commit"], "engine_commit": data["engine"]["commit"], "python": data["python"],
         "date": data["date"], "started": data["started"], "version": data["version"], "workload": data["workload"],
         "points": data["points"],
-    } for _, rel, data in (newest[slot] for slot in sorted(newest))]
+    } for _, rel, system_key, data in (newest[slot] for slot in sorted(newest))]
     return entries, excluded
 
 

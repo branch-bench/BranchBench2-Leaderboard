@@ -63,6 +63,7 @@ from leaderboard.validate_macro import (
     evidence_summary,
     setup_outcome,
     timings,
+    worker_time_bucket,
     workload_digest,
 )
 from macrobench import task_pb2 as tp
@@ -74,7 +75,6 @@ MACRO_RUNS = runtime.RUNS / "macro"
 GRACE = 120  # seconds past its runtime cap the child gets to write its result and exit
 DEADLINES = {"mini": 30.0, "full": 360.0}  # minutes per scenario, setup included
 BRANCH_VERBS = ("BRANCH", "CONNECT", "DELETE", "COMMIT", "DIFF", "SCHEMA_DIFF", "MERGE", "REBASE", "RESET", "REVERT", "LOG")
-SPINE_LABELS = ("spine", "spine_update", "invariant")
 
 
 def effective_config(base: Path, run_id: str) -> tuple[tp.MacroBenchConfig, dict]:
@@ -269,15 +269,16 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
                             fallback_count += 1
 
                         if lbl in ("spine", "spine_update") and op == "EXEC":
-                            spine_sec += lat
                             pq_spine_attempted += 1
                             if st == "FAILED":
                                 pq_spine_failed += 1
-                        elif lbl not in SPINE_LABELS and op != "EXEC" and op != "API_RETRY_WAIT":
-                            if op in BRANCH_VERBS:
-                                branch_sec += lat
-                            else:
-                                data_sec += lat
+                        bucket = worker_time_bucket(op, lbl)
+                        if bucket == "spine_sec":
+                            spine_sec += lat
+                        elif bucket == "branch_sec":
+                            branch_sec += lat
+                        elif bucket == "data_sec":
+                            data_sec += lat
 
                         def _flush_pending(thread_key: int) -> None:
                             q_items = pending_retries.pop(thread_key, None) or []
@@ -776,7 +777,7 @@ def main() -> int:
     parser.add_argument("--allow-hosted", action="store_true",
                         help="allow running agent-workflow scenarios against a hosted system (e.g., neon)")
     parser.add_argument("--native-only", action="store_true",
-                        help="run with DBFORK_NATIVE_ONLY=1 to benchmark native verb support without emulation fallbacks")
+                        help="run with DBFORK_NATIVE_ONLY=1 using native operations only (no simulated operations)")
     args = parser.parse_args()
     try:
         return run(args.system, args.preset, list(SCENARIOS), args.machine, args.out,

@@ -10,11 +10,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import secrets
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +30,6 @@ from leaderboard.runtime import RunError, scrub
 from leaderboard.validation import BOARD, MACHINE_RE, engine_problems, parse_day
 from leaderboard.validate_macro import ATTEMPT_RE as RUN_ID_RE, ExecutionProfile, EXECUTION_PROFILES, HEX, SECRET_KEY, SECRET_VALUE
 from microbench.verbs.grid import AXES, BASE, VERBS, points_for_run
-import math
 
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 SHA40_RE = HEX[40]
@@ -157,8 +158,12 @@ def run_child(argv: list[str]) -> int:
     return 0
 
 
+def _is_finite_num(val) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
 def _is_finite_nonneg(val) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val >= 0
+    return _is_finite_num(val) and val >= 0
 
 
 def classify_verbs_stats(
@@ -192,6 +197,12 @@ def classify_verbs_stats(
         reasons.append(f"stats.reps is {raw_stats.get('reps')!r}, expected {reps!r}")
     if warmup is not None and "warmup" in raw_stats and raw_stats.get("warmup") != warmup:
         reasons.append(f"stats.warmup is {raw_stats.get('warmup')!r}, expected {warmup!r}")
+    setup = raw_stats.get("setup")
+    setup_storage_bytes = (
+        setup.get("storage_bytes")
+        if isinstance(setup, dict) and "storage_bytes" in setup
+        else raw_stats.get("setup_storage_bytes")
+    )
     points = raw_stats.get("points")
     has_point_failure = False
     allowed_ids = {"control", *expected_point_ids}
@@ -213,42 +224,117 @@ def classify_verbs_stats(
             by_id[pid] = pt
             st = pt.get("status")
             failed_reps = pt.get("failed", 0)
-            if st not in ("ok", "unsupported"):
+            if st not in ("ok", "unsupported", "failed", "crashed", "timed_out"):
                 has_point_failure = True
                 reasons.append(f"point {pid} had status {st!r}")
+            elif st in ("failed", "crashed", "timed_out"):
+                if not isinstance(failed_reps, int) or isinstance(failed_reps, bool) or failed_reps < 0:
+                    reasons.append(f"point {pid} failed count must be a non-negative integer")
+                pt_errors = pt.get("errors")
+                if pt_errors is not None and (not isinstance(pt_errors, list) or not all(isinstance(e, str) for e in pt_errors)):
+                    reasons.append(f"point {pid} errors must be a list of strings")
+                lat = pt.get("latency")
+                if lat is not None:
+                    if not isinstance(lat, dict):
+                        reasons.append(f"point {pid} latency must be an object")
+                    else:
+                        if "n" in lat and (not isinstance(lat["n"], int) or isinstance(lat["n"], bool) or lat["n"] < 0):
+                            reasons.append(f"point {pid} latency.n must be a non-negative integer")
+                        for qk in ("min", "p10", "p50", "p90", "max", "mean"):
+                            if qk in lat and not _is_finite_nonneg(lat[qk]):
+                                reasons.append(f"point {pid} latency.{qk} must be a finite non-negative number")
+                        if all(qk in lat and _is_finite_nonneg(lat[qk]) for qk in ("min", "p10", "p50", "p90", "max")):
+                            if not (lat["min"] <= lat["p10"] <= lat["p50"] <= lat["p90"] <= lat["max"]):
+                                reasons.append(f"point {pid} latency quantiles are out of order")
             elif not isinstance(failed_reps, int) or isinstance(failed_reps, bool) or failed_reps != 0:
                 has_point_failure = True
                 reasons.append(f"point {pid} had {failed_reps} failed repetition(s)")
             elif st == "ok" and pid != "control":
                 lat = pt.get("latency")
+                lat_ok = False
                 n_val = lat.get("n") if isinstance(lat, dict) else None
                 if not isinstance(lat, dict) or not isinstance(n_val, int) or isinstance(n_val, bool) or n_val <= 0:
                     reasons.append(f"point {pid} recorded no timed latencies")
                 else:
+                    lat_bad = False
                     if reps is not None and n_val != reps:
                         reasons.append(f"point {pid} latency.n is {n_val}, expected {reps}")
+                        lat_bad = True
                     if not _is_finite_nonneg(lat.get("p50")):
                         reasons.append(f"point {pid} latency.p50 must be a finite non-negative number")
+                        lat_bad = True
                     for qk in ("min", "p10", "p50", "p90", "max"):
                         if qk in lat and not _is_finite_nonneg(lat[qk]):
                             reasons.append(f"point {pid} latency.{qk} must be a finite non-negative number")
+                            lat_bad = True
                     if all(qk in lat and _is_finite_nonneg(lat[qk]) for qk in ("min", "p10", "p50", "p90", "max")):
                         if not (lat["min"] <= lat["p10"] <= lat["p50"] <= lat["p90"] <= lat["max"]):
                             reasons.append(f"point {pid} latency quantiles are out of order")
+                            lat_bad = True
+                    lat_ok = not lat_bad
                 pt_reps = pt.get("reps")
+                reps_valid = False
                 if pt_reps is not None:
-                    if not isinstance(pt_reps, list) or (reps is not None and len(pt_reps) != reps):
+                    if not isinstance(pt_reps, list) or not pt_reps or (reps is not None and len(pt_reps) != reps):
                         reasons.append(f"point {pid} reps list must have {reps} timed entries")
                     else:
+                        reps_valid = True
                         for r_idx, rep in enumerate(pt_reps):
-                            if not isinstance(rep, dict) or rep.get("status") not in (None, "OK") or not _is_finite_nonneg(rep.get("latency", 0.0)):
+                            if (
+                                not isinstance(rep, dict)
+                                or ("timed" in rep and rep["timed"] is not True)
+                                or rep.get("status") != "OK"
+                                or "latency" not in rep
+                                or not _is_finite_nonneg(rep["latency"])
+                            ):
                                 reasons.append(f"point {pid} rep[{r_idx}] is invalid")
+                                reps_valid = False
                                 break
                             if "per_delete" in rep:
                                 pd = rep["per_delete"]
                                 if not isinstance(pd, list) or not pd or not all(_is_finite_nonneg(x) for x in pd):
                                     reasons.append(f"point {pid} rep[{r_idx}].per_delete must be a non-empty list of finite non-negative floats")
+                                    reps_valid = False
                                     break
+                        if reps_valid and lat_ok:
+                            rep_median = statistics.median([r["latency"] for r in pt_reps])
+                            if not math.isclose(lat["p50"], rep_median, rel_tol=1e-3, abs_tol=1e-5):
+                                reasons.append(f"point {pid} latency.p50 {lat['p50']} disagrees with reps median {rep_median}")
+                pt_storage = pt.get("storage")
+                if pt_storage is not None:
+                    if not isinstance(pt_storage, dict):
+                        reasons.append(f"point {pid} storage must be an object")
+                    elif pt_storage:
+                        if not _is_finite_nonneg(setup_storage_bytes):
+                            reasons.append(f"point {pid} records storage without setup storage_bytes")
+                        st_n = pt_storage.get("n")
+                        st_ok = True
+                        if not isinstance(st_n, int) or isinstance(st_n, bool) or st_n <= 0:
+                            reasons.append(f"point {pid} storage.n must be a positive integer")
+                            st_ok = False
+                        if not _is_finite_num(pt_storage.get("p50")):
+                            reasons.append(f"point {pid} storage.p50 must be a finite number")
+                            st_ok = False
+                        for qk in ("min", "p10", "p50", "p90", "max"):
+                            if qk in pt_storage and not _is_finite_num(pt_storage[qk]):
+                                reasons.append(f"point {pid} storage.{qk} must be a finite number")
+                                st_ok = False
+                        if all(qk in pt_storage and _is_finite_num(pt_storage[qk]) for qk in ("min", "p10", "p50", "p90", "max")):
+                            if not (pt_storage["min"] <= pt_storage["p10"] <= pt_storage["p50"] <= pt_storage["p90"] <= pt_storage["max"]):
+                                reasons.append(f"point {pid} storage quantiles are out of order")
+                                st_ok = False
+                        if pt_reps is not None and reps_valid and st_ok:
+                            deltas = [
+                                r["storage_delta"] if "storage_delta" in r else r["disk_delta_bytes"]
+                                for r in pt_reps
+                                if "storage_delta" in r or "disk_delta_bytes" in r
+                            ]
+                            if not deltas or len(deltas) != st_n or not all(_is_finite_num(d) for d in deltas):
+                                reasons.append(f"point {pid} reps storage deltas do not match storage.n")
+                            else:
+                                storage_median = statistics.median(deltas)
+                                if not math.isclose(pt_storage["p50"], storage_median, rel_tol=1e-3, abs_tol=1.0):
+                                    reasons.append(f"point {pid} storage.p50 {pt_storage['p50']} disagrees with reps median {storage_median}")
         missing = [pid for pid in expected_point_ids if pid not in by_id]
         if missing:
             reasons.append(f"missing {len(missing)} expected grid point(s): {', '.join(missing[:5])}")
@@ -660,11 +746,13 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
         scope = _normalize_storage_scope(data.get("storage_scope"))
         if scope is None:
             scope = _normalize_storage_scope(stats.get("storage_scope"))
+        meta = load_system(path.parts[-4])
         entries.append({
             "source": rel,
             "run_id": data["run_id"],
             "system": data["system"],
-            "hosted": load_system(path.parts[-4]).get("hosted", "no"),
+            "hosted": meta.get("hosted", "no"),
+            "tags": list(meta.get("tags", [])),
             "environment": data.get("environment"),
             "scale": data["scale"],
             "verbs": data["verbs"],

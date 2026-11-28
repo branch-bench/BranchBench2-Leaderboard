@@ -49,6 +49,7 @@ def group_key(campaign: dict) -> str:
     lock, runtime and concrete environment. The system under test stays per row."""
     identity = {"suite": MACRO_SUITE, "preset": campaign["preset"], "scenarios": sorted(campaign["scenarios"]),
                 "source_sha256": campaign["source_sha256"], "lock_sha256": campaign["lock_sha256"],
+                "engine_commit": campaign.get("engine_commit"),
                 "python": campaign["python"], "platform": campaign["platform"], "machine": campaign["machine"],
                 "environment": host_identity(campaign["environment"]),
                 "execution_profile": campaign.get("execution_profile", "local_single_host"),
@@ -86,10 +87,21 @@ def failed_checks(campaign: dict) -> list[str]:
     return reasons
 
 
+def _without_setup_sec(evidence: dict | None) -> dict | None:
+    """Copy an attempt's evidence without setup_sec for the public site projection."""
+    if not isinstance(evidence, dict):
+        return evidence
+    projected = {k: v for k, v in evidence.items() if k != "setup_sec"}
+    setup = projected.get("setup")
+    if isinstance(setup, dict) and "setup_sec" in setup:
+        projected["setup"] = {k: v for k, v in setup.items() if k != "setup_sec"}
+    return projected
+
+
 def missing_attempt(attempt_id: str, reason: str, source: str | None) -> dict:
     """The cell for an attempt the campaign record names but no valid file backs."""
     return {"attempt_id": attempt_id, "date": None, "source": source, "missing": True,
-            "outcome": {"status": "unverified", "reasons": [reason], "elapsed_sec": None, "setup_sec": None, "completion_sec": None},
+            "outcome": {"status": "unverified", "reasons": [reason], "elapsed_sec": None, "completion_sec": None},
             "cleanup": {"status": "unknown", "detail": "no valid attempt record"}, "child": None, "evidence": None,
             "config_sha256": None, "base_config_sha256": None, "effective": None}
 
@@ -150,8 +162,9 @@ def build(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[di
             continue
         key = data["scenario"]
         entry = {
-            "attempt_id": data["attempt_id"], "date": data["date"], "source": source, "outcome": data["outcome"],
-            "cleanup": data["cleanup"], "child": data["child"], "evidence": data["evidence"],
+            "attempt_id": data["attempt_id"], "date": data["date"], "source": source,
+            "outcome": {k: v for k, v in data["outcome"].items() if k != "setup_sec"},
+            "cleanup": data["cleanup"], "child": data["child"], "evidence": _without_setup_sec(data["evidence"]),
             "config_sha256": data["config"]["config_sha256"], "base_config_sha256": data["config"]["base_config_sha256"],
             "effective": data["config"]["effective"],
         }

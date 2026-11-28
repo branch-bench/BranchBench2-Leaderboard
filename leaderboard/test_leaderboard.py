@@ -774,7 +774,140 @@ class PaperConformance(unittest.TestCase):
             self.assertEqual(by_run["bb_00000002"]["storage_scope"], "project")
             self.assertEqual(by_run["bb_00000003"]["storage_scope"], "server")
             self.assertEqual(by_run["bb_00000004"]["storage_scope"], "database")
+            self.assertEqual(by_run["bb_00000001"]["tags"], load_system("dolt")["tags"])
             self.assertEqual([item["source"] for item in excluded], ["dolt/verbs/20261020/bb_00000009.json"])
+
+    def test_validate_macro_workflow_supported_native_only_copy_and_presets(self) -> None:
+        from leaderboard import validate_macro
+        from leaderboard.test_macro import CHILD, good_evidence
+
+        self.assertEqual(validate_macro.PRESETS, {"mini": "Quick (mini)", "full": "Full"})
+
+        status, reasons = validate_macro.classify(good_evidence(workflow_supported=False, unsupported_ops=[]), CHILD)
+        self.assertEqual(status, "incomplete")
+        self.assertIn("workflow marked unsupported", reasons)
+
+        bad_ws_status, _ = validate_macro.classify(good_evidence(workflow_supported="false"), CHILD)
+        self.assertEqual(bad_ws_status, "unverified")
+
+        native_status, native_reasons = validate_macro.classify(good_evidence(native_only=True), CHILD)
+        self.assertEqual(native_status, "incomplete")
+        self.assertIn("Native only mode: simulated operations are off", native_reasons)
+
+    def test_verbs_measured_point_failures_raw_reconciliation_and_tags(self) -> None:
+        from leaderboard import verbs
+
+        expected_pts = [pt.id for pt in points_for_run(1, ["branch", "delete"], None)]
+
+        def ok_point(pid: str, *, latency_p50: float = 0.01, rep_lat: float = 0.01,
+                     storage_p50: float | None = 1024.0, rep_storage: float | None = 1024.0,
+                     storage_key: str = "storage_delta", timed: bool = True, rep_status: str | None = "OK") -> dict:
+            reps = []
+            for _ in range(10):
+                rep: dict = {"timed": timed, "status": rep_status, "latency": rep_lat}
+                if rep_storage is not None:
+                    rep[storage_key] = rep_storage
+                reps.append(rep)
+            pt: dict = {
+                "id": pid,
+                "verb": pid.split(":", 1)[0],
+                "status": "ok",
+                "failed": 0,
+                "latency": {"n": 10, "min": latency_p50, "p10": latency_p50, "p50": latency_p50, "p90": latency_p50, "max": latency_p50},
+                "reps": reps,
+            }
+            if storage_p50 is not None:
+                pt["storage"] = {"n": 10, "min": storage_p50, "p10": storage_p50, "p50": storage_p50, "p90": storage_p50, "max": storage_p50}
+            return pt
+
+        def make_record(points: list[dict], *, setup_storage: int | None = 4096, run_id: str = "bb_12345678") -> dict:
+            stats: dict = {
+                "status": "completed",
+                "scale": 1,
+                "reps": 10,
+                "warmup": 3,
+                "native_only": False,
+                "points": points,
+            }
+            if setup_storage is not None:
+                stats["setup"] = {"storage_bytes": setup_storage}
+            return {
+                "suite": VERBS_SUITE,
+                "run_id": run_id,
+                "system": load_system("dolt")["system"],
+                "scale": 1,
+                "base": dict(BASE),
+                "verbs": ["branch", "delete"],
+                "axes": None,
+                "reps": 10,
+                "warmup": 3,
+                "expected_points": expected_pts,
+                "date": "2026-10-20",
+                "started": "2026-10-20T12:00:00+00:00",
+                "machine": "box",
+                "version": "1.0.0",
+                "execution_profile": "local_single_host",
+                "native_only": False,
+                "exit_code": 0,
+                "timed_out": False,
+                "outcome": {"status": "verified", "reasons": []},
+                "cleanup": {"status": "verified", "detail": "clean"},
+                "server": {"started_here": True, "stop": "stopped"},
+                "stats": stats,
+                "source": {"commit": "0" * 40, "dirty": False, "changed_during_run": False, "source_sha256": "1" * 64},
+                "python": "3.13.14",
+                "lock_sha256": "0" * 64,
+                "engine": ENGINE,
+                "environment": {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30},
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            board = Path(tmp)
+            day = board / "dolt" / "verbs" / "20261020"
+            day.mkdir(parents=True)
+
+            # Measured failed, crashed, timed_out, and negative disk_delta_bytes points survive alongside ok neighbors.
+            mixed_pts = [ok_point(pid, storage_p50=-512.0, rep_storage=-512.0, storage_key="disk_delta_bytes") for pid in expected_pts]
+            mixed_pts[0] = {"id": expected_pts[0], "verb": "branch", "status": "failed", "failed": 10, "errors": ["lock timeout"], "latency": {}}
+            mixed_pts[1] = {"id": expected_pts[1], "verb": "branch", "status": "crashed", "failed": 0, "errors": ["RuntimeError: crash"], "latency": {}}
+            mixed_pts[2] = {
+                "id": expected_pts[2], "verb": "branch", "status": "timed_out", "failed": 1, "errors": ["deadline"],
+                "latency": {"n": 1, "min": 0.2, "p10": 0.2, "p50": 0.2, "p90": 0.2, "max": 0.2},
+            }
+            mixed_file = day / "bb_12345678.json"
+            mixed_file.write_text(json.dumps(make_record(mixed_pts)))
+            self.assertEqual(verbs.validate_verbs(mixed_file, board), [])
+            entries, excluded = verbs.build_verbs(board)
+            self.assertEqual((len(entries), excluded), (1, []))
+            self.assertEqual(entries[0]["tags"], load_system("dolt")["tags"])
+            by_pid = {pt["id"]: pt for pt in entries[0]["points"]}
+            self.assertEqual(by_pid[expected_pts[0]]["status"], "failed")
+            self.assertEqual(by_pid[expected_pts[1]]["status"], "crashed")
+            self.assertEqual(by_pid[expected_pts[2]]["status"], "timed_out")
+            self.assertEqual(by_pid[expected_pts[3]]["status"], "ok")
+
+            # M3 and H6 negative checks: untimed rep, non-OK rep, latency/storage mismatch, missing setup_storage_bytes,
+            # unknown status, ok with failed>0, malformed failed point errors/latency.
+            bad_cases = {
+                "untimed rep": make_record([ok_point(expected_pts[0], timed=False), *(ok_point(p) for p in expected_pts[1:])]),
+                "non-OK rep": make_record([ok_point(expected_pts[0], rep_status="FAILED"), *(ok_point(p) for p in expected_pts[1:])]),
+                "null rep status": make_record([ok_point(expected_pts[0], rep_status=None), *(ok_point(p) for p in expected_pts[1:])]),
+                "latency p50 mismatch": make_record([ok_point(expected_pts[0], latency_p50=0.01, rep_lat=0.5), *(ok_point(p) for p in expected_pts[1:])]),
+                "missing setup storage": make_record([ok_point(p) for p in expected_pts], setup_storage=None),
+                "storage p50 mismatch": make_record([ok_point(expected_pts[0], storage_p50=1024.0, rep_storage=8192.0), *(ok_point(p) for p in expected_pts[1:])]),
+                "storage without rep deltas": make_record([ok_point(expected_pts[0], storage_p50=1024.0, rep_storage=None), *(ok_point(p) for p in expected_pts[1:])]),
+                "unknown point status": make_record([{"id": expected_pts[0], "verb": "branch", "status": "bogus", "failed": 0}, *(ok_point(p) for p in expected_pts[1:])]),
+                "ok with failed reps": make_record([{**ok_point(expected_pts[0]), "failed": 1}, *(ok_point(p) for p in expected_pts[1:])]),
+                "failed point bool failed": make_record([{"id": expected_pts[0], "verb": "branch", "status": "failed", "failed": True}, *(ok_point(p) for p in expected_pts[1:])]),
+                "failed point bad errors": make_record([{"id": expected_pts[0], "verb": "branch", "status": "crashed", "failed": 0, "errors": [123]}, *(ok_point(p) for p in expected_pts[1:])]),
+                "failed point negative latency": make_record([{"id": expected_pts[0], "verb": "branch", "status": "timed_out", "failed": 1, "latency": {"p50": -0.1}}, *(ok_point(p) for p in expected_pts[1:])]),
+            }
+            for name, payload in bad_cases.items():
+                with self.subTest(name):
+                    bad_file = day / "bb_deadbeef.json"
+                    payload["run_id"] = "bb_deadbeef"
+                    bad_file.write_text(json.dumps(payload))
+                    self.assertTrue(verbs.validate_verbs(bad_file, board), name)
 
 
 if __name__ == "__main__":

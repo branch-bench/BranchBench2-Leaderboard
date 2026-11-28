@@ -753,9 +753,95 @@ class Manifest(Board):
             campaign_record(**same_mode_meta, attempts=same_mode_attempts, engine=alt_engine),
             day="20261011",
         )
+        all_built, all_excluded = build_macro.build(self.board)
+        self.assertEqual(all_excluded, [])
+        by_id = {c["campaign_id"]: c for c in all_built}
+        self.assertNotEqual(by_id[FULL["id"]]["group"], by_id[same_mode_meta["id"]]["group"])
         self.publish({"verbs": [], "macro": [simulated, same_mode_other_engine]})
-        with self.assertRaisesRegex(site.SiteError, "mix different engine_commit values"):
+        with self.assertRaisesRegex(site.SiteError, "mix different comparison groups"):
             self.assemble("prod")
+
+    def test_macro_build_omits_setup_sec_from_public_projection_without_altering_disk_records(self):
+        rel = self.write_campaign(dict(FULL), "1")
+        attempt_path = self.board / "dolt_mysql" / "macro" / "20261011" / "bb_10000000.json"
+        raw_attempt = json.loads(attempt_path.read_text())
+        self.assertIn("setup_sec", raw_attempt["outcome"])
+        self.assertIn("setup_sec", raw_attempt["evidence"]["setup"])
+
+        [campaign], excluded = build_macro.build(self.board)
+        self.assertEqual(excluded, [])
+        for attempt in campaign["attempts"].values():
+            self.assertNotIn("setup_sec", attempt["outcome"])
+            self.assertNotIn("setup_sec", attempt["evidence"])
+            self.assertNotIn("setup_sec", attempt["evidence"]["setup"])
+        missing = build_macro.missing_attempt("bb_deadbeef", "missing", None)
+        self.assertNotIn("setup_sec", missing["outcome"])
+
+        self.publish({"verbs": [], "macro": [rel]})
+        prod_data = self.read(self.assemble("prod"))
+        self.assertNotIn('"setup_sec"', json.dumps(prod_data["macroCampaigns"]))
+        # Disk attempt file stays intact and still validates.
+        from leaderboard.validate_macro import validate
+        self.assertEqual(validate(attempt_path, self.board), [])
+        self.assertIn("setup_sec", json.loads(attempt_path.read_text())["outcome"])
+
+    def test_excluded_and_credential_rejected_raw_files_are_never_published(self):
+        valid_verb = self.write(self.payload()).relative_to(self.board).as_posix()
+        bad_verb_secret = self.write(
+            self.payload(run_id="bb_22222222", date="2026-10-01", version="postgresql://u:hunter2@h/db"),
+            day_dir="20261001",
+        ).relative_to(self.board).as_posix()
+        bad_verb_plain = self.write(
+            self.payload(run_id="bb_33333333", date="2026-10-02", exit_code=1),
+            day_dir="20261002",
+        ).relative_to(self.board).as_posix()
+
+        valid_campaign = self.write_campaign(dict(FULL), "1")
+        bad_macro_cred = self.write_macro(
+            {"attempt_id": "bb_44444444", "password": "secret-macro-password"},
+            day="20261012",
+        )
+        bad_macro_plain = "dolt_mysql/macro/20261012/bb_55555555.json"
+        (self.board / bad_macro_plain).write_text("{not json")
+
+        archive_dir = self.board / "archive" / "macro" / "macro_20261110" / "dolt_mysql"
+        archive_dir.mkdir(parents=True, exist_ok=True)
+        bad_archive_cred = "archive/macro/macro_20261110/dolt_mysql/macro_cred_e2e_stats.json"
+        (self.board / bad_archive_cred).write_text(json.dumps({
+            "run_id": "macro_cred", "backend": "DOLT_MYSQL", "scenario": "ops_agent", "status": "completed",
+            "elapsed_sec": 1.0, "unsupported_ops": [],
+            "invariants": {"checked": 1, "passed": 1, "failed": 0, "not_applicable": 0, "results": []},
+            "api_key": "super-secret-archive-key",
+        }))
+        bad_archive_plain = "archive/macro/macro_20261110/dolt_mysql/macro_broken_e2e_stats.json"
+        (self.board / bad_archive_plain).write_text("{not json")
+
+        alpha = self.assemble("alpha")
+        alpha_files = self.files(alpha)
+        self.assertIn(valid_verb, alpha_files)
+        self.assertIn(valid_campaign, alpha_files)
+        for excluded_rel in (bad_verb_secret, bad_verb_plain, bad_macro_cred, bad_macro_plain, bad_archive_cred, bad_archive_plain):
+            self.assertNotIn(excluded_rel, alpha_files, f"alpha must not copy excluded file {excluded_rel}")
+        for f in alpha_files:
+            raw_bytes = (alpha / f).read_bytes()
+            self.assertNotIn(b"hunter2", raw_bytes)
+            self.assertNotIn(b"secret-macro-password", raw_bytes)
+            self.assertNotIn(b"super-secret-archive-key", raw_bytes)
+
+        local = self.assemble("local")
+        local_files = self.files(local)
+        self.assertIn(valid_verb, local_files)
+        self.assertIn(valid_campaign, local_files)
+        self.assertIn(bad_verb_plain, local_files)
+        self.assertIn(bad_macro_plain, local_files)
+        self.assertIn(bad_archive_plain, local_files)
+        for sensitive_rel in (bad_verb_secret, bad_macro_cred, bad_archive_cred):
+            self.assertNotIn(sensitive_rel, local_files, f"local must not copy credential/secret file {sensitive_rel}")
+        for f in local_files:
+            raw_bytes = (local / f).read_bytes()
+            self.assertNotIn(b"hunter2", raw_bytes)
+            self.assertNotIn(b"secret-macro-password", raw_bytes)
+            self.assertNotIn(b"super-secret-archive-key", raw_bytes)
 
     def test_a_release_is_rehearsed_from_another_board_with_its_own_manifest(self):
         import contextlib

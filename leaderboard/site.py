@@ -191,6 +191,11 @@ def published_macro(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
     return macro, []
 
 
+def _has_sensitive_reason(item: dict) -> bool:
+    reason = str(item.get("reason") or "").lower()
+    return "credential" in reason or "secret" in reason
+
+
 def raw_files(
     campaigns: list[dict],
     macro_excluded: list[dict],
@@ -200,16 +205,20 @@ def raw_files(
     dataops_entries: list[dict] = (),
     dataops_excluded: list[dict] = (),
 ) -> set[str]:
-    """The record files the page links to: in prod only validated records and error
-    records, in alpha and local every file the builders saw."""
+    """The record files the page links to: in prod and alpha only validated records,
+    in local also excluded files not rejected for credentials or secrets."""
     files = (
         {c["source"] for c in campaigns}
         | {v["source"] for v in verbs_entries}
         | {d["source"] for d in dataops_entries}
     )
-    files |= {a["source"] for c in campaigns for a in c["attempts"].values()}
-    if phase != "prod":
-        files |= {x["source"] for x in [*macro_excluded, *verbs_excluded, *dataops_excluded]}
+    files |= {a["source"] for c in campaigns for a in c["attempts"].values() if a.get("source")}
+    if phase == "local":
+        files |= {
+            x["source"]
+            for x in [*macro_excluded, *verbs_excluded, *dataops_excluded]
+            if not _has_sensitive_reason(x)
+        }
     return files
 
 
@@ -269,7 +278,9 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
             ("macroArchive", archive_runs),
         )))
         records = raw_files(campaigns, macro_excluded, phase, verbs_entries, verbs_excluded, dataops_entries, dataops_excluded)
-        records |= {item["source"] for item in [*archive_runs, *archive_excluded]}
+        records |= {item["source"] for item in archive_runs}
+        if phase == "local":
+            records |= {item["source"] for item in archive_excluded if not _has_sensitive_reason(item)}
         for rel in [*PAGES[phase], *sorted(records)]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):

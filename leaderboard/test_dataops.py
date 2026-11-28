@@ -15,7 +15,7 @@ import dblib.result_pb2 as rslt
 from dblib.result_collector import ResultCollector
 
 from leaderboard import dataops, runtime, site
-from leaderboard.connector import system_dir
+from leaderboard.connector import load_system, system_dir
 from leaderboard.dataops import Call, classify, point_problems, summarize_point
 from leaderboard.test_site import Board
 
@@ -159,14 +159,39 @@ class Throughput(unittest.TestCase):
                 problems = point_problems({**good, **changed}, CALLS)
                 self.assertTrue(any(reason.strip() in problem for problem in problems), problems)
 
-    def test_a_point_without_a_successful_call_or_without_evidence_is_not_verified(self):
+    def test_zero_success_failed_point_validates_without_erasing_neighbors_and_missing_point_fails(self):
         calls = overlapping_calls(1, failed=CALLS)
-        empty = summarize_point("point_update", 1, CALLS, 100, calls, 1.0, engine_summary(calls, 1.0))
-        self.assertEqual((empty["latency"], empty["throughput_ops_per_sec"]), ({}, 0.0))
-        self.assertEqual(classify([empty], ["point_update:clients=1"], CALLS, exit_code=0, timed_out=False)["status"], "unverified")
+        empty = summarize_point("point_update", 1, CALLS, 100, calls, 1.0, engine_summary(calls, 1.0), "database")
+        self.assertIsNone(empty["latency"])
+        self.assertIsNone(empty["throughput_ops_per_sec"])
+        self.assertIsNone(empty["storage"])
+        self.assertEqual(empty["samples_sec"], [])
+        self.assertEqual((empty["successful"], empty["failed"]), (0, CALLS))
+        self.assertEqual(point_problems(empty, CALLS), [])
+        neighbor = point("point_read", clients=1, interval=1.02)
+        self.assertEqual(
+            classify([neighbor, empty], ["point_read:clients=1", "point_update:clients=1"], CALLS, exit_code=0, timed_out=False),
+            {"status": "verified", "reasons": []},
+        )
+        for label, bad in (
+            ("non-null latency", {**empty, "latency": {}}),
+            ("non-null throughput", {**empty, "throughput_ops_per_sec": 0.0}),
+            ("non-null storage", {**empty, "storage": {"scope": "database", "n": 1, "p50": 0, "min": 0, "max": 0}}),
+            ("non-empty samples", {**empty, "samples_sec": [0.1]}),
+            ("engine total_ops mismatch", {**empty, "engine": {**empty["engine"], "total_ops": 1}}),
+            ("engine failed_ops mismatch", {**empty, "engine": {**empty["engine"], "failed_ops": CALLS - 1}}),
+        ):
+            with self.subTest(label):
+                self.assertTrue(point_problems(bad, CALLS), label)
         missing = classify([], ["point_read:clients=1"], CALLS, exit_code=0, timed_out=False)
         self.assertEqual((missing["status"], missing["reasons"]), ("unverified", ["missing 1 expected point(s): point_read:clients=1"]))
         self.assertEqual(classify([], ["point_read:clients=1"], CALLS, exit_code=1, timed_out=False)["status"], "failed")
+
+    def test_classify_rejects_non_string_point_id_without_crashing(self):
+        bad = {**point(clients=1, interval=1.02), "id": ["point_read:clients=1"]}
+        result = classify([bad], ["point_read:clients=1"], CALLS, exit_code=0, timed_out=False)
+        self.assertEqual(result["status"], "unverified")
+        self.assertTrue(any("string id" in reason for reason in result["reasons"]), result["reasons"])
 
 
 def record(**changes) -> dict:
@@ -201,6 +226,21 @@ class Contract(Board):
         project_points = [point(op, count, scope="project") for op in dataops.OPERATIONS for count in (1, 4)]
         project_path = self.write_dataops(record(run_id="bb_0123abce", points=project_points))
         self.assertEqual(dataops.validate_dataops(project_path, self.board), [])
+        for extra in ({"native_only": False}, {"native_only": None}):
+            with self.subTest(extra=extra):
+                p = self.write_dataops(record(run_id="bb_0123abcf", **extra))
+                self.assertEqual(dataops.validate_dataops(p, self.board), [])
+        # A 0-success failed point validates cleanly and keeps all neighboring points in build_dataops.
+        zero_calls = overlapping_calls(1, failed=CALLS)
+        zero_point = summarize_point("point_update", 1, CALLS, 100, zero_calls, 1.0, engine_summary(zero_calls, 1.0), "database")
+        mixed_points = [zero_point if pt["id"] == "point_update:clients=1" else pt for pt in record()["points"]]
+        mixed_path = self.write_dataops(record(run_id="bb_0123abd0", machine="box-mixed", points=mixed_points))
+        self.assertEqual(dataops.validate_dataops(mixed_path, self.board), [])
+        entries, excluded = dataops.build_dataops(self.board)
+        self.assertEqual(excluded, [])
+        mixed_entry = next(e for e in entries if e["run_id"] == "bb_0123abd0")
+        self.assertEqual(len(mixed_entry["points"]), 8)
+        self.assertEqual(mixed_entry["tags"], load_system("dolt_mysql")["tags"])
 
     def test_bad_records_are_rejected_with_their_reason(self):
         good = record()
@@ -218,13 +258,17 @@ class Contract(Board):
             "throughput is not successful calls per second": {"points": [good["points"][0], slow, *good["points"][2:]]},
             "range size differs from the workload": {"points": [{**good["points"][0], "range_size": 100}, *good["points"][1:]]},
             "outcome is not verified": {"outcome": {"status": "unverified", "reasons": ["tracked sources changed during the run"]}},
+            "native_only must be false or null": {"native_only": True},
+            "native_only must be false or null ": {"native_only": 0},
+            "native_only must be false or null  ": {"native_only": "false"},
+            "string id": {"points": [{**good["points"][0], "id": ["point_read:clients=1"]}, *good["points"][1:]]},
             "environment must hold cpu, cpus and memory_bytes, each known or null": {
                 "environment": {"cpu": 123, "cpus": "8", "memory_bytes": -1}},
         }
         for reason, changes in cases.items():
             with self.subTest(reason):
                 problems = dataops.validate_dataops(self.write_dataops(record(**changes)), self.board)
-                self.assertTrue(any(reason in problem for problem in problems), problems)
+                self.assertTrue(any(reason.strip() in problem for problem in problems), problems)
         other = self.board / "dolt_mysql" / "dataops" / "20261127" / "bb_ffffffff.json"
         other.write_text(json.dumps(record()))
         self.assertEqual(dataops.validate_dataops(other, self.board), ["run_id does not match filename"])
@@ -349,6 +393,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.run_lane(), 0)
         data = self.published()
         self.assertEqual(data["outcome"], {"status": "verified", "reasons": []})
+        self.assertIs(data["native_only"], False)
         self.assertEqual([p["id"] for p in data["points"]], dataops.expected_points(dataops.OPERATIONS, [1, 4]))
         four = next(p for p in data["points"] if p["id"] == "range_read:clients=4")
         self.assertEqual((four["successful"], four["failed"], four["range_size"]), (40, 0, 100))
@@ -400,6 +445,10 @@ class Lifecycle(unittest.TestCase):
                 self.run_lane(**kwargs)
         with self.assertRaisesRegex(dataops.RunError, "--clients"):
             dataops.run("dolt_mysql", "box", self.board, clients=[4, 4])
+        with mock.patch.dict(os.environ, {"DBFORK_NATIVE_ONLY": "1"}):
+            with self.assertRaisesRegex(dataops.RunError, "DBFORK_NATIVE_ONLY"):
+                self.run_lane()
+        runtime.start_server.assert_not_called()
 
 
 if __name__ == "__main__":

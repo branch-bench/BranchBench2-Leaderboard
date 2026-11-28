@@ -24,22 +24,25 @@ import pyarrow.parquet as pq
 
 from leaderboard.connector import system_catalog
 from leaderboard.validation import BOARD
-from leaderboard.validate_macro import SCENARIOS, counter, credentials, evidence_problems, evidence_summary, non_finite, seconds
+from leaderboard.validate_macro import (
+    SCENARIOS,
+    counter,
+    credentials,
+    evidence_problems,
+    evidence_summary,
+    non_finite,
+    seconds,
+    worker_time_bucket,
+)
 
 ARCHIVE_RE = re.compile(r"archive/macro/[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9_]+/[A-Za-z0-9][A-Za-z0-9._-]*_e2e_stats\.json")
 # Why no imported run can be a leaderboard result, whatever its summary holds.
 NO_PROVENANCE = ("the run did not go through the leaderboard runner: its hardware, database version, "
                  "engine revision and cleanup verdict are not recorded")
 WORKER_TIME_COLUMNS = ("op_name", "label", "latency")
-BRANCH_OP_NAMES = frozenset({
-    "BRANCH", "CONNECT", "COMMIT", "DIFF", "SCHEMA_DIFF",
-    "MERGE", "REBASE", "RESET", "REVERT", "LOG", "DELETE",
-})
-EXCLUDED_OP_NAMES = frozenset({"EXEC", "API_RETRY_WAIT"})
-SPINE_LABELS = frozenset({"spine", "spine_update"})
 
 
-def parquet_worker_time(parquet_path: Path, scenario: str) -> dict[str, float] | None:
+def parquet_worker_time(parquet_path: Path) -> dict[str, float] | None:
     """Compute Figure 5 worker-seconds from a sibling Parquet trace, or None when unavailable."""
     if parquet_path.is_symlink() or not parquet_path.is_file():
         return None
@@ -51,37 +54,25 @@ def parquet_worker_time(parquet_path: Path, scenario: str) -> dict[str, float] |
         latency_type = schema.field("latency").type
         if not (pa.types.is_floating(latency_type) or pa.types.is_integer(latency_type)):
             return None
-        branch_sec = 0.0
-        data_sec = 0.0
-        spine_sec = 0.0
+        totals = {"branch_sec": 0.0, "data_sec": 0.0, "spine_sec": 0.0}
         for batch in pf.iter_batches(batch_size=65536, columns=list(WORKER_TIME_COLUMNS)):
             op_names = batch.column(0).to_pylist()
             labels = batch.column(1).to_pylist()
             latencies = batch.column(2).to_pylist()
             for op_name, label, latency in zip(op_names, labels, latencies):
-                if not isinstance(op_name, str) or op_name in EXCLUDED_OP_NAMES:
-                    continue
-                if label == "invariant":
-                    continue
-                if latency is None:
+                bucket = worker_time_bucket(op_name, label)
+                if bucket is None or latency is None:
                     continue
                 if isinstance(latency, bool) or not isinstance(latency, (int, float)) or not math.isfinite(latency) or latency < 0:
                     return None
-                if label in SPINE_LABELS:
-                    if op_name not in BRANCH_OP_NAMES:
-                        spine_sec += latency
-                    continue
-                if op_name in BRANCH_OP_NAMES:
-                    branch_sec += latency
-                else:
-                    data_sec += latency
+                totals[bucket] += latency
     except (OSError, ValueError, TypeError, KeyError, pa.ArrowException):
         return None
     return {
-        "branch_sec": round(branch_sec, 6),
-        "data_sec": round(data_sec, 6),
-        "total_sec": round(branch_sec + data_sec, 6),
-        "spine_sec": round(spine_sec, 6),
+        "branch_sec": round(totals["branch_sec"], 6),
+        "data_sec": round(totals["data_sec"], 6),
+        "total_sec": round(totals["branch_sec"] + totals["data_sec"], 6),
+        "spine_sec": round(totals["spine_sec"], 6),
     }
 
 
@@ -92,7 +83,7 @@ def summary_problems(raw) -> list[str]:
     problems = []
     if not all(isinstance(raw.get(key), str) and raw[key].strip() for key in ("run_id", "backend", "status")):
         problems.append("run_id, backend and status must be non-empty strings")
-    if raw.get("scenario") not in SCENARIOS:
+    if not (isinstance(raw.get("scenario"), str) and raw["scenario"] in SCENARIOS):
         problems.append(f"unknown scenario {raw.get('scenario')!r}")
     if not seconds(raw.get("elapsed_sec")):
         problems.append("elapsed_sec is not a non-negative finite number")
@@ -100,6 +91,11 @@ def summary_problems(raw) -> list[str]:
     if (not isinstance(invariants, dict) or not isinstance(invariants.get("results"), list)
             or not all(counter(invariants.get(key)) for key in ("checked", "passed", "failed", "not_applicable"))):
         problems.append("invariant summary is missing or malformed")
+    unsupported = raw.get("unsupported_ops")
+    if not (isinstance(unsupported, list) and all(isinstance(item, str) for item in unsupported)):
+        problems.append("unsupported_ops must be a list of strings")
+    if "workflow_supported" in raw and not isinstance(raw["workflow_supported"], bool):
+        problems.append("workflow_supported must be a boolean")
     problems += [f"{where} looks like a credential" for where in credentials(raw)]
     problems += [f"{where} is not a finite number" for where in non_finite(raw)]
     return problems
@@ -125,7 +121,7 @@ def build_archive(board: Path = BOARD) -> tuple[list[dict], list[dict]]:
             continue
         evidence = evidence_summary(raw)
         parquet_path = path.with_name(path.name.removesuffix("_e2e_stats.json") + ".parquet")
-        if (worker_time := parquet_worker_time(parquet_path, raw["scenario"])) is not None:
+        if (worker_time := parquet_worker_time(parquet_path)) is not None:
             evidence["worker_time"] = worker_time
         key = raw["backend"].lower()
         runs.append({

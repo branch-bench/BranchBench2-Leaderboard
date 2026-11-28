@@ -48,7 +48,24 @@ CONFIGS = Path(str(files("macrobench") / "configs"))  # the engine's frozen pres
 SCENARIOS = {"rl_env": "S1 Agentic RL environment", "context_mgmt": "S2 Agent context management",
              "multi_agent": "S3 Multi-agent collaboration", "dev_agent": "S4 Agentic development",
              "ops_agent": "S5 Operations agent", "data_agent": "S6 Data agent"}
-PRESETS = {"mini": "Smoke", "full": "Full"}
+PRESETS = {"mini": "Quick (mini)", "full": "Full"}
+WORKER_TIME_BRANCH_OPS = frozenset({
+    "BRANCH", "CONNECT", "COMMIT", "DIFF", "SCHEMA_DIFF",
+    "MERGE", "REBASE", "RESET", "REVERT", "LOG", "DELETE",
+})
+WORKER_TIME_EXCLUDED_OPS = frozenset({"EXEC", "API_RETRY_WAIT"})
+WORKER_TIME_SPINE_LABELS = frozenset({"spine", "spine_update"})
+
+
+def worker_time_bucket(op_name: object, label: object) -> str | None:
+    """Which Figure 5 worker-time bucket a trace row belongs to, or None when excluded."""
+    if not isinstance(op_name, str) or op_name in WORKER_TIME_EXCLUDED_OPS or label == "invariant":
+        return None
+    if isinstance(label, str) and label in WORKER_TIME_SPINE_LABELS:
+        return "spine_sec"
+    if op_name in WORKER_TIME_BRANCH_OPS:
+        return "branch_sec"
+    return "data_sec"
 OUTCOMES = ("verified", "incomplete", "failed", "timed_out", "unverified")
 CLEANUPS = ("verified", "failed", "unknown")
 ENDINGS = ("exited", "killed", "interrupted", "launch_failed")
@@ -246,6 +263,7 @@ def evidence_problems(e: dict) -> list[str]:
          and all(isinstance(e.get("implementation", {}).get(k, {}), dict) for k in ("verbs", "notes")),
          "declared implementation is malformed")
     need("native_only" not in e or isinstance(e["native_only"], bool), "native_only is not a boolean")
+    need("workflow_supported" not in e or isinstance(e["workflow_supported"], bool), "workflow_supported is not a boolean")
     need("stop_reason" not in e or isinstance(e["stop_reason"], str), "stop_reason is not a string")
     need("op_stall_sec" not in e or seconds(e["op_stall_sec"]), "op_stall_sec is not a non-negative finite number")
     stalls = e.get("stalls")
@@ -354,13 +372,15 @@ def classify(evidence: dict | None, child: dict, *, allow_native_only: bool = Fa
         failed.append(f"{inv['failed']} correctness check{'s' if inv['failed'] > 1 else ''} failed: " + "; ".join(names[:3]))
     elif inv["checked"] == 0 and inv["enabled"]:
         incomplete.append("no correctness check was applicable")
-    if inv["not_applicable"] and (status != "completed" or evidence["unsupported_ops"] or inv["failed"]):
+    if inv["not_applicable"] and (status != "completed" or evidence["unsupported_ops"] or evidence.get("workflow_supported") is False or inv["failed"]):
         names = [r["name"] for r in inv["results"] if r.get("passed") is None]
         incomplete.append(f"{inv['not_applicable']} check{'s' if inv['not_applicable'] > 1 else ''} not applicable: " + "; ".join(names[:3]))
     if unsupported := evidence["unsupported_ops"]:
         incomplete.append("unsupported operations: " + ", ".join(u[:60] for u in unsupported[:5]))
+    elif evidence.get("workflow_supported") is False:
+        incomplete.append("workflow marked unsupported")
     if evidence.get("native_only") and not allow_native_only:
-        incomplete.append("native_only mode disabled composed operations")
+        incomplete.append("Native only mode: simulated operations are off")
     fallbacks = evidence["commit_ref_fallbacks"] + metrics.get("history_ref_fallbacks", 0)
     if fallbacks:
         incomplete.append(f"{fallbacks} history reference{'s' if fallbacks > 1 else ''} fell back to a branch head")
