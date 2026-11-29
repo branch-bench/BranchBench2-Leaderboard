@@ -100,12 +100,13 @@ export function MicroMethodology() {
           <div>
             <dt>Scaling plots</dt>
             <dd>
-              Latency vs. storage plots show median latency against signed
-              median immediate storage overhead (omitting unmeasured storage
-              points) across all 20 single-client sweeps. Concurrent branch
-              deletion plots median batch wall-clock elapsed time against
-              concurrent deletes <code>k = 1, 2, 4, 8, 16, 32</code>. Both plots
-              remain locked to Median even when the heatmap switches to Mean.
+              Latency vs. storage plots show the selected latency statistic
+              (median by default, or mean when selected) against signed median
+              immediate storage overhead (omitting unmeasured storage points)
+              across all 20 single-client sweeps. Concurrent branch deletion
+              plots batch wall-clock elapsed time against concurrent deletes{' '}
+              <code>k = 1, 2, 4, 8, 16, 32</code>. Both plots follow the Latency
+              selector together with the heatmap.
             </dd>
           </div>
           <div>

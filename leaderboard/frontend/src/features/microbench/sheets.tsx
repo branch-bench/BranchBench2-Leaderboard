@@ -22,7 +22,7 @@ import {
   type BranchOperation,
   type PaperAxisMeta,
 } from './operations';
-import type { Statistic } from './stats';
+import { STATISTICS, type Statistic } from './stats';
 import { HeatmapKey, SweepHeatmap } from './sweep';
 import { omittedStorage, panelsOf, type BranchSweeps } from './sweeps';
 
@@ -171,11 +171,7 @@ export function OverviewSheet({
           Select one of the eight branch operations to inspect its conditions
           and measurements below.
         </p>
-        <SeriesLegend
-          entries={legend}
-          showSizeKey={legend.length > 0}
-          medianNote={statistic === 'mean'}
-        />
+        <SeriesLegend entries={legend} showSizeKey={legend.length > 0} />
       </div>
 
       <div
@@ -292,10 +288,7 @@ export function OverviewSheet({
                 />
               )}
               <p className="micro-atlas-plot-foot">
-                Hover a marker or table row to highlight both.{' '}
-                {activeIsBatch
-                  ? 'Batch wall-clock plots stay on Median.'
-                  : 'Tradeoff plots stay on Median latency.'}
+                Hover a marker or table row to highlight both.
               </p>
             </figure>
           </div>
@@ -368,9 +361,9 @@ export function OverviewSheet({
             <div className="micro-sheet-copy">
               <h2 id="micro-concurrent-title">Concurrent branch deletion</h2>
               <p className="micro-op-desc">
-                Median batch wall-clock elapsed time against <em>k</em> branches
-                deleted at once, one client per branch (<code>W = 1</code>, 100
-                rows and one commit per branch).
+                {STATISTICS[statistic]} batch wall-clock elapsed time against{' '}
+                <em>k</em> branches deleted at once, one client per branch (
+                <code>W = 1</code>, 100 rows and one commit per branch).
               </p>
             </div>
             <button
@@ -449,7 +442,6 @@ export function OperationSheet({
         <SeriesLegend
           entries={legend}
           showSizeKey={panels.some((panel) => panel.series.length > 0)}
-          medianNote={statistic === 'mean'}
         />
       </div>
 

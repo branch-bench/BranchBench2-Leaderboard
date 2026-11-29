@@ -16,6 +16,7 @@ import {
   type VerbAxis,
 } from './model';
 import { CONCURRENT_DELETE_AXIS, PAPER_SINGLE_CLIENT_AXES } from './operations';
+import type { Statistic } from './stats';
 import { sharedProtocolSummary } from './sweep-model';
 
 /** Everything the branch-operation sheets draw from one set of records. */
@@ -37,13 +38,16 @@ export interface BranchSweeps {
 export function branchSweeps(
   records: readonly VerbRecord[],
   engineGrid: readonly VerbAxis[],
+  statistic: Statistic = 'median',
 ): BranchSweeps {
   const grid = paperAxes(engineGrid),
     measurements = measurementsFor(records, grid),
     columns = columnsFor(measurements),
     panels = PAPER_SINGLE_CLIENT_AXES.flatMap((meta) => {
       const axis = resolvePaperAxis(meta.key, grid);
-      return axis ? [buildFigure3Panel(axis, measurements, columns)] : [];
+      return axis
+        ? [buildFigure3Panel(axis, measurements, columns, statistic)]
+        : [];
     });
   return {
     grid,
@@ -52,7 +56,7 @@ export function branchSweeps(
     sharedProtocol: sharedProtocolSummary(columns),
     panels: new Map(panels.map((panel) => [panel.meta.key, panel])),
     sharedLatencyValues: sharedFigure3LatencyValues(panels),
-    concurrent: buildFigure4Data(measurements, columns, grid),
+    concurrent: buildFigure4Data(measurements, columns, grid, statistic),
     concurrentAxis: resolvePaperAxis(CONCURRENT_DELETE_AXIS.key, grid)!,
   };
 }

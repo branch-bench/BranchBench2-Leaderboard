@@ -392,7 +392,10 @@ export function DataOperations({
     <section className="micro-heatmap data-operations" id="data-operations">
       <div className="micro-sheet-head">
         <div>
-          <h2 id="data-operations-title">Point and range data operations</h2>
+          <h2 id="data-operations-title" className="dataops-title">
+            <span>Point and range data operations</span>
+            <span className="micro-ext-badge">Leaderboard extension</span>
+          </h2>
           <p className="micro-op-desc">
             SQL reads and updates measured outside the eight branch operations.
             Single-client runs report per-call latency and storage overhead;
@@ -496,6 +499,11 @@ export function DataOperations({
           (excluded from fastest-run shading)
         </p>
         <p>— Not recorded</p>
+        <p>
+          <a className="micro-inline-link" href="#methodology">
+            Measurement rules
+          </a>
+        </p>
       </div>
     </section>
   );

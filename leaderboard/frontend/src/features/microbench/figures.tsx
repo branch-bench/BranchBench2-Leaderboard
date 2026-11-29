@@ -27,6 +27,7 @@ import {
   latencyText,
   storageText,
 } from './format';
+import { STATISTICS } from './stats';
 
 const SIZE_KEY_RADII = [0, 1, 2, 3].map(
   (step) =>
@@ -228,13 +229,11 @@ export function MiniConcurrentDeletePlot({ data }: { data: Figure4Data }) {
 export function SeriesLegend({
   entries,
   showSizeKey = false,
-  medianNote = false,
 }: {
   entries: readonly LegendEntry[];
   showSizeKey?: boolean;
-  medianNote?: boolean;
 }) {
-  if (!entries.length && !showSizeKey && !medianNote) return null;
+  if (!entries.length && !showSizeKey) return null;
   return (
     <div className="micro-fig-legend" role="group" aria-label="Series key">
       <ul className="micro-fig-series-list">
@@ -269,8 +268,8 @@ export function SeriesLegend({
           </li>
         ))}
       </ul>
-      <div className="micro-fig-legend-meta">
-        {showSizeKey && (
+      {showSizeKey && (
+        <div className="micro-fig-legend-meta">
           <span className="micro-fig-size-key">
             <svg viewBox="0 0 58 16" width="58" height="16" aria-hidden="true">
               {SIZE_KEY_RADII.map((radius, idx) => (
@@ -283,15 +282,10 @@ export function SeriesLegend({
                 />
               ))}
             </svg>
-            <span>Marker grows with condition</span>
+            <span>Marker grows with the condition</span>
           </span>
-        )}
-        {medianNote && (
-          <span className="micro-fig-median-note">
-            Plots always show Median latency.
-          </span>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -310,7 +304,8 @@ export function LatencyStoragePlot({
   hoverValue?: number | null;
   onHoverValue?: (value: number | null) => void;
 }) {
-  const { axis, meta, series, omittedUnmeasuredStorage } = data;
+  const { axis, meta, statistic, series, omittedUnmeasuredStorage } = data;
+  const statLabel = STATISTICS[statistic];
   const allPoints = series.flatMap((entry) => entry.points);
   const roving = useRovingMarkers(allPoints.length);
 
@@ -344,7 +339,7 @@ export function LatencyStoragePlot({
       className="micro-fig-svg"
       viewBox={`0 0 ${frame.width} ${frame.height}`}
       role="group"
-      aria-label={`${meta.verb} ${meta.titleLabel}: scatter-path plot of median latency (log scale) against signed median immediate storage overhead (${xScale.kind} scale) across ${count(series.length, 'series')}.`}
+      aria-label={`${meta.verb} ${meta.titleLabel}: scatter-path plot of ${statistic} latency (log scale) against signed median immediate storage overhead (${xScale.kind} scale) across ${count(series.length, 'series')}.`}
     >
       <RowTicks
         frame={frame}
@@ -391,7 +386,7 @@ export function LatencyStoragePlot({
       <PlotAxes
         frame={frame}
         xLabel="Storage Overhead"
-        yLabel="Median latency"
+        yLabel={`${statLabel} latency`}
       />
       <SeriesMarks
         roving={roving}
@@ -409,11 +404,11 @@ export function LatencyStoragePlot({
               x: xScale.map(point.storageBytes),
               y: yScale.map(point.latencySec),
               r: point.radius,
-              title: `${entry.label}, ${axis.label}: ${valueText}. Median latency ${latText}, median storage overhead ${stoText}`,
+              title: `${entry.label}, ${axis.label}: ${valueText}. ${statLabel} latency ${latText}, median storage overhead ${stoText}`,
               tip: () => (
                 <>
                   <b>{entry.label}</b>
-                  {meta.titleLabel}: {valueText}. Median latency {latText},
+                  {meta.titleLabel}: {valueText}. {statLabel} latency {latText},
                   storage overhead {stoText}.
                 </>
               ),
@@ -437,6 +432,7 @@ export function ConcurrentDeletePlot({
   hoverValue?: number | null;
   onHoverValue?: (value: number | null) => void;
 }) {
+  const statLabel = STATISTICS[data.statistic];
   const allPoints = data.series.flatMap((entry) => entry.points);
   const roving = useRovingMarkers(allPoints.length);
 
@@ -461,7 +457,7 @@ export function ConcurrentDeletePlot({
       className="micro-fig-svg"
       viewBox={`0 0 ${frame.width} ${frame.height}`}
       role="group"
-      aria-label={`Log-log line chart of median batch wall-clock elapsed time against k branches deleted at once (${data.kValues.join(', ')}) across ${count(data.series.length, 'series')}.`}
+      aria-label={`Log-log line chart of ${data.statistic} batch wall-clock elapsed time against k branches deleted at once (${data.kValues.join(', ')}) across ${count(data.series.length, 'series')}.`}
     >
       <RowTicks
         frame={frame}
@@ -478,7 +474,11 @@ export function ConcurrentDeletePlot({
       <PlotAxes
         frame={frame}
         xLabel="Branches deleted at once (log)"
-        yLabel="Median batch wall-clock"
+        yLabel={
+          data.statistic === 'mean'
+            ? 'Mean batch wall-clock'
+            : 'Batch wall-clock'
+        }
       />
       <SeriesMarks
         roving={roving}
@@ -494,11 +494,11 @@ export function ConcurrentDeletePlot({
               x: xScale.map(point.k),
               y: yScale.map(point.latencySec),
               r: 4.3,
-              title: `${entry.label}, k = ${point.k} branches deleted at once. Median batch wall-clock ${latText}`,
+              title: `${entry.label}, k = ${point.k} branches deleted at once. ${statLabel} batch wall-clock ${latText}`,
               tip: () => (
                 <>
-                  <b>{entry.label}</b>k = {point.k} branches deleted at once.
-                  Median batch wall-clock {latText}.
+                  <b>{entry.label}</b>k = {point.k} branches deleted at once.{' '}
+                  {statLabel} batch wall-clock {latText}.
                 </>
               ),
             };

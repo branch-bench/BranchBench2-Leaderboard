@@ -79,8 +79,9 @@ export function MicrobenchView() {
       branchSweeps(
         shownOnHost.verbs.filter((record) => record.native_only !== simulation),
         bootstrap.verbsGrid,
+        statistic,
       ),
-    [shownOnHost, simulation, bootstrap.verbsGrid],
+    [shownOnHost, simulation, bootstrap.verbsGrid, statistic],
   );
 
   const activeTab: MicroTab =
@@ -159,40 +160,6 @@ export function MicrobenchView() {
       aria-labelledby="tab-micro"
     >
       <div className="micro-table-tools">
-        <div className="micro-intro-copy">
-          {activeTab === 'data' ? (
-            <>
-              <p className="table-caption">
-                Single-client cells show {statistic} per-call latency and
-                storage overhead. Concurrent cells show {statistic} per-call
-                latency and throughput (ops/s). Select a cell for evidence and
-                raw JSON.
-              </p>
-              <p className="micro-source">
-                <span className="micro-ext-badge">Leaderboard extension</span>{' '}
-                Source: verified SQL data-operation records from the pinned
-                BranchBench2 engine ·{' '}
-                <a className="micro-inline-link" href="#methodology">
-                  Measurement rules
-                </a>
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="table-caption">
-                Each cell shows {statistic} latency and signed median storage
-                overhead from one run. Select a cell for evidence and raw JSON.
-              </p>
-              <p className="micro-source">
-                Source: verified branch-operation records from the pinned
-                BranchBench2 engine ·{' '}
-                <a className="micro-inline-link" href="#methodology">
-                  Measurement rules
-                </a>
-              </p>
-            </>
-          )}
-        </div>
         <div className="micro-table-actions">
           <div className="micro-statistic">
             <span id="micro-statistic-label">Latency</span>

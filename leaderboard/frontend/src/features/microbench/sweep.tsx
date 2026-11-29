@@ -165,6 +165,11 @@ export function HeatmapKey({
         <OutcomeMark /> Unsupported, failed, or timed out
       </p>
       <p>— Not recorded</p>
+      <p>
+        <a className="micro-inline-link" href="#methodology">
+          Measurement rules
+        </a>
+      </p>
     </div>
   );
 }

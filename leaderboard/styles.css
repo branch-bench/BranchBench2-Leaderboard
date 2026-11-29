@@ -1248,9 +1248,8 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 
 @media (max-width: 760px) {
     .micro-table-tools { align-items: stretch; flex-direction: column; gap: var(--s-3); }
-    .micro-intro-copy { flex: none; }
     .micro-table-actions { align-items: center; flex-direction: row; flex-wrap: wrap; gap: var(--s-2); }
-    .micro-table-actions .board-controls { width: 100%; }
+    .micro-table-actions .board-controls { width: 100%; margin-inline-start: 0; }
     .micro-matrix { min-width: 0; }
     .micro-matrix th, .micro-matrix td { width: 9.5rem; min-width: 9.5rem; max-width: 9.5rem; }
     .micro-matrix thead th small { overflow-wrap: anywhere; }
@@ -1505,12 +1504,12 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     from { --fade-end: var(--fade-size); }
 }
 
-.micro-table-tools { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3) var(--s-5); padding-bottom: var(--s-3); flex-wrap: wrap; }
-.micro-intro-copy { min-width: 0; flex: 1 1 30rem; }
+.micro-table-tools { display: flex; align-items: center; gap: var(--s-3); padding-bottom: var(--s-3); flex-wrap: wrap; }
 .micro-inline-link, .micro-inline-btn { border: 0; background: none; padding: 0; color: var(--accent); font-size: inherit; font-weight: 500; text-decoration: underline; text-decoration-color: var(--field); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: color var(--dur-micro) var(--ease-out), text-decoration-color var(--dur-micro) var(--ease-out); }
 .micro-inline-link:hover, .micro-inline-btn:hover { color: var(--ink); text-decoration-color: var(--ink); }
 .micro-inline-btn { font-size: var(--text-xs); }
-.micro-table-actions { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.micro-table-actions { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; width: 100%; }
+.micro-table-actions .board-controls { margin-inline-start: auto; }
 .micro-statistic { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ink-2); font-size: var(--text-xs); font-weight: 500; }
 
 .micro-sim-control { display: inline-flex; align-items: center; gap: var(--s-2); height: 36px; padding: 0 var(--s-2) 0 var(--s-3); border: 1px solid var(--field); border-radius: var(--r-control); background: var(--paper); transition: border-color var(--dur-micro) var(--ease-out); }
@@ -1586,7 +1585,6 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .micro-fig-series-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: 0; padding: 0; list-style: none; }
 .micro-fig-series-item, .micro-fig-size-key { display: inline-flex; align-items: center; gap: var(--s-2); }
 .micro-fig-legend-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); color: var(--muted); }
-.micro-fig-median-note { color: var(--ink-2); font-weight: 500; }
 .micro-fig-swatch { display: block; flex: none; overflow: visible; }
 .micro-fig-size-dot { fill: var(--muted); }
 
@@ -1746,6 +1744,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .micro-atlas-table-col .micro-matrix.micro-sweep-table { min-width: 100%; }
 
 /* Data ops side-by-side lanes (Single client vs Concurrent clients) with comparison bars. */
+.dataops-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .dataops-split { display: grid; gap: var(--s-5); align-items: start; }
 .dataops-split.is-dual { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dataops-split.is-single { grid-template-columns: minmax(0, 44rem); }
@@ -1802,9 +1801,8 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 }
 @media (max-width: 760px) {
     .micro-table-tools { align-items: stretch; flex-direction: column; gap: var(--s-3); }
-    .micro-intro-copy { flex: none; }
     .micro-table-actions { align-items: center; flex-direction: row; flex-wrap: wrap; gap: var(--s-2); }
-    .micro-table-actions .board-controls { width: 100%; }
+    .micro-table-actions .board-controls { width: 100%; margin-inline-start: 0; }
 }
 @media (max-width: 720px) {
     .micro-plate-grid.is-overview, .micro-plate-grid.is-cols-2, .micro-plate-grid.is-cols-3, .micro-plate-grid.is-cols-4 { grid-template-columns: minmax(0, 1fr); }

@@ -92,21 +92,26 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
   };
   await expectEqualStageColumns();
 
-  // Native radio condition cards switch conditions cleanly using "Commits behind head" wording.
+  // No redundant intro copy block appears above the operation tabs.
+  await expect(view.locator('.micro-intro-copy')).toHaveCount(0);
+
+  // Native radio condition cards switch conditions cleanly using exact paper wording ("Behind head", "Warehouses").
   const behindHeadRadio = overview.getByRole('radio', {
-    name: /Commits behind head/,
+    name: /Behind head/,
   });
   await behindHeadRadio.check();
   await expect(overview.locator('.micro-active-heading')).toHaveText(
-    /branch\s*Commits behind head/,
+    /branch\s*Behind head/,
   );
   await expect(overview.locator('.micro-atlas-plot-desc')).toContainText(
     'commits behind head',
   );
-  await expect(overview).not.toContainText('Source commit age');
+  await expect(overview).not.toContainText(
+    /Source commit age|Commits behind head/,
+  );
 
-  // Switching to a 4-row sweep (Data size W) still keeps equal column height.
-  await overview.getByRole('radio', { name: /Data size \(W\)/ }).check();
+  // Switching to a 4-row sweep (Warehouses) still keeps equal column height.
+  await overview.getByRole('radio', { name: /Warehouses/ }).check();
   await expectEqualStageColumns();
 
   // Switching to another operation and back remembers the last chosen condition for branch.
@@ -119,7 +124,7 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
   ).toContainText('Persists uncommitted writes on a branch');
   await grid.locator('.micro-mini-btn').nth(0).click();
   await expect(overview.locator('.micro-active-heading')).toHaveText(
-    /branch\s*Data size \(W\)/,
+    /branch\s*Warehouses/,
   );
   await overview.getByRole('radio', { name: /Live branches/ }).check();
 
@@ -174,11 +179,11 @@ test('shows operation sheet subtitle without repeating operation name in conditi
     'Persists uncommitted writes on a branch as an immutable commit snapshot.',
   );
 
-  // Condition plots show only the condition name, never repeating "commit".
+  // Condition plots show only the paper condition name, never repeating "commit".
   const plateBtns = sheet.locator('.micro-plate-btn');
   await expect(plateBtns).toHaveCount(2);
   await expect(plateBtns.nth(0)).toHaveText('Rows changed');
-  await expect(plateBtns.nth(1)).toHaveText('Data size (W)');
+  await expect(plateBtns.nth(1)).toHaveText('Warehouses');
   await expect(plateBtns.nth(0)).toHaveAttribute('aria-pressed', 'true');
 
   // Focused sweep table first column header shows only "Rows changed", never "commit", with condition description above it.
@@ -189,13 +194,13 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   const headers = table.getByRole('columnheader');
   await expect(headers.nth(0)).toHaveText('Rows changed');
 
-  // Switching condition plot to Data size updates the description, table, and URL hash cleanly.
+  // Switching condition plot to Warehouses updates the description, table, and URL hash cleanly.
   await plateBtns.nth(1).click();
   await expect(page).toHaveURL(/op=commit&cond=scale/);
   await expect(sheet.locator('.micro-sweep-desc')).toContainText(
-    'Data size (W). Commits 100 uncommitted row updates',
+    'Warehouses. Commits 100 uncommitted row updates',
   );
-  await expect(headers.nth(0)).toHaveText('Data size (W)');
+  await expect(headers.nth(0)).toHaveText('Warehouses');
   await expect(table).toContainText('W = 1');
   await expect(table).toContainText('W = 8');
 
@@ -205,17 +210,17 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   const branchSheet = view.locator('#micro-sheet-branch');
   await expect(
     branchSheet.getByRole('table').getByRole('columnheader').nth(0),
-  ).toHaveText('Data size (W)');
+  ).toHaveText('Warehouses');
   await expect(branchSheet.getByRole('table')).toContainText('12.5 ms');
   await expect(branchSheet.getByRole('table')).toContainText('+4 KB');
 
-  // Delete tab excludes non-paper delete:live and shows Concurrent deletion batch axis.
+  // Delete tab excludes non-paper delete:live and shows Branches deleted at once batch axis.
   await tablist.getByRole('tab', { name: 'delete', exact: true }).click();
   const deleteSheet = view.locator('#micro-sheet-delete');
   await expect(deleteSheet.locator('.micro-plate-btn')).toHaveCount(4);
   await expect(deleteSheet).not.toContainText('Live branches');
   await deleteSheet
-    .getByRole('button', { name: /Concurrent deletion/ })
+    .getByRole('button', { name: /Branches deleted at once/ })
     .click();
   await expect(deleteSheet).toContainText(
     'The time is the whole batch’s wall-clock time',
@@ -320,13 +325,10 @@ test('switches latency via segmented Median/Mean toggle and updates cells and op
   );
   await expect(sidebar).toContainText('Median latency10 ms');
   await expect(sidebar).toContainText('Mean latency20 ms');
-  await expect(view).toContainText('Plots always show Median latency.');
-  await expect(view.locator('.table-caption').first()).toContainText(
-    'Each cell shows mean latency and signed median storage overhead from one run.',
-  );
+  await expect(view).not.toContainText('Plots always show Median latency.');
   await page.keyboard.press('Escape');
 
-  // Three-run summary without individual latencies shows "No mean recorded" cleanly.
+  // Three-run summary without individual latencies shows "No mean recorded" cleanly, and plots follow Mean.
   await page.goto('/#microbench?op=branch&cond=live');
   const three = view.getByRole('button', {
     name: /Three-run DB, branch, live branches: 1/,
@@ -336,6 +338,9 @@ test('switches latency via segmented Median/Mean toggle and updates cells and op
   await expect(sidebar).toContainText('Mean latencyNot recorded');
   await expect(sidebar.locator('.ecdf')).toHaveCount(0);
   await selector.getByRole('button', { name: 'Mean', exact: true }).click();
+  await expect(view.locator('svg.micro-fig-svg').first()).toContainText(
+    'Mean latency',
+  );
   await expect(three).toContainText('No mean recorded');
   await expect(sidebar.locator('.reading')).toContainText('No mean recorded');
   await expect(sidebar.locator('.reading .status-chip')).toHaveCount(0);
@@ -406,9 +411,6 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
 
   await expect(view.locator('.micro-ext-badge')).toHaveText(
     'Leaderboard extension',
-  );
-  await expect(view.locator('.table-caption').first()).toContainText(
-    'Concurrent cells show median per-call latency and throughput (ops/s).',
   );
 
   const singleTable = view.getByRole('table', {

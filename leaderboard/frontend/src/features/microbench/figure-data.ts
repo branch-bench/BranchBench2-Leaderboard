@@ -16,6 +16,7 @@ import {
   paperAxisMetaByKey,
   type PaperAxisMeta,
 } from './operations';
+import { statisticOf, type Statistic } from './stats';
 
 export const MARKER_RADIUS_MIN = 2.5;
 export const MARKER_RADIUS_MAX = 6.5;
@@ -57,6 +58,7 @@ export interface Figure3Point {
 export interface Figure3PanelData {
   readonly axis: VerbAxis;
   readonly meta: PaperAxisMeta;
+  readonly statistic: Statistic;
   readonly series: readonly FigureSeries<Figure3Point>[];
   readonly omittedUnmeasuredStorage: number;
 }
@@ -69,6 +71,7 @@ export interface Figure4Point {
 
 export interface Figure4Data {
   readonly kValues: readonly number[];
+  readonly statistic: Statistic;
   readonly series: readonly FigureSeries<Figure4Point>[];
 }
 
@@ -187,16 +190,17 @@ interface TimedCondition {
   readonly measurement: Measurement;
 }
 
-/** The successful conditions of one column along an axis, in sweep order. Plots stay locked to the median. */
+/** The successful conditions of one column along an axis, in sweep order, using the selected latency statistic. */
 function timedConditions(
   column: SystemColumn,
   axis: VerbAxis,
   lookup: ReturnType<typeof measurementLookup>,
+  statistic: Statistic,
 ): readonly TimedCondition[] {
   return axis.values.flatMap((value, conditionIndex) => {
     const measurement = lookup(column, axis, value);
     if (!measurement || !isOkBranchPoint(measurement.point)) return [];
-    const latencySec = branchLatency(measurement.point).median;
+    const latencySec = statisticOf(branchLatency(measurement.point), statistic);
     return latencySec !== null && Number.isFinite(latencySec) && latencySec > 0
       ? [{ value, conditionIndex, latencySec, measurement }]
       : [];
@@ -223,14 +227,15 @@ const seriesOf = <Point>(
   );
 
 /**
- * Extract scatter-path series for one single-client branch axis.
- * Strictly locked to Median latency and signed median immediate storage overhead.
+ * Extract scatter-path series for one single-client branch axis using the selected latency statistic
+ * (median by default) and signed median immediate storage overhead.
  * Omits points where storage is unmeasured (never plots unmeasured storage at 0 B).
  */
 export function buildFigure3Panel(
   axis: VerbAxis,
   measurements: readonly Measurement[],
   columns: readonly SystemColumn[],
+  statistic: Statistic = 'median',
 ): Figure3PanelData {
   const meta = paperAxisMetaByKey(axisKey(axis));
   if (!meta || !isSingleClientPaperAxis(axis)) {
@@ -249,6 +254,7 @@ export function buildFigure3Panel(
         defaultValues: axis.values,
         defaultLabel: axis.label,
       },
+      statistic,
       series: [],
       omittedUnmeasuredStorage: 0,
     };
@@ -256,7 +262,7 @@ export function buildFigure3Panel(
 
   const lookup = measurementLookup(measurements);
   const timed = columns.map((column) =>
-    timedConditions(column, axis, lookup).map((condition) => ({
+    timedConditions(column, axis, lookup, statistic).map((condition) => ({
       ...condition,
       storageBytes: branchStorageMedian(
         condition.measurement.record,
@@ -267,6 +273,7 @@ export function buildFigure3Panel(
   return {
     axis,
     meta,
+    statistic,
     series: seriesOf(
       columns,
       timed.map((conditions) =>
@@ -293,22 +300,24 @@ export function buildFigure3Panel(
 }
 
 /**
- * Extract concurrent branch deletion (`delete:parallel`) series.
- * Strictly locked to Median batch wall-clock latency across timed repetitions.
+ * Extract concurrent branch deletion (`delete:parallel`) series using the selected batch wall-clock statistic
+ * (median by default) across timed repetitions.
  */
 export function buildFigure4Data(
   measurements: readonly Measurement[],
   columns: readonly SystemColumn[],
   grid: readonly VerbAxis[],
+  statistic: Statistic = 'median',
 ): Figure4Data {
   const axis = resolvePaperAxis(CONCURRENT_DELETE_AXIS.key, grid)!;
   const lookup = measurementLookup(measurements);
   return {
     kValues: axis.values,
+    statistic,
     series: seriesOf(
       columns,
       columns.map((column) =>
-        timedConditions(column, axis, lookup)
+        timedConditions(column, axis, lookup, statistic)
           .filter(({ value }) => value > 0)
           .map(({ value, latencySec, measurement }) => ({
             k: value,

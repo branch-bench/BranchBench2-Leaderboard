@@ -135,7 +135,7 @@ describe('Latency vs. storage overhead plots', () => {
     expect(seriesStyle(col('Neon'), 6).shape).toBe('cross');
   });
 
-  it('locks plots to Median latency, omits unmeasured storage, and keeps execution modes separate', () => {
+  it('defaults plots to Median latency, switches to Mean when selected, omits unmeasured storage, and keeps execution modes separate', () => {
     const skewedReps = Array.from({ length: 10 }, (_, idx) => ({
       status: 'OK',
       latency: idx < 9 ? 0.01 : 0.11,
@@ -238,6 +238,16 @@ describe('Latency vs. storage overhead plots', () => {
     expect(simSeries!.points[1]!.latencySec).toBeCloseTo(0.025);
     expect(simSeries!.points[1]!.storageBytes).toBe(65_536);
     expect(simSeries!.points[1]!.radius).toBeCloseTo(MARKER_RADIUS_MAX);
+
+    const meanPanel = buildFigure3Panel(
+      commitRowsAxis,
+      measurements,
+      columns,
+      'mean',
+    );
+    const meanSim = meanPanel.series.find((s) => !s.nativeOnly);
+    expect(meanSim!.points[0]!.latencySec).toBeCloseTo(0.02);
+    expect(meanSim!.points[1]!.latencySec).toBeCloseTo(0.08);
   });
 
   it('grows marker radius linearly with condition index along the axis', () => {
@@ -309,7 +319,7 @@ describe('Latency vs. storage overhead plots', () => {
 });
 
 describe('Concurrent branch deletion plot and shared latency scale', () => {
-  it('extracts delete:parallel locked to Median batch wall-clock time across series', () => {
+  it('extracts delete:parallel using Median by default and Mean when selected across series', () => {
     const skewedBatchReps = Array.from({ length: 10 }, (_, idx) => ({
       status: 'OK',
       latency: idx < 9 ? 0.12 : 1.12,
@@ -369,6 +379,15 @@ describe('Concurrent branch deletion plot and shared latency scale', () => {
     const simSeries = fig4.series.find((s) => !s.nativeOnly)!;
     expect(simSeries.points.map((p) => p.k)).toEqual([1, 8, 32]);
     expect(simSeries.points[1]!.latencySec).toBeCloseTo(0.12);
+
+    const fig4Mean = buildFigure4Data(
+      measurements,
+      columns,
+      fullPaperGrid,
+      'mean',
+    );
+    const simMean = fig4Mean.series.find((s) => !s.nativeOnly)!;
+    expect(simMean.points[1]!.latencySec).toBeCloseTo(0.22);
 
     const kScale = buildParallelKScale(fig4.kValues, [68, 600]);
     const yScale = buildLatencyScale(
@@ -454,7 +473,6 @@ describe('Concurrent branch deletion plot and shared latency scale', () => {
           createElement(SeriesLegend, {
             entries: legendEntries,
             showSizeKey: true,
-            medianNote: true,
           }),
           createElement(LatencyStoragePlot, {
             data: livePanel,
@@ -469,8 +487,8 @@ describe('Concurrent branch deletion plot and shared latency scale', () => {
       ),
     );
 
-    expect(html).toContain('Marker grows with condition');
-    expect(html).toContain('Plots always show Median latency.');
+    expect(html).toContain('Marker grows with the condition');
+    expect(html).not.toContain('Plots always show Median latency.');
     expect(html).toContain('>Storage Overhead<');
     expect(html).toContain('Branches deleted at once (log)');
     expect(html).toContain('+4 KB');
