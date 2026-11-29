@@ -19,8 +19,8 @@ import { axisNote, paperAxisMeta } from './operations';
 import { statisticOf, type Statistic } from './stats';
 import { sweepColumnHeads, sweepRows } from './sweep-model';
 
-const cellId = (measurement: Measurement) =>
-  `micro-cell-${encodeURIComponent(sourceKey(measurement))}`;
+const cellId = (scrollKey: string, measurement: Measurement) =>
+  `micro-cell-${scrollKey}-${encodeURIComponent(sourceKey(measurement))}`;
 
 /** What one cell prints: the latency over the storage overhead, or the state of a condition without a latency. */
 function MeasurementReading({
@@ -134,7 +134,7 @@ export function SweepHeatmap({
         }
         renderCell={(cell, open) => (
           <MatrixCell
-            id={cellId(cell.subject)}
+            id={cellId(scrollKey, cell.subject)}
             fastest={cell.kind === 'value' && cell.fastest}
             selected={open}
             onOpen={(opener) => onOpen(cell.subject, opener)}

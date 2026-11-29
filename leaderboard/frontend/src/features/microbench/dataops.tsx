@@ -1,3 +1,4 @@
+import { clsx } from 'clsx';
 import { Disclosure } from '../../components/disclosure';
 import {
   EvidenceDrawer,
@@ -7,24 +8,27 @@ import {
   ReadingValue,
 } from '../../components/evidence-drawer';
 import { Heatmap } from '../../components/heatmap';
+import { Ramp } from '../../components/marks';
 import { MetaGrid } from '../../components/meta';
-import { OutcomeStatus } from '../../components/status';
+import { OutcomeMark, OutcomeStatus } from '../../components/status';
 import { fmt } from '../../domain/format';
 import {
   DATA_OPERATIONS,
   dataLatency,
   dataOpsColumns,
-  dataOpsGroups,
   dataOpsKey,
+  dataOpsLanes,
   dataStorage,
   dataThroughput,
   isThroughputPoint,
   type DataOperation,
+  type DataOpsLane,
   type DataOpsMeasurement,
   type DataOpsPoint,
   type DataOpsRecord,
 } from './dataops-model';
 import { LatencyEvidence } from './evidence';
+import { systemSeriesColor } from './figure-data';
 import { count, latencyParts, latencyText, storageText } from './format';
 import { MatrixCell, SystemHead } from './matrix-cell';
 import { STATISTICS, statisticOf, type Statistic } from './stats';
@@ -225,7 +229,110 @@ function PointReading({
   );
 }
 
-/** The extension lane beside the paper's branch operations: one column per system, one row per operation and client count. */
+/** Compact horizontal bar comparison for one Data ops lane (latency for single client, throughput for concurrent). */
+function LaneComparisonBars({
+  lane,
+  columns,
+  onOpen,
+}: {
+  lane: DataOpsLane;
+  columns: readonly DataOpsRecord[];
+  onOpen: (measurement: DataOpsMeasurement, opener: HTMLButtonElement) => void;
+}) {
+  if (!lane.bars.some((row) => row.entries.length > 0)) return null;
+  return (
+    <div className="dataops-chart-plate">
+      <div className="dataops-chart-head">
+        <span className="dataops-chart-metric">{lane.metricLabel}</span>
+        <ul className="dataops-chart-legend" aria-label="Systems">
+          {columns.map((record, index) => (
+            <li key={record.source} className="dataops-legend-item">
+              <span
+                className="dataops-legend-dot"
+                style={{
+                  backgroundColor: systemSeriesColor(record.system, index),
+                }}
+                aria-hidden="true"
+              />
+              <span>{record.system}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="dataops-bar-groups">
+        {lane.bars.map((row) => (
+          <div key={row.key} className="dataops-bar-group">
+            <span className="dataops-bar-op">{row.label}</span>
+            <div className="dataops-bar-stack">
+              {row.entries.map((entry) => {
+                const valueText = entry.zeroSuccess
+                  ? 'Failed'
+                  : lane.kind === 'concurrent'
+                    ? throughputText(entry.value)
+                    : latencyText(entry.value);
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className="dataops-bar-btn"
+                    onClick={(event) =>
+                      onOpen(entry.measurement, event.currentTarget)
+                    }
+                  >
+                    <span className="dataops-bar-sys">
+                      {entry.system}
+                      <span className="sr-only"> ({row.label})</span>
+                    </span>
+                    <span className="dataops-bar-track" aria-hidden="true">
+                      {entry.value !== null && entry.fraction > 0 && (
+                        <span
+                          className={clsx(
+                            'dataops-bar-fill',
+                            entry.failed > 0 && 'is-partial',
+                          )}
+                          style={{
+                            width: `${(entry.fraction * 100).toFixed(1)}%`,
+                            backgroundColor: systemSeriesColor(
+                              entry.system,
+                              entry.columnIndex,
+                            ),
+                          }}
+                        />
+                      )}
+                    </span>
+                    <span
+                      className={clsx(
+                        'dataops-bar-val',
+                        entry.zeroSuccess && 'is-fail',
+                      )}
+                    >
+                      {entry.zeroSuccess ? (
+                        <>
+                          <OutcomeMark /> Failed
+                        </>
+                      ) : (
+                        <>
+                          {valueText}
+                          {entry.failed > 0 && (
+                            <span className="dataops-bar-warn">
+                              ({fmt(entry.failed)} failed)
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The extension lane beside the paper's branch operations: split side-by-side single-client and concurrent lanes. */
 export function DataOperations({
   records,
   statistic,
@@ -265,6 +372,22 @@ export function DataOperations({
       </div>
     );
   }
+  const lanes = dataOpsLanes(columns, statistic);
+  const heatmapColumns = columns.map((record) => ({
+    key: record.source,
+    head: (
+      <SystemHead system={record.system}>
+        v{record.version}
+        {columns.filter((other) => other.system === record.system).length > 1
+          ? `, ${record.machine}, ${record.date}`
+          : ''}
+        {shared
+          ? ''
+          : `, ${fmt(record.workload.calls_per_client)} calls per client, range ${fmt(record.workload.range_size)}`}
+      </SystemHead>
+    ),
+  }));
+
   return (
     <section className="micro-heatmap data-operations" id="data-operations">
       <div className="micro-sheet-head">
@@ -272,8 +395,8 @@ export function DataOperations({
           <h2 id="data-operations-title">Point and range data operations</h2>
           <p className="micro-op-desc">
             SQL reads and updates measured outside the eight branch operations.
-            Single-client cells report per-call latency and storage overhead;
-            multi-client cells report per-call latency and throughput (ops/s).
+            Single-client runs report per-call latency and storage overhead;
+            concurrent runs report per-call latency and throughput (ops/s).
           </p>
           {shared ? (
             <p className="micro-source">
@@ -290,43 +413,90 @@ export function DataOperations({
           )}
         </div>
       </div>
-      <Heatmap
-        variant="matrix"
-        regionLabel={`Point and range data operations: ${statistic} latency`}
-        remember={{ group: 'micro-all', key: 'data-operations' }}
-        aria-labelledby="data-operations-title"
-        widths={{ head: 11.5, column: columns.length <= 3 ? 11.5 : 10.5 }}
-        corner="Clients"
-        columns={columns.map((record) => ({
-          key: record.source,
-          head: (
-            <SystemHead system={record.system}>
-              v{record.version}
-              {columns.filter((other) => other.system === record.system)
-                .length > 1
-                ? `, ${record.machine}, ${record.date}`
-                : ''}
-              {shared
-                ? ''
-                : `, ${fmt(record.workload.calls_per_client)} calls per client, range ${fmt(record.workload.range_size)}`}
-            </SystemHead>
-          ),
-        }))}
-        groups={dataOpsGroups(columns, statistic)}
-        isSelected={(measurement) =>
-          selected !== null && dataOpsKey(selected) === dataOpsKey(measurement)
-        }
-        renderCell={(cell, open) => (
-          <MatrixCell
-            id={cellId(cell.subject)}
-            fastest={cell.kind === 'value' && cell.fastest}
-            selected={open}
-            onOpen={(opener) => onOpen(cell.subject, opener)}
-          >
-            <PointReading measurement={cell.subject} statistic={statistic} />
-          </MatrixCell>
+
+      <div
+        className={clsx(
+          'dataops-split',
+          lanes.length > 1 ? 'is-dual' : 'is-single',
         )}
-      />
+      >
+        {lanes.map((lane) => {
+          const headingId = `dataops-lane-${lane.kind}`;
+          return (
+            <section
+              key={lane.kind}
+              className="dataops-lane"
+              aria-labelledby={headingId}
+            >
+              <div className="dataops-lane-head">
+                <h3 id={headingId}>
+                  <span>{lane.title}</span>
+                  <span className="dataops-lane-badge">
+                    {lane.clientsLabel}
+                  </span>
+                </h3>
+                <p className="dataops-lane-sub">{lane.subtitle}</p>
+              </div>
+
+              <LaneComparisonBars
+                lane={lane}
+                columns={columns}
+                onOpen={onOpen}
+              />
+
+              <Heatmap
+                variant="matrix"
+                regionLabel={`${lane.title} data operations: ${statistic} latency`}
+                remember={{
+                  group: 'micro-dataops',
+                  key: `dataops-${lane.kind}`,
+                }}
+                aria-labelledby={headingId}
+                widths={{
+                  head: 9.5,
+                  column: columns.length <= 2 ? 11.5 : 10,
+                }}
+                corner={lane.corner}
+                columns={heatmapColumns}
+                groups={lane.groups}
+                isSelected={(measurement) =>
+                  selected !== null &&
+                  dataOpsKey(selected) === dataOpsKey(measurement)
+                }
+                renderCell={(cell, open) => (
+                  <MatrixCell
+                    id={cellId(cell.subject)}
+                    fastest={cell.kind === 'value' && cell.fastest}
+                    selected={open}
+                    onOpen={(opener) => onOpen(cell.subject, opener)}
+                  >
+                    <PointReading
+                      measurement={cell.subject}
+                      statistic={statistic}
+                    />
+                  </MatrixCell>
+                )}
+              />
+            </section>
+          );
+        })}
+      </div>
+
+      <div className="key micro-key" aria-label="Key">
+        <p>
+          <Ramp /> Darker is faster within each row and matching workload (only
+          runs with zero failed calls compete).
+        </p>
+        <p>
+          <span className="na-chip" aria-hidden="true" />
+          <OutcomeMark /> Failed (no call succeeded)
+        </p>
+        <p>
+          <span className="dataops-partial-key">N failed</span> Partial failure
+          (excluded from fastest-run shading)
+        </p>
+        <p>— Not recorded</p>
+      </div>
     </section>
   );
 }

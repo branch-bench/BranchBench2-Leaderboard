@@ -17,20 +17,45 @@ export const isBranchOperation = (value?: string): value is BranchOperation =>
 export const OPERATION_DESCRIPTIONS: Readonly<Record<BranchOperation, string>> =
   {
     branch:
-      'Creates a new branch from a target commit. Sweeps warehouse scale, source commit age, and live branch count.',
+      'Creates a new branch from a target state and completes once it can serve a query.',
     commit:
-      'Persists uncommitted writes as a new snapshot. Sweeps changed row count and warehouse scale.',
+      'Persists uncommitted writes on a branch as an immutable commit snapshot.',
     reset:
-      'Rewinds a branch head back to an earlier commit. Sweeps rows written past the target and warehouse scale.',
-    diff: 'Computes row-level changes between two commits. Sweeps changed row count and warehouse scale.',
+      'Moves a branch head back to an earlier commit, discarding later writes on that branch.',
+    diff: 'Compares two states directly and returns schema and row-level differences.',
     merge:
-      'Combines two diverged branches into one history. Sweeps changed rows per side, warehouse scale, and conflicting row share.',
+      'Performs a three-way merge of two diverged branches against their common ancestor.',
     rebase:
-      'Replays branch commits onto an updated base commit. Sweeps changed rows, branch commit depth, and warehouse scale.',
+      'Moves a branch onto an updated base commit by replaying or applying its changes.',
     revert:
-      'Applies an inverse commit to undo an earlier change. Sweeps reverted row count and warehouse scale.',
+      'Applies a new inverse commit to undo an earlier commit while preserving history.',
     delete:
-      'Removes a branch and reclaims its state. Sweeps warehouse scale, branch commit depth, written rows, and concurrent deletions.',
+      'Removes a branch reference and reclaims unreferenced storage per retention rules.',
+  };
+
+/** Two-to-three-word plain-English gloss shown inside each Overview operation strip card. */
+export const OPERATION_GLOSSES: Readonly<Record<BranchOperation, string>> = {
+  branch: 'Forks a new state',
+  commit: 'Saves snapshot',
+  reset: 'Rewinds head',
+  diff: 'Compares states',
+  merge: '3-way combines',
+  rebase: 'Replays onto base',
+  revert: 'Undoes a commit',
+  delete: 'Removes branch',
+};
+
+/** Default headline sweep for each of the eight branch operations on Overview. */
+export const OVERVIEW_DEFAULT_KEYS: Readonly<Record<BranchOperation, string>> =
+  {
+    branch: 'branch:live',
+    commit: 'commit:rows',
+    reset: 'reset:distance',
+    diff: 'diff:rows',
+    merge: 'merge:scale',
+    rebase: 'rebase:commits',
+    revert: 'revert:rows',
+    delete: 'delete:commits',
   };
 
 /** Storage scopes accepted in microbenchmark verbs and dataops evidence. */
@@ -50,6 +75,8 @@ export interface PaperAxisMeta {
   readonly conditionLabel: string;
   /** Clean title shown in plot headers and focused sweep table column headers (without repeating the operation). */
   readonly titleLabel: string;
+  /** Compact one-line summary shown inside condition radio selector cards. */
+  readonly shortDescription: string;
   /** Plain-English explanation of what this sweep varies and holds constant. */
   readonly description: string;
   /** Coarse condition family used to preserve context when switching between operation tabs. */
@@ -78,6 +105,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: 'Scales DB across warehouses W (1 live branch).',
     description:
       'Creates a branch from head as database size grows across CH-benCHmark warehouses W (1 live branch).',
     family: 'scale',
@@ -90,9 +118,10 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     verb: 'branch',
     name: 'age',
     conditionLabel: 'behind head',
-    titleLabel: 'Source commit age',
+    titleLabel: 'Commits behind head',
+    shortDescription: 'Forks 0 to 128 commits behind head (W\u00a0=\u00a01).',
     description:
-      'Creates a branch from a commit 0 to 128 commits behind head, where 0 is head (W = 1).',
+      'Creates a branch from a commit 0 to 128 commits behind head, where 0 is head (W\u00a0=\u00a01).',
     family: 'commits',
     kind: 'single-client',
     defaultValues: POW2_WITH_ZERO,
@@ -104,8 +133,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'live',
     conditionLabel: 'live branches',
     titleLabel: 'Live branches',
+    shortDescription: '1 to 128 existing branches on the DB (W\u00a0=\u00a01).',
     description:
-      'Creates a branch while 1 to 128 live branches already exist on the database (W = 1).',
+      'Creates a branch while 1 to 128 live branches already exist on the database (W\u00a0=\u00a01).',
     family: 'branches',
     kind: 'single-client',
     defaultValues: POW2,
@@ -117,8 +147,10 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'rows',
     conditionLabel: 'rows changed',
     titleLabel: 'Rows changed',
+    shortDescription:
+      '1 to 10,000 updated rows in one commit (W\u00a0=\u00a01).',
     description:
-      'Commits 1 to 10,000 uncommitted row updates on a branch in one snapshot (W = 1).',
+      'Commits 1 to 10,000 uncommitted row updates on a branch in one snapshot (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: ROWS,
@@ -130,6 +162,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: '100 updated rows as warehouse scale W grows.',
     description:
       'Commits 100 uncommitted row updates as database size grows across CH-benCHmark warehouses W.',
     family: 'scale',
@@ -143,8 +176,10 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'rows',
     conditionLabel: 'rows changed',
     titleLabel: 'Rows changed',
+    shortDescription:
+      '1 to 10,000 changed rows between states (W\u00a0=\u00a01).',
     description:
-      'Computes the row-level diff between two commits for 1 to 10,000 changed rows (W = 1).',
+      'Computes the row-level diff between two commits for 1 to 10,000 changed rows (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: ROWS,
@@ -156,6 +191,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: '100 changed rows as warehouse scale W grows.',
     description:
       'Computes the row-level diff for 100 changed rows as CH-benCHmark warehouse scale W grows.',
     family: 'scale',
@@ -169,8 +205,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'rows',
     conditionLabel: 'rows changed per side',
     titleLabel: 'Rows changed per side',
+    shortDescription: '1 to 10,000 disjoint rows per side (W\u00a0=\u00a01).',
     description:
-      'Merges two diverged branches with 1 to 10,000 disjoint changed rows per side (W = 1).',
+      'Merges two diverged branches with 1 to 10,000 disjoint changed rows per side (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: ROWS,
@@ -182,6 +219,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: '100 disjoint rows/side as warehouse scale W grows.',
     description:
       'Merges two diverged branches (100 disjoint rows per side) as warehouse scale W grows.',
     family: 'scale',
@@ -195,8 +233,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'conflict',
     conditionLabel: 'share of conflicting rows',
     titleLabel: 'Conflicting rows',
+    shortDescription: '0% to 100% conflict share (1,000 rows/side).',
     description:
-      'Merges two branches (1,000 rows per side) as the share of conflicting rows rises from 0% to 100% (W = 1).',
+      'Merges two branches (1,000 rows per side) as the share of conflicting rows rises from 0% to 100% (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: CONFLICTS,
@@ -208,8 +247,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'rows',
     conditionLabel: 'rows changed',
     titleLabel: 'Rows changed',
+    shortDescription: '1 to 10,000 rows on 1-commit branch (W\u00a0=\u00a01).',
     description:
-      'Replays a 1-commit branch onto an updated base (100 upstream rows) for 1 to 10,000 branch rows (W = 1).',
+      'Replays a 1-commit branch onto an updated base (100 upstream rows) for 1 to 10,000 branch rows (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: ROWS,
@@ -221,8 +261,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'commits',
     conditionLabel: 'commits',
     titleLabel: 'Commits on branch',
+    shortDescription: '1,000 rows across 1 to 128 commits (W\u00a0=\u00a01).',
     description:
-      'Replays 1,000 changed rows across 1 to 128 branch commits onto an updated base (W = 1).',
+      'Replays 1,000 changed rows across 1 to 128 branch commits onto an updated base (W\u00a0=\u00a01).',
     family: 'commits',
     kind: 'single-client',
     defaultValues: POW2,
@@ -234,6 +275,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: '100 changed rows as warehouse scale W grows.',
     description:
       'Replays a 1-commit branch (100 changed rows) onto an updated base as warehouse scale W grows.',
     family: 'scale',
@@ -247,8 +289,10 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'distance',
     conditionLabel: 'rows past target',
     titleLabel: 'Rows past target',
+    shortDescription:
+      '1 to 10,000 rows written after target (W\u00a0=\u00a01).',
     description:
-      'Rewinds a branch head back past 1 to 10,000 rows written after the target commit (W = 1).',
+      'Rewinds a branch head back past 1 to 10,000 rows written after the target commit (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: ROWS,
@@ -260,6 +304,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: 'Rewinds 100 rows as warehouse scale W grows.',
     description:
       'Rewinds a branch head past 100 written rows as CH-benCHmark warehouse scale W grows.',
     family: 'scale',
@@ -273,8 +318,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'rows',
     conditionLabel: 'rows reverted',
     titleLabel: 'Rows reverted',
+    shortDescription: 'Undoes 1 to 10,000 rows in commit (W\u00a0=\u00a01).',
     description:
-      'Applies an inverse commit to undo an earlier commit changing 1 to 10,000 rows (W = 1).',
+      'Applies an inverse commit to undo an earlier commit changing 1 to 10,000 rows (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: ROWS,
@@ -286,6 +332,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: 'Undoes 100 rows as warehouse scale W grows.',
     description:
       'Applies an inverse commit to undo a 100-row commit as CH-benCHmark warehouse scale W grows.',
     family: 'scale',
@@ -299,6 +346,7 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Data size (W)',
+    shortDescription: '1 commit and 100 rows as scale W grows.',
     description:
       'Deletes a branch holding 1 commit and 100 written rows as CH-benCHmark warehouse scale W grows.',
     family: 'scale',
@@ -312,8 +360,9 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'commits',
     conditionLabel: 'commits',
     titleLabel: 'Commits on branch',
+    shortDescription: '0 to 128 commits before delete (W\u00a0=\u00a01).',
     description:
-      'Deletes a branch after writing 0 to 128 commits on it before removal (W = 1).',
+      'Deletes a branch after writing 0 to 128 commits on it before removal (W\u00a0=\u00a01).',
     family: 'commits',
     kind: 'single-client',
     defaultValues: POW2_WITH_ZERO,
@@ -325,8 +374,10 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'written',
     conditionLabel: 'rows written',
     titleLabel: 'Rows written',
+    shortDescription:
+      '0 to 100,000 rows written before delete (W\u00a0=\u00a01).',
     description:
-      'Deletes a branch after writing 0 to 100,000 rows on it before removal (W = 1).',
+      'Deletes a branch after writing 0 to 100,000 rows on it before removal (W\u00a0=\u00a01).',
     family: 'rows',
     kind: 'single-client',
     defaultValues: WRITTEN,
@@ -341,6 +392,7 @@ export const CONCURRENT_DELETE_AXIS: PaperAxisMeta = {
   name: 'parallel',
   conditionLabel: 'branches deleted at once',
   titleLabel: 'Concurrent deletion',
+  shortDescription: 'Deletes k = 1 to 32 branches at once (batch time).',
   description:
     'Deletes 1 to 32 branches at once (one client per branch, 1 commit and 100 rows each at W = 1), timing whole-batch completion.',
   family: 'branches',
@@ -401,6 +453,26 @@ export const operationAxesMeta = (
   operation: BranchOperation,
 ): readonly PaperAxisMeta[] =>
   PAPER_BRANCH_AXES.filter((axis) => axis.verb === operation);
+
+const HIGHLIGHTED_KEY_SET: ReadonlySet<string> = new Set(
+  FIGURE_3_HIGHLIGHTED_KEYS,
+);
+
+/** Axes of one operation ordered for Overview radio cards: headline sweep first, then highlighted sweeps, then single-client sweeps, then concurrent. */
+export const overviewOperationAxes = (
+  operation: BranchOperation,
+): readonly PaperAxisMeta[] => {
+  const headline = OVERVIEW_DEFAULT_KEYS[operation];
+  const rank = (axis: PaperAxisMeta) =>
+    axis.key === headline
+      ? 0
+      : HIGHLIGHTED_KEY_SET.has(axis.key)
+        ? 1
+        : axis.kind === 'single-client'
+          ? 2
+          : 3;
+  return [...operationAxesMeta(operation)].sort((a, b) => rank(a) - rank(b));
+};
 
 /** Choose the best matching condition when switching to a new operation tab. */
 export function matchOperationCondition(

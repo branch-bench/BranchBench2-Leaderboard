@@ -14,10 +14,11 @@ import { sourceKey, type Measurement } from './model';
 import {
   axisKey,
   CONCURRENT_DELETE_AXIS,
-  FIGURE_3_HIGHLIGHTED_KEYS,
   isBranchOperation,
   matchOperationCondition,
   operationAxesMeta,
+  OVERVIEW_DEFAULT_KEYS,
+  paperAxisMetaByKey,
 } from './operations';
 import { OperationSheet, OverviewSheet } from './sheets';
 import { STATISTICS, type Statistic } from './stats';
@@ -89,8 +90,7 @@ export function MicrobenchView() {
         ? operation
         : '';
   const overviewKey =
-    FIGURE_3_HIGHLIGHTED_KEYS.find((key) => key === condition) ??
-    FIGURE_3_HIGHLIGHTED_KEYS[0];
+    paperAxisMetaByKey(condition)?.key ?? OVERVIEW_DEFAULT_KEYS.branch;
   const operationAxis =
     activeTab === '' || activeTab === 'data'
       ? null
@@ -160,17 +160,38 @@ export function MicrobenchView() {
     >
       <div className="micro-table-tools">
         <div className="micro-intro-copy">
-          <p className="table-caption">
-            Each cell shows {statistic} latency and signed median storage
-            overhead from one run. Select a cell for evidence and raw JSON.
-          </p>
-          <p className="micro-source">
-            Source: verified branch-operation records from the pinned
-            BranchBench2 engine ·{' '}
-            <a className="micro-inline-link" href="#methodology">
-              Measurement rules
-            </a>
-          </p>
+          {activeTab === 'data' ? (
+            <>
+              <p className="table-caption">
+                Single-client cells show {statistic} per-call latency and
+                storage overhead. Concurrent cells show {statistic} per-call
+                latency and throughput (ops/s). Select a cell for evidence and
+                raw JSON.
+              </p>
+              <p className="micro-source">
+                <span className="micro-ext-badge">Leaderboard extension</span>{' '}
+                Source: verified SQL data-operation records from the pinned
+                BranchBench2 engine ·{' '}
+                <a className="micro-inline-link" href="#methodology">
+                  Measurement rules
+                </a>
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="table-caption">
+                Each cell shows {statistic} latency and signed median storage
+                overhead from one run. Select a cell for evidence and raw JSON.
+              </p>
+              <p className="micro-source">
+                Source: verified branch-operation records from the pinned
+                BranchBench2 engine ·{' '}
+                <a className="micro-inline-link" href="#methodology">
+                  Measurement rules
+                </a>
+              </p>
+            </>
+          )}
         </div>
         <div className="micro-table-actions">
           <div className="micro-statistic">

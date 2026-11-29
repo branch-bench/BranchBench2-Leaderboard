@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VerbPoint, VerbRecord } from '../macrobench/types';
-import { dataOpsGroups, type DataOpsRecord } from './dataops-model';
+import { dataOpsLanes, type DataOpsRecord } from './dataops-model';
 import { columnsFor, measurementsFor, type VerbAxis } from './model';
 import {
   sharedProtocolSummary,
@@ -211,32 +211,50 @@ describe('data operations table', () => {
     latency: p50 === null ? null : { n: successful, p50 },
   });
 
-  it('groups rows by operation and keeps failed and absent points off the scale', () => {
-    const groups = dataOpsGroups(
+  it('splits single-client and concurrent lanes and keeps failed, partial-failure, and absent points off the heat scale', () => {
+    const lanes = dataOpsLanes(
       [
         dataRecord('Alpha', [
           point('point_read', 1, 50, 0.001),
           point('point_read', 4, 0, null),
+          point('range_update', 4, 150, 0.0005),
         ]),
-        dataRecord('Beta', [point('point_read', 1, 50, 0.004)]),
+        dataRecord('Beta', [
+          point('point_read', 1, 50, 0.004),
+          point('range_update', 4, 200, 0.008),
+        ]),
       ],
       'median',
     );
-    expect(groups.map((group) => [group.key, group.heading])).toEqual([
+    expect(lanes.map((lane) => [lane.kind, lane.clientsLabel])).toEqual([
+      ['single', '1 client'],
+      ['concurrent', '4 clients'],
+    ]);
+
+    const [singleLane, concurrentLane] = lanes;
+    expect(
+      singleLane!.groups[0]!.rows.map((row) => [row.key, row.head]),
+    ).toEqual([
       ['point_read', 'Point read'],
       ['range_update', 'Range update'],
     ]);
-    const [single, several] = groups[0]!.rows;
-    expect([single!.key, single!.head]).toEqual(['1', '1 client']);
-    expect(single!.cells).toMatchObject([
+    expect(singleLane!.groups[0]!.rows[0]!.cells).toMatchObject([
       { kind: 'value', level: 5, fastest: true },
       { kind: 'value', level: 1, fastest: false },
     ]);
-    expect([several!.key, several!.head]).toEqual(['4', '4 clients']);
-    expect(several!.cells).toMatchObject([{ kind: 'na' }, { kind: 'missing' }]);
-    expect(groups[1]!.rows[0]!.cells).toEqual([
+    expect(singleLane!.groups[0]!.rows[1]!.cells).toEqual([
       { kind: 'missing' },
       { kind: 'missing' },
+    ]);
+
+    expect(concurrentLane!.groups[0]!.rows[0]!.cells).toMatchObject([
+      { kind: 'na' },
+      { kind: 'missing' },
+    ]);
+    // Alpha had 50 failed calls on range_update at 4 clients, so it must not receive fastest-run shading.
+    expect(concurrentLane!.groups[0]!.rows[1]!.cells).toMatchObject([
+      { kind: 'value', level: undefined, fastest: false },
+      { kind: 'value', level: undefined, fastest: false },
     ]);
   });
 });

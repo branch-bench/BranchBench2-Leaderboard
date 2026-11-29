@@ -56,47 +56,81 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
     /Figure 3|Figure 4|§5\.3|§4\.2|microbench\.verbs|delete:parallel|delete:live|1 → 10k|1 → 128/,
   );
 
-  // Overview renders the 6 key sweeps with shared Y-axis and live active-sweep explanation in the header.
+  // Overview renders all 8 operations in a 1x8 strip with plain-English glosses and an equal-height focus stage.
   const overview = view.locator('#micro-overview');
   await expect(overview.locator('.micro-active-heading')).toHaveText(
     /branch\s*Live branches/,
   );
   await expect(
-    overview.locator('.micro-sheet-head-live .micro-op-desc'),
-  ).toContainText('live branches already exist on the database');
+    overview.locator('.micro-atlas-op-head .micro-op-desc'),
+  ).toContainText('Creates a new branch from a target state');
   const grid = view.locator('#micro-tradeoff-grid');
-  await expect(grid.locator('figure.micro-plate')).toHaveCount(6);
-  await expect(grid.locator('figure.micro-plate').nth(0)).toHaveClass(
+  await expect(grid.locator('figure.micro-mini-plate')).toHaveCount(8);
+  await expect(grid.locator('figure.micro-mini-plate').nth(0)).toHaveClass(
     /\bis-active\b/,
   );
-  await grid.locator('.micro-plate-btn').nth(1).click();
-  await expect(grid.locator('figure.micro-plate').nth(1)).toHaveClass(
-    /\bis-active\b/,
+  await expect(grid.locator('figure.micro-mini-plate').nth(0)).toContainText(
+    'Forks a new state',
   );
+  await expect(grid.locator('figure.micro-mini-plate').nth(7)).toContainText(
+    'Removes branch',
+  );
+
+  // Focus Stage graph column and heatmap column keep equal height across 8-row and 4-row sweeps.
+  const expectEqualStageColumns = async () => {
+    const graphBox = await overview
+      .locator('.micro-atlas-graph-col')
+      .boundingBox();
+    const tableBox = await overview
+      .locator('.micro-atlas-table-col')
+      .boundingBox();
+    expect(graphBox).not.toBeNull();
+    expect(tableBox).not.toBeNull();
+    expect(Math.abs(graphBox!.height - tableBox!.height)).toBeLessThanOrEqual(
+      1,
+    );
+  };
+  await expectEqualStageColumns();
+
+  // Native radio condition cards switch conditions cleanly using "Commits behind head" wording.
+  const behindHeadRadio = overview.getByRole('radio', {
+    name: /Commits behind head/,
+  });
+  await behindHeadRadio.check();
   await expect(overview.locator('.micro-active-heading')).toHaveText(
-    /branch\s*Source commit age/,
+    /branch\s*Commits behind head/,
+  );
+  await expect(overview.locator('.micro-atlas-plot-desc')).toContainText(
+    'commits behind head',
+  );
+  await expect(overview).not.toContainText('Source commit age');
+
+  // Switching to a 4-row sweep (Data size W) still keeps equal column height.
+  await overview.getByRole('radio', { name: /Data size \(W\)/ }).check();
+  await expectEqualStageColumns();
+
+  // Switching to another operation and back remembers the last chosen condition for branch.
+  await grid.locator('.micro-mini-btn').nth(1).click();
+  await expect(overview.locator('.micro-active-heading')).toHaveText(
+    /commit\s*Rows changed/,
   );
   await expect(
-    overview.locator('.micro-sheet-head-live .micro-op-desc'),
-  ).toContainText('commits behind head');
-  await grid.locator('.micro-plate-btn').nth(0).click();
-  const panelSvgs = grid.locator('svg.micro-fig-svg');
-  const ticksOf = (index: number) =>
-    panelSvgs
-      .nth(index)
-      .locator('text.micro-fig-tick[x="51"]')
-      .allTextContents();
-  const panelATicks = await ticksOf(0);
-  const panelBTicks = await ticksOf(1);
-  expect(panelATicks).toEqual(panelBTicks);
-  expect(panelATicks).toContain('1 s');
+    overview.locator('.micro-atlas-op-head .micro-op-desc'),
+  ).toContainText('Persists uncommitted writes on a branch');
+  await grid.locator('.micro-mini-btn').nth(0).click();
+  await expect(overview.locator('.micro-active-heading')).toHaveText(
+    /branch\s*Data size \(W\)/,
+  );
+  await overview.getByRole('radio', { name: /Live branches/ }).check();
 
-  // Roving tabindex on SVG markers works with ArrowRight and Escape.
-  const firstSvg = panelSvgs.first();
-  await expect(firstSvg.locator('.micro-fig-marker[tabindex="0"]')).toHaveCount(
+  // Roving tabindex on SVG markers inside the focus plot works with ArrowRight and Escape.
+  const focusSvg = overview.locator(
+    '.micro-atlas-plot-plate svg.micro-fig-svg',
+  );
+  await expect(focusSvg.locator('.micro-fig-marker[tabindex="0"]')).toHaveCount(
     1,
   );
-  const markers = firstSvg.locator('.micro-fig-marker');
+  const markers = focusSvg.locator('.micro-fig-marker');
   await markers.nth(0).focus();
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
@@ -137,7 +171,7 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   const sheet = view.locator('#micro-sheet-commit');
   await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('commit');
   await expect(sheet.locator('.micro-op-desc')).toContainText(
-    'Persists uncommitted writes as a new snapshot.',
+    'Persists uncommitted writes on a branch as an immutable commit snapshot.',
   );
 
   // Condition plots show only the condition name, never repeating "commit".
@@ -370,32 +404,54 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
     .click();
   await expect(page).toHaveURL(/op=data/);
 
-  const table = view.getByRole('table', {
-    name: 'Point and range data operations',
+  await expect(view.locator('.micro-ext-badge')).toHaveText(
+    'Leaderboard extension',
+  );
+  await expect(view.locator('.table-caption').first()).toContainText(
+    'Concurrent cells show median per-call latency and throughput (ops/s).',
+  );
+
+  const singleTable = view.getByRole('table', {
+    name: /Single client/,
   });
+  const concurrentTable = view.getByRole('table', {
+    name: /Concurrent clients/,
+  });
+  await expect(singleTable).toBeVisible();
+  await expect(concurrentTable).toBeVisible();
+  await expect(view.locator('.dataops-chart-plate')).toHaveCount(2);
+
   for (const operation of [
     'Point read',
     'Range read',
     'Point update',
     'Range update',
-  ])
+  ]) {
     await expect(
-      table.getByRole('rowgroup', { name: operation }),
+      singleTable.getByRole('rowheader', { name: operation }),
     ).toBeVisible();
+    await expect(
+      concurrentTable.getByRole('rowheader', { name: operation }),
+    ).toBeVisible();
+  }
   const sidebar = page.locator('.pair.ev.micro-evidence');
-  const cell = (operation: string, clients: string) =>
-    table.getByRole('button', {
-      name: new RegExp(`Dolt, ${operation}, ${clients}\\.`),
+  const singleCell = (operation: string) =>
+    singleTable.getByRole('button', {
+      name: new RegExp(`Dolt, ${operation}, 1 client\\.`),
+    });
+  const concurrentCell = (operation: string) =>
+    concurrentTable.getByRole('button', {
+      name: new RegExp(`Dolt, ${operation}, 4 clients\\.`),
     });
   await expect(view.locator('#data-operations')).toContainText(
     'The columns ran different workloads.',
   );
   await expect(
-    table.getByRole('columnheader', { name: /Doltgres/ }),
+    singleTable.getByRole('columnheader', { name: /Doltgres/ }),
   ).toContainText('50 calls per client, range 10');
 
   // 101 identical samples draw one step with one latency label.
-  await table
+  await singleTable
     .getByRole('button', { name: /Doltgres, Point read, 1 client\./ })
     .click();
   await expect(
@@ -407,16 +463,16 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
   await page.keyboard.press('Escape');
 
   // 100 samples: measurement note, zero ECDF.
-  await cell('Point read', '1 client').click();
+  await singleCell('Point read').click();
   await expect(sidebar).toContainText('Timed calls, successful100');
   await expect(sidebar).toContainText('This cell has 100 timed calls.');
   await expect(sidebar.locator('.ecdf')).toHaveCount(0);
   await expect(sidebar).toContainText('Median storage overhead per call0 B');
   await page.keyboard.press('Escape');
-  await expect(cell('Point read', '1 client')).toBeFocused();
+  await expect(singleCell('Point read')).toBeFocused();
 
   // 101 samples: empirical CDF plotted.
-  await cell('Range read', '1 client').click();
+  await singleCell('Range read').click();
   await expect(
     sidebar.getByRole('img', {
       name: /Empirical cumulative distribution of 101 timed latency samples/,
@@ -424,11 +480,12 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
   ).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Partial failure & zero-success states remain explicit.
-  const partialCell = cell('Range read', '4 clients');
+  // Partial failure keeps throughput visible without fastest-run shading; zero-success remains explicit.
+  const partialCell = concurrentCell('Range read');
   await expect(partialCell).toContainText(/ops\/s/);
   await expect(partialCell).toContainText('4 failed');
-  const zeroFailBtn = table.getByRole('button', {
+  await expect(partialCell.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
+  const zeroFailBtn = concurrentTable.getByRole('button', {
     name: /Doltgres, Range update, 4 clients\./,
   });
   await expect(zeroFailBtn.locator('..')).toHaveClass(/\bna\b/);
@@ -436,7 +493,7 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
   await expect(zeroFailBtn).toContainText('Failed');
 
   // Mean toggle updates skewed DataOps cell.
-  const skewed = cell('Point update', '1 client');
+  const skewed = singleCell('Point update');
   await expect(skewed).toContainText('2.25 ms');
   await page.getByRole('button', { name: 'Mean', exact: true }).click();
   await expect(skewed).toContainText('4.223 ms');

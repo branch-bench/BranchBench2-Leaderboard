@@ -1,18 +1,24 @@
 import { clsx } from 'clsx';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { collectLegendEntries } from './figure-data';
 import {
   ConcurrentDeletePlot,
   LatencyStoragePlot,
+  MiniConcurrentDeletePlot,
+  MiniTradeoffPlot,
   SeriesLegend,
 } from './figures';
 import { count } from './format';
 import { resolvePaperAxis, type Measurement } from './model';
 import {
   axisKey,
-  FIGURE_3_HIGHLIGHTED_KEYS,
+  BRANCH_OPERATIONS,
   OPERATION_DESCRIPTIONS,
+  OPERATION_GLOSSES,
   operationAxesMeta,
+  OVERVIEW_DEFAULT_KEYS,
+  overviewOperationAxes,
+  paperAxisMetaByKey,
   type BranchOperation,
   type PaperAxisMeta,
 } from './operations';
@@ -87,7 +93,7 @@ function OmittedStorageNote({ points }: { points: number }) {
   );
 }
 
-/** The six key sweeps, the measurements of the selected one, and concurrent branch deletion. */
+/** All eight branch operations in a compact 1x8 strip, paired with an equal-height focus stage and condition radio cards. */
 export function OverviewSheet({
   sweeps,
   statistic,
@@ -106,9 +112,26 @@ export function OverviewSheet({
   readonly hoverParallel: number | null;
   readonly onHoverParallel: (value: number | null) => void;
 }) {
-  const panels = panelsOf(sweeps, FIGURE_3_HIGHLIGHTED_KEYS),
-    active = sweeps.panels.get(activeKey) ?? panels[0] ?? null,
-    legend = collectLegendEntries([...panels, sweeps.concurrent]),
+  const [rememberedByOp, setRememberedByOp] = useState<
+    Readonly<Record<BranchOperation, string>>
+  >(() => ({ ...OVERVIEW_DEFAULT_KEYS }));
+
+  const activeMeta =
+      paperAxisMetaByKey(activeKey) ??
+      paperAxisMetaByKey(OVERVIEW_DEFAULT_KEYS.branch)!,
+    activeOp = activeMeta.verb,
+    opAxes = overviewOperationAxes(activeOp),
+    activeIsBatch = activeMeta.kind === 'concurrent',
+    activePanel = activeIsBatch
+      ? null
+      : (sweeps.panels.get(activeMeta.key) ?? null),
+    activeAxis = activeIsBatch
+      ? sweeps.concurrentAxis
+      : (activePanel?.axis ?? resolvePaperAxis(activeMeta.key, sweeps.grid)),
+    legend = collectLegendEntries([
+      ...sweeps.panels.values(),
+      sweeps.concurrent,
+    ]),
     heatmap = {
       measurements: sweeps.measurements,
       columns: sweeps.columns,
@@ -116,95 +139,224 @@ export function OverviewSheet({
       selected,
       onOpen,
     };
+
+  const stripItems = BRANCH_OPERATIONS.map((op) => {
+    const shownKey = op === activeOp ? activeMeta.key : rememberedByOp[op];
+    const shownMeta =
+      paperAxisMetaByKey(shownKey) ??
+      paperAxisMetaByKey(OVERVIEW_DEFAULT_KEYS[op])!;
+    return {
+      op,
+      shownMeta,
+      panel:
+        shownMeta.kind === 'single-client'
+          ? (sweeps.panels.get(shownMeta.key) ?? null)
+          : null,
+      sweepCount: operationAxesMeta(op).length,
+    };
+  });
+
+  const pickCondition = (meta: PaperAxisMeta) => {
+    onHoverValue(null);
+    setRememberedByOp((prev) =>
+      prev[meta.verb] === meta.key ? prev : { ...prev, [meta.verb]: meta.key },
+    );
+    onView({ condition: meta.key });
+  };
+
   return (
     <div className="micro-overview" id="micro-overview">
-      <div className="micro-sheet-head">
-        <div className="micro-sheet-head-live" aria-live="polite">
-          {active ? (
-            <div className="micro-sheet-summary" key={active.meta.key}>
-              <div className="micro-sheet-copy">
-                <h2 className="micro-active-heading">
-                  <span className="micro-active-op">{active.meta.verb}</span>
-                  <span>{active.meta.titleLabel}</span>
-                </h2>
-                <p className="micro-op-desc">{active.meta.description}</p>
-              </div>
-              <button
-                type="button"
-                className="micro-inline-btn"
-                onClick={() =>
-                  onView({
-                    operation: active.meta.verb,
-                    condition: active.meta.name,
-                  })
-                }
-              >
-                All{' '}
-                {count(operationAxesMeta(active.meta.verb).length, 'condition')}{' '}
-                for {active.meta.verb}
-              </button>
-            </div>
-          ) : (
-            <div className="micro-sheet-copy">
-              <h2>Key sweeps</h2>
-              <p className="micro-op-desc">
-                Select a plot to inspect its latency and storage measurements
-                below.
-              </p>
-            </div>
-          )}
-        </div>
+      <div className="micro-atlas-top">
+        <p className="micro-atlas-prompt">
+          Select one of the eight branch operations to inspect its conditions
+          and measurements below.
+        </p>
         <SeriesLegend
           entries={legend}
           showSizeKey={legend.length > 0}
           medianNote={statistic === 'mean'}
         />
       </div>
-      <div className="micro-plate-grid is-overview" id="micro-tradeoff-grid">
-        {panels.map((panel) => {
-          const isSelected = panel.meta.key === activeKey;
+
+      <div
+        className="micro-mini-grid"
+        id="micro-tradeoff-grid"
+        role="group"
+        aria-label="Branch operations overview"
+      >
+        {stripItems.map(({ op, shownMeta, panel, sweepCount }) => {
+          const isSelected = op === activeOp;
           return (
-            <Plate
-              key={panel.meta.key}
-              active={isSelected}
-              title={
-                <>
-                  <span className="micro-plate-op">{panel.meta.verb}</span>
-                  <span className="micro-plate-title">
-                    {panel.meta.titleLabel}
-                  </span>
-                </>
-              }
-              onPick={() => {
-                onHoverValue(null);
-                onView({ condition: panel.meta.key });
-              }}
+            <figure
+              key={op}
+              className={clsx('micro-mini-plate', isSelected && 'is-active')}
             >
-              <LatencyStoragePlot
-                data={panel}
-                sharedLatencyValues={sweeps.sharedLatencyValues}
-                compact
-                hoverValue={isSelected ? hoverValue : null}
-                onHoverValue={isSelected ? onHoverValue : undefined}
-              />
-            </Plate>
+              <button
+                type="button"
+                className="micro-mini-btn"
+                aria-pressed={isSelected}
+                onClick={() => pickCondition(shownMeta)}
+              >
+                <span className="micro-mini-top">
+                  <span className="micro-mini-op">{op}</span>
+                  <span className="micro-mini-count">{sweepCount} sweeps</span>
+                </span>
+                <span className="micro-mini-gloss">
+                  {OPERATION_GLOSSES[op]}
+                </span>
+                <span className="micro-mini-plot">
+                  {shownMeta.kind === 'concurrent' ? (
+                    <MiniConcurrentDeletePlot data={sweeps.concurrent} />
+                  ) : panel ? (
+                    <MiniTradeoffPlot
+                      data={panel}
+                      sharedLatencyValues={sweeps.sharedLatencyValues}
+                    />
+                  ) : null}
+                </span>
+                <span className="micro-mini-cond">{shownMeta.titleLabel}</span>
+              </button>
+            </figure>
           );
         })}
       </div>
-      <OmittedStorageNote points={omittedStorage(panels)} />
-      {active && (
-        <section className="micro-sweep-section" key={active.meta.key}>
-          <SweepHeatmap
-            {...heatmap}
-            axis={active.axis}
-            showOperationInHead
-            hoverValue={hoverValue}
-            onHoverValue={onHoverValue}
-            scrollKey={`overview-${active.meta.key}`}
-          />
-          <HeatmapKey sharedProtocol={sweeps.sharedProtocol} />
-        </section>
-      )}
+
+      <section
+        className="micro-atlas-focus"
+        aria-labelledby="micro-atlas-active-heading"
+      >
+        <div className="micro-atlas-op-head" aria-live="polite">
+          <div className="micro-sheet-summary" key={activeOp}>
+            <div className="micro-sheet-copy">
+              <h2
+                className="micro-active-heading"
+                id="micro-atlas-active-heading"
+              >
+                <span className="micro-active-op">{activeOp}</span>
+                <span>{activeMeta.titleLabel}</span>
+              </h2>
+              <p className="micro-op-desc">
+                {OPERATION_DESCRIPTIONS[activeOp]}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="micro-inline-btn"
+              onClick={() =>
+                onView({
+                  operation: activeOp,
+                  condition: activeMeta.name,
+                })
+              }
+            >
+              All {count(opAxes.length, 'plot')} side by side
+            </button>
+          </div>
+        </div>
+
+        <div className="micro-atlas-stage">
+          <div className="micro-atlas-graph-col">
+            <figure className="micro-atlas-plot-plate" key={activeMeta.key}>
+              <figcaption className="micro-atlas-plot-head">
+                <div className="micro-atlas-plot-title-row">
+                  <span className="micro-atlas-plot-title">
+                    {activeMeta.titleLabel}
+                  </span>
+                  <span className="micro-atlas-plot-sub">
+                    {activeIsBatch ? 'Batch wall-clock' : 'Latency vs. storage'}
+                  </span>
+                </div>
+                <p className="micro-atlas-plot-desc">
+                  {activeMeta.description}
+                </p>
+              </figcaption>
+              <div className="micro-atlas-plot-body">
+                {activeIsBatch ? (
+                  <ConcurrentDeletePlot
+                    data={sweeps.concurrent}
+                    hoverValue={hoverValue}
+                    onHoverValue={onHoverValue}
+                  />
+                ) : activePanel ? (
+                  <LatencyStoragePlot
+                    data={activePanel}
+                    sharedLatencyValues={sweeps.sharedLatencyValues}
+                    hoverValue={hoverValue}
+                    onHoverValue={onHoverValue}
+                  />
+                ) : null}
+              </div>
+              {activePanel && (
+                <OmittedStorageNote
+                  points={activePanel.omittedUnmeasuredStorage}
+                />
+              )}
+              <p className="micro-atlas-plot-foot">
+                Hover a marker or table row to highlight both.{' '}
+                {activeIsBatch
+                  ? 'Batch wall-clock plots stay on Median.'
+                  : 'Tradeoff plots stay on Median latency.'}
+              </p>
+            </figure>
+          </div>
+
+          <div className="micro-atlas-table-col">
+            <fieldset className="micro-cond-fieldset">
+              <legend className="sr-only">
+                Condition sweep for {activeOp}
+              </legend>
+              <div
+                className={clsx('micro-cond-grid', `is-count-${opAxes.length}`)}
+              >
+                {opAxes.map((meta) => {
+                  const checked = meta.key === activeMeta.key;
+                  const inputId = `micro-cond-${meta.key.replace(':', '-')}`;
+                  return (
+                    <div
+                      key={meta.key}
+                      className={clsx(
+                        'micro-cond-card',
+                        checked && 'is-checked',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        id={inputId}
+                        name={`micro-overview-cond-${activeOp}`}
+                        className="micro-cond-radio"
+                        checked={checked}
+                        onChange={() => pickCondition(meta)}
+                      />
+                      <label htmlFor={inputId} className="micro-cond-label">
+                        <span className="micro-cond-title">
+                          {meta.titleLabel}
+                        </span>
+                        <span className="micro-cond-desc">
+                          {meta.shortDescription}
+                        </span>
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {activeAxis && (
+              <div className="micro-atlas-heatmap" key={activeMeta.key}>
+                <SweepHeatmap
+                  {...heatmap}
+                  axis={activeAxis}
+                  hoverValue={hoverValue}
+                  onHoverValue={onHoverValue}
+                  scrollKey={`overview-${activeMeta.key}`}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <HeatmapKey sharedProtocol={sweeps.sharedProtocol} />
+      </section>
 
       <section
         className="micro-concurrent-band"

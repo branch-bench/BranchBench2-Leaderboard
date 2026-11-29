@@ -33,6 +33,198 @@ const SIZE_KEY_RADII = [0, 1, 2, 3].map(
     MARKER_RADIUS_MIN + (step * (MARKER_RADIUS_MAX - MARKER_RADIUS_MIN)) / 3,
 );
 
+const MINI_W = 116;
+const MINI_H = 42;
+const MINI_LEFT = 8;
+const MINI_RIGHT = MINI_W - 8;
+const MINI_TOP = 6;
+const MINI_BOTTOM = MINI_H - 6;
+
+function MiniEmptyGraphic() {
+  return (
+    <svg
+      className="micro-mini-svg"
+      viewBox={`0 0 ${MINI_W} ${MINI_H}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <line
+        className="micro-mini-empty-line"
+        x1={MINI_LEFT}
+        x2={MINI_RIGHT}
+        y1={MINI_H / 2}
+        y2={MINI_H / 2}
+      />
+    </svg>
+  );
+}
+
+function MiniSeriesPaths({
+  series,
+}: {
+  series: readonly {
+    readonly key: string;
+    readonly color: string;
+    readonly shape: Figure3PanelData['series'][number]['style']['shape'];
+    readonly dashed: boolean;
+    readonly hollow: boolean;
+    readonly coords: readonly { readonly x: number; readonly y: number }[];
+  }[];
+}) {
+  return (
+    <>
+      {series.map((entry) => {
+        const first = entry.coords[0];
+        const last = entry.coords[entry.coords.length - 1];
+        if (!first || !last) return null;
+        return (
+          <g key={entry.key}>
+            {entry.coords.length >= 2 && (
+              <path
+                className="micro-mini-path"
+                d={entry.coords
+                  .map(
+                    ({ x, y }, idx) =>
+                      `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`,
+                  )
+                  .join(' ')}
+                stroke={entry.color}
+                strokeDasharray={entry.dashed ? '3 2' : undefined}
+              />
+            )}
+            {entry.coords.length >= 2 && (
+              <MarkerGraphic
+                shape={entry.shape}
+                cx={first.x}
+                cy={first.y}
+                r={1.9}
+                color={entry.color}
+                hollow={entry.hollow}
+              />
+            )}
+            <MarkerGraphic
+              shape={entry.shape}
+              cx={last.x}
+              cy={last.y}
+              r={entry.coords.length >= 2 ? 2.9 : 2.5}
+              color={entry.color}
+              hollow={entry.hollow}
+            />
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** Decorative sparkline preview of a single-client latency-vs-storage sweep for the 1x8 Overview strip. */
+export function MiniTradeoffPlot({
+  data,
+  sharedLatencyValues,
+}: {
+  data: Figure3PanelData;
+  sharedLatencyValues?: readonly number[];
+}) {
+  const allPoints = data.series.flatMap((entry) => entry.points);
+  if (!allPoints.length) return <MiniEmptyGraphic />;
+
+  const yScale = buildLatencyScale(
+    sharedLatencyValues && sharedLatencyValues.length > 0
+      ? sharedLatencyValues
+      : allPoints.map((point) => point.latencySec),
+    [MINI_BOTTOM, MINI_TOP],
+    3,
+  );
+  const xScale = buildStorageScale(
+    allPoints.map((point) => point.storageBytes),
+    [MINI_LEFT, MINI_RIGHT],
+    3,
+  );
+  const zeroX = xScale.hasZeroLine ? xScale.map(0) : null;
+
+  return (
+    <svg
+      className="micro-mini-svg"
+      viewBox={`0 0 ${MINI_W} ${MINI_H}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <line
+        className="micro-mini-rule"
+        x1={MINI_LEFT}
+        x2={MINI_RIGHT}
+        y1={MINI_H / 2}
+        y2={MINI_H / 2}
+      />
+      {zeroX !== null && (
+        <line
+          className="micro-mini-zero"
+          x1={zeroX}
+          x2={zeroX}
+          y1={MINI_TOP}
+          y2={MINI_BOTTOM}
+        />
+      )}
+      <MiniSeriesPaths
+        series={data.series.map((entry) => ({
+          key: entry.key,
+          color: entry.style.color,
+          shape: entry.style.shape,
+          dashed: entry.style.dashed,
+          hollow: entry.style.hollow,
+          coords: entry.points.map((point) => ({
+            x: xScale.map(point.storageBytes),
+            y: yScale.map(point.latencySec),
+          })),
+        }))}
+      />
+    </svg>
+  );
+}
+
+/** Decorative sparkline preview of concurrent branch deletion for the 1x8 Overview strip. */
+export function MiniConcurrentDeletePlot({ data }: { data: Figure4Data }) {
+  const allPoints = data.series.flatMap((entry) => entry.points);
+  if (!allPoints.length) return <MiniEmptyGraphic />;
+
+  const xScale = buildParallelKScale(data.kValues, [MINI_LEFT, MINI_RIGHT]);
+  const yScale = buildLatencyScale(
+    allPoints.map((point) => point.latencySec),
+    [MINI_BOTTOM, MINI_TOP],
+    3,
+  );
+
+  return (
+    <svg
+      className="micro-mini-svg"
+      viewBox={`0 0 ${MINI_W} ${MINI_H}`}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <line
+        className="micro-mini-rule"
+        x1={MINI_LEFT}
+        x2={MINI_RIGHT}
+        y1={MINI_H / 2}
+        y2={MINI_H / 2}
+      />
+      <MiniSeriesPaths
+        series={data.series.map((entry) => ({
+          key: entry.key,
+          color: entry.style.color,
+          shape: entry.style.shape,
+          dashed: entry.style.dashed,
+          hollow: entry.style.hollow,
+          coords: entry.points.map((point) => ({
+            x: xScale.map(point.k),
+            y: yScale.map(point.latencySec),
+          })),
+        }))}
+      />
+    </svg>
+  );
+}
+
 export function SeriesLegend({
   entries,
   showSizeKey = false,

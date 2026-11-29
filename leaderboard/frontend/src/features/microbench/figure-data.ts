@@ -133,15 +133,21 @@ export function markerRadius(
   );
 }
 
+export function systemSeriesColor(system: string, index: number): string {
+  const normalized = system.trim().toLowerCase();
+  return (
+    SYSTEM_COLORS[normalized] ??
+    FALLBACK_COLORS[index % FALLBACK_COLORS.length]!
+  );
+}
+
 export function seriesStyle(
   column: SystemColumn,
   index: number,
 ): FigureSeriesStyle {
   const normalized = column.record.system.trim().toLowerCase();
   return {
-    color:
-      SYSTEM_COLORS[normalized] ??
-      FALLBACK_COLORS[index % FALLBACK_COLORS.length]!,
+    color: systemSeriesColor(column.record.system, index),
     shape:
       SYSTEM_SHAPES[normalized] ??
       FALLBACK_SHAPES[index % FALLBACK_SHAPES.length]!,
@@ -236,6 +242,7 @@ export function buildFigure3Panel(
         name: axis.name,
         conditionLabel: axis.label,
         titleLabel: axis.label,
+        shortDescription: '',
         description: '',
         family: 'rows',
         kind: 'single-client',
