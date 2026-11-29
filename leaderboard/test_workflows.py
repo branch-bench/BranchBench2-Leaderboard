@@ -103,7 +103,7 @@ class Roles(unittest.TestCase):
                          ["  schedule:", "  workflow_dispatch:"], "a schedule and a manual run, no trigger that needs another credential")
         self.assertIn("\npermissions:\n  contents: read\n", workflow)
         self.assertIn("\nconcurrency:\n  group: import-results\n  cancel-in-progress: false\n", workflow)
-        for word in ("aws_alpha", "aws_worker", "engine_pr", "submodule", "git push", "git commit", "ec2", "run-instances",
+        for word in ("aws_alpha", "aws_runner", "aws_worker", "leaderboard.submit", "engine_pr", "submodule", "git push", "git commit", "ec2", "run-instances",
                      "secrets.", "ENGINE_GITHUB_TOKEN", "leaderboard.site", "npm "):
             self.assertNotIn(word, workflow, word)
         importer, publisher = workflow.split("\n  publish:\n", 1)
@@ -126,7 +126,7 @@ class Roles(unittest.TestCase):
         self.assertIn("  push:\n    branches: [main]\n    paths:\n", workflow)
         self.assertIn("  workflow_dispatch:\n", workflow)
         for word in ("pull_request", "schedule:", "leaderboard.verbs", "leaderboard.run_macro", "leaderboard.import_results",
-                     "aws ", "aws_alpha", "ssh ", "scp ", "rsync ", "s3", "RESULTS_BUCKET"):
+                     "leaderboard.submit", "aws ", "aws_alpha", "aws_runner", "ssh ", "scp ", "rsync ", "s3", "RESULTS_BUCKET"):
             self.assertNotIn(word, workflow, word)
         build, deploy = workflow.split("\n  deploy:\n", 1)
         self.assertIn("runs-on: [self-hosted, branchbench-controller]", build.split("\njobs:\n", 1)[1])

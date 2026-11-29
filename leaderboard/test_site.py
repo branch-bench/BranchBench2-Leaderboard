@@ -962,14 +962,14 @@ class WorkerResume(Board):
             self.assertEqual(len(self.batch()), 1)
 
 
-class AwsAlphaLifecycle(Board):
-    """Verify the collapsible DAPLab AWS alpha lifecycle."""
+class AwsRunnerLifecycle(Board):
+    """Verify the collapsible DAPLab AWS worker lifecycle."""
 
     def setUp(self):
         super().setUp()
-        from leaderboard import aws_alpha
-        self.aws_alpha = aws_alpha
-        self.identity = aws_alpha.DaplabIdentity(
+        from leaderboard import aws_runner
+        self.aws_runner = aws_runner
+        self.identity = aws_runner.DaplabIdentity(
             "ai-forking",
             "ik2619",
             "123456789012",
@@ -1364,11 +1364,11 @@ class AwsAlphaLifecycle(Board):
 
     def test_up_deploy_status_and_collapse_tear_down_all_resources(self):
         self.write(self.payload())
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        state = self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             spot=True,
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9\n",
@@ -1378,13 +1378,13 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(state["ssh_cidr"], "203.0.113.9/32")
         self.assertEqual(
             state["bucket"],
-            "ai-forking-ik2619-branchbench-alpha-site-123456789012-us-east-1",
+            "ai-forking-ik2619-branchbench-aws-site-123456789012-us-east-1",
         )
         self.assertEqual(state["instance_type"], "t3a.xlarge")
         self.assertEqual(state["daplab_project"], "ai-forking")
         self.assertEqual(state["billing_tag1"], "ik2619")
-        self.assertTrue((self.runs / "aws_alpha_state.json").is_file())
-        self.assertTrue((self.runs / "branchbench-alpha.pem").is_file())
+        self.assertTrue((self.runs / "aws_state.json").is_file())
+        self.assertTrue((self.runs / "branchbench-aws.pem").is_file())
         run_call = next(call for call in self.calls if "run-instances" in call)
         self.assertEqual(
             run_call[run_call.index("--instance-type") + 1], "t3a.xlarge"
@@ -1486,20 +1486,20 @@ class AwsAlphaLifecycle(Board):
             self.assertIn("Name=tag:billing-tag1,Values=ik2619", call)
 
         # Duplicate `up` while active refuses to leak a second instance
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "already has an EC2 instance"):
-            self.aws_alpha.up_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "already has an EC2 instance"):
+            self.aws_runner.up(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 runs_dir=self.runs,
                 http_getter=lambda _url: "203.0.113.9",
             )
 
         self.cloud["bucket_objects"][state["bucket"]].add("stale.txt")
-        deployed = self.aws_alpha.deploy_alpha_site(
+        deployed = self.aws_runner.deploy_site(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
@@ -1509,21 +1509,21 @@ class AwsAlphaLifecycle(Board):
         self.assertNotIn("stale.txt", self.cloud["bucket_objects"][state["bucket"]])
         self.assertFalse(any("sync" in call for call in self.calls))
 
-        active_status = self.aws_alpha.status_alpha(
+        active_status = self.aws_runner.status(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertFalse(active_status["collapsed"])
 
         # Even if state file is completely lost before collapse, tag discovery (including list-buckets + tag check) tears everything down
-        (self.runs / "aws_alpha_state.json").unlink()
-        collapsed = self.aws_alpha.collapse_alpha(
+        (self.runs / "aws_state.json").unlink()
+        collapsed = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
@@ -1534,8 +1534,8 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(collapsed["deleted_bucket"], state["bucket"])
         self.assertEqual(collapsed["ongoing_aws_cost"], "$0.00/hr")
         self.assertFalse((self.site / "alpha").exists())
-        self.assertFalse((self.runs / "aws_alpha_state.json").exists())
-        self.assertFalse((self.runs / "branchbench-alpha.pem").exists())
+        self.assertFalse((self.runs / "aws_state.json").exists())
+        self.assertFalse((self.runs / "branchbench-aws.pem").exists())
         for call in self.calls:
             if (
                 "s3api" in call
@@ -1548,26 +1548,26 @@ class AwsAlphaLifecycle(Board):
                     self.identity.account_id,
                 )
 
-        final_status = self.aws_alpha.status_alpha(
+        final_status = self.aws_runner.status(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertTrue(final_status["collapsed"])
 
     def test_daplab_identity_region_state_and_bucket_creation_fail_closed(self):
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "--daplab-project"):
-            self.aws_alpha.DaplabIdentity(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "--daplab-project"):
+            self.aws_runner.DaplabIdentity(
                 "bad project",
                 "ik2619",
                 "123456789012",
             )
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "--daplab-account-id"):
-            self.aws_alpha.DaplabIdentity("ai-forking", "ik2619", "bad")
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "IAM user"):
-            self.aws_alpha.verify_caller_owner(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "--daplab-account-id"):
+            self.aws_runner.DaplabIdentity("ai-forking", "ik2619", "bad")
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "IAM user"):
+            self.aws_runner.verify_caller_owner(
                 {
                     "account_id": "123456789012",
                     "arn": "arn:aws:iam::123456789012:user/another-user",
@@ -1575,14 +1575,14 @@ class AwsAlphaLifecycle(Board):
                 self.identity,
             )
 
-        east = self.aws_alpha.AwsCli(
+        east = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
         self.cloud["account_id"] = "999999999999"
         self.cloud["caller_arn"] = "arn:aws:iam::999999999999:user/ik2619"
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "daplab-account-id"):
-            self.aws_alpha.up_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "daplab-account-id"):
+            self.aws_runner.up(
                 aws=east,
                 identity=self.identity,
                 ssh_cidr="203.0.113.9/32",
@@ -1606,13 +1606,13 @@ class AwsAlphaLifecycle(Board):
         )
         self.calls.clear()
 
-        west = self.aws_alpha.AwsCli(
+        west = self.aws_runner.AwsCli(
             region="us-west-2",
             dry_run=True,
             runner=self.fake_aws_runner,
         )
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "locked to us-east-1"):
-            self.aws_alpha.up_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "locked to us-east-1"):
+            self.aws_runner.up(
                 aws=west,
                 identity=self.identity,
                 ssh_cidr="203.0.113.9/32",
@@ -1623,26 +1623,26 @@ class AwsAlphaLifecycle(Board):
             "daplab_project": "another-project",
             "billing_tag1": "ik2619",
         }
-        self.aws_alpha.save_state(bad_state, self.runs)
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "does not match"):
-            self.aws_alpha.status_alpha(
+        self.aws_runner.save_state(bad_state, self.runs)
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "does not match"):
+            self.aws_runner.status(
                 aws=east,
                 identity=self.identity,
                 runs_dir=self.runs,
                 board=self.board,
             )
-        self.aws_alpha.state_file_path(self.runs).unlink()
+        self.aws_runner.state_file_path(self.runs).unlink()
 
         aws = east
-        bucket = self.aws_alpha.default_bucket_name(
-            "branchbench-alpha",
+        bucket = self.aws_runner.default_bucket_name(
+            "branchbench-aws",
             "123456789012",
             "us-east-1",
             self.identity,
         )
         self.cloud.setdefault("fail_bucket_tagging", set()).add(bucket)
-        with self.assertRaises(self.aws_alpha.AlphaError):
-            self.aws_alpha.up_alpha(
+        with self.assertRaises(self.aws_runner.AwsError):
+            self.aws_runner.up(
                 aws=aws,
                 identity=self.identity,
                 runs_dir=self.runs,
@@ -1651,10 +1651,10 @@ class AwsAlphaLifecycle(Board):
         self.assertNotIn(bucket, self.cloud["buckets"])
 
     def test_live_commands_reject_a_caller_other_than_owner(self):
-        self.aws_alpha.save_state(
+        self.aws_runner.save_state(
             {
                 "phase": "alpha",
-                "stack": "branchbench-alpha",
+                "stack": "branchbench-aws",
                 "daplab_project": self.identity.project,
                 "billing_tag1": self.identity.owner,
                 "region": "us-east-1",
@@ -1665,30 +1665,30 @@ class AwsAlphaLifecycle(Board):
         self.cloud["caller_arn"] = (
             "arn:aws:iam::123456789012:user/another-user"
         )
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
         commands = {
-            "run": lambda: self.aws_alpha.run_alpha_benchmarks(
+            "run": lambda: self.aws_runner.run_benchmarks(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
                 runs_dir=self.runs,
             ),
-            "deploy-site": lambda: self.aws_alpha.deploy_alpha_site(
+            "deploy-site": lambda: self.aws_runner.deploy_site(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
                 runs_dir=self.runs,
             ),
-            "status": lambda: self.aws_alpha.status_alpha(
+            "status": lambda: self.aws_runner.status(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
                 runs_dir=self.runs,
             ),
-            "collapse": lambda: self.aws_alpha.collapse_alpha(
+            "collapse": lambda: self.aws_runner.collapse(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
@@ -1698,7 +1698,7 @@ class AwsAlphaLifecycle(Board):
         for command, invoke in commands.items():
             with self.subTest(command=command):
                 self.calls.clear()
-                with self.assertRaisesRegex(self.aws_alpha.AlphaError, "IAM user"):
+                with self.assertRaisesRegex(self.aws_runner.AwsError, "IAM user"):
                     invoke()
                 self.assertTrue(
                     any("get-caller-identity" in call for call in self.calls)
@@ -1756,10 +1756,10 @@ class AwsAlphaLifecycle(Board):
             }
         )
         self.cloud.setdefault("bucket_tags", {})[foreign_bucket] = foreign_tags
-        self.aws_alpha.save_state(
+        self.aws_runner.save_state(
             {
                 "phase": "alpha",
-                "stack": "branchbench-alpha",
+                "stack": "branchbench-aws",
                 "daplab_project": self.identity.project,
                 "billing_tag1": self.identity.owner,
                 "region": "us-east-1",
@@ -1772,12 +1772,12 @@ class AwsAlphaLifecycle(Board):
             },
             self.runs,
         )
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        collapsed = self.aws_alpha.collapse_alpha(
+        collapsed = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
@@ -1800,7 +1800,7 @@ class AwsAlphaLifecycle(Board):
         self.assertIn(foreign_bucket, collapsed["remaining_buckets"])
         self.assertTrue(foreign_file.is_file())
         self.assertIn(foreign_bucket, self.cloud["buckets"])
-        retained = self.aws_alpha.load_state(self.runs)
+        retained = self.aws_runner.load_state(self.runs)
         self.assertEqual(retained["instance_id"], "i-foreign")
         self.assertEqual(retained["security_group_id"], "sg-foreign")
         self.assertEqual(retained["key_name"], "foreign-production-key")
@@ -1815,20 +1815,20 @@ class AwsAlphaLifecycle(Board):
     def test_collapse_rejects_wrong_region_and_account_before_deletion(self):
         state = {
             "phase": "alpha",
-            "stack": "branchbench-alpha",
+            "stack": "branchbench-aws",
             "daplab_project": self.identity.project,
             "billing_tag1": self.identity.owner,
             "region": "us-west-2",
             "account_id": "123456789012",
         }
-        self.aws_alpha.save_state(state, self.runs)
-        aws = self.aws_alpha.AwsCli(
+        self.aws_runner.save_state(state, self.runs)
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "us-west-2"):
-            self.aws_alpha.collapse_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "us-west-2"):
+            self.aws_runner.collapse(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
@@ -1838,12 +1838,12 @@ class AwsAlphaLifecycle(Board):
 
         state["region"] = "us-east-1"
         state["account_id"] = self.identity.account_id
-        self.aws_alpha.save_state(state, self.runs)
+        self.aws_runner.save_state(state, self.runs)
         self.cloud["account_id"] = "999999999999"
         self.cloud["caller_arn"] = "arn:aws:iam::999999999999:user/ik2619"
         self.calls.clear()
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "daplab-account-id"):
-            self.aws_alpha.collapse_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "daplab-account-id"):
+            self.aws_runner.collapse(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
@@ -1857,21 +1857,21 @@ class AwsAlphaLifecycle(Board):
             {
                 "VolumeId": "vol-0alpha1",
                 "State": "available",
-                "Tags": self.aws_alpha.resource_tags(
-                    "branchbench-alpha",
+                "Tags": self.aws_runner.resource_tags(
+                    "branchbench-aws",
                     self.identity,
-                    self.identity.resource_name("branchbench-alpha-root"),
+                    self.identity.resource_name("branchbench-aws-root"),
                 ),
             }
         ]
         volume_id = self.cloud["volumes"][0]["VolumeId"]
         self.cloud["fail_delete_volumes"] = {volume_id}
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        partial = self.aws_alpha.collapse_alpha(
+        partial = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
@@ -1879,22 +1879,22 @@ class AwsAlphaLifecycle(Board):
         )
 
         self.assertFalse(partial["collapsed"])
-        recovered = self.aws_alpha.load_state(self.runs)
+        recovered = self.aws_runner.load_state(self.runs)
         self.assertEqual(recovered["daplab_project"], self.identity.project)
         self.assertEqual(recovered["billing_tag1"], self.identity.owner)
         self.cloud["fail_delete_volumes"].clear()
 
-        retried = self.aws_alpha.collapse_alpha(
+        retried = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertTrue(retried["collapsed"])
-        self.assertFalse(self.aws_alpha.state_file_path(self.runs).exists())
+        self.assertFalse(self.aws_runner.state_file_path(self.runs).exists())
 
     def test_state_loss_does_not_delete_bucket_from_another_region(self):
-        bucket = "ai-forking-ik2619-branchbench-alpha-site-west"
+        bucket = "ai-forking-ik2619-branchbench-aws-site-west"
         self.cloud.update(
             {
                 "instances": [],
@@ -1910,14 +1910,14 @@ class AwsAlphaLifecycle(Board):
             {"Key": "billing-tag1", "Value": self.identity.owner},
             {"Key": "Project", "Value": "BranchBenchLeaderboard"},
             {"Key": "Phase", "Value": "alpha"},
-            {"Key": "Stack", "Value": "branchbench-alpha"},
+            {"Key": "Stack", "Value": "branchbench-aws"},
         ]
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        result = self.aws_alpha.collapse_alpha(
+        result = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
@@ -1975,12 +1975,12 @@ class AwsAlphaLifecycle(Board):
                 "buckets": {unrelated_bucket},
             }
         )
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        result = self.aws_alpha.collapse_alpha(
+        result = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
@@ -2014,16 +2014,16 @@ class AwsAlphaLifecycle(Board):
         bucket = "ai-forking-ik2619-orphan-alpha-site"
         self.cloud["buckets"] = {bucket}
         self.cloud.setdefault("bucket_tags", {})[bucket] = (
-            self.aws_alpha.resource_tags(
-                "branchbench-alpha",
+            self.aws_runner.resource_tags(
+                "branchbench-aws",
                 self.identity,
                 bucket,
             )
         )
-        self.aws_alpha.save_state(
+        self.aws_runner.save_state(
             {
                 "phase": "alpha",
-                "stack": "branchbench-alpha",
+                "stack": "branchbench-aws",
                 "daplab_project": self.identity.project,
                 "billing_tag1": self.identity.owner,
                 "account_id": self.identity.account_id,
@@ -2032,12 +2032,12 @@ class AwsAlphaLifecycle(Board):
             },
             self.runs,
         )
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        recovered = self.aws_alpha.collapse_alpha(
+        recovered = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
@@ -2054,7 +2054,7 @@ class AwsAlphaLifecycle(Board):
 
         self.calls.clear()
         self.cloud["fail_list_buckets"] = True
-        unresolved = self.aws_alpha.collapse_alpha(
+        unresolved = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             keep_bucket=True,
@@ -2066,16 +2066,16 @@ class AwsAlphaLifecycle(Board):
             unresolved["ongoing_aws_cost"],
             "partial (see remaining resources)",
         )
-        self.assertTrue(self.aws_alpha.state_file_path(self.runs).is_file())
+        self.assertTrue(self.aws_runner.state_file_path(self.runs).is_file())
 
     def test_reused_security_group_replaces_stale_ssh_cidr(self):
-        stack = "branchbench-alpha"
+        stack = "branchbench-aws"
         group_id = "sg-0alpha123"
         self.cloud["sgs"] = [
             {
                 "GroupId": group_id,
                 "GroupName": self.identity.resource_name(f"{stack}-sg"),
-                "Tags": self.aws_alpha.resource_tags(
+                "Tags": self.aws_runner.resource_tags(
                     stack,
                     self.identity,
                     self.identity.resource_name(f"{stack}-sg"),
@@ -2100,12 +2100,12 @@ class AwsAlphaLifecycle(Board):
                 "CidrIpv4": "198.51.100.1/32",
             },
         ]
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        returned_id = self.aws_alpha.ensure_security_group(
+        returned_id = self.aws_runner.ensure_security_group(
             aws,
             stack,
             self.identity,
@@ -2124,30 +2124,30 @@ class AwsAlphaLifecycle(Board):
     def test_run_pulls_results_keeps_bucket_and_collapses_worker(self):
         import subprocess
         self.write(self.payload())
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
         unrelated_key = self.board / "must-not-use.pem"
         unrelated_key.write_text("foreign", encoding="utf-8")
-        state = self.aws_alpha.load_state(self.runs)
+        state = self.aws_runner.load_state(self.runs)
         state["public_ip"] = "203.0.113.250"
         state["key_path"] = str(unrelated_key)
-        self.aws_alpha.save_state(state, self.runs)
+        self.aws_runner.save_state(state, self.runs)
         ssh_rsync_calls = []
 
         def fake_cmd_runner(cmd: list[str], **_kwargs):
             ssh_rsync_calls.append(cmd)
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        rc = self.aws_alpha.run_alpha_benchmarks(
+        rc = self.aws_runner.run_benchmarks(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             preset="mini",
             systems="dolt dolt_mysql",
             collapse_after=True,
@@ -2158,7 +2158,7 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(rc, 0)
         self.assertEqual(len(ssh_rsync_calls), 4, "wait for bootstrap, rsync up, ssh worker run, rsync pull")
         self.assertTrue((self.site / "alpha" / "data.js").is_file())
-        self.assertTrue((self.runs / "aws_alpha_state.json").exists(), "the state retains the S3 site bucket")
+        self.assertTrue((self.runs / "aws_state.json").exists(), "the state retains the S3 site bucket")
         self.assertEqual(self.cloud["sgs"], [])
         self.assertEqual(len(self.cloud["buckets"]), 1)
         rendered_calls = "\n".join(" ".join(call) for call in ssh_rsync_calls)
@@ -2172,15 +2172,15 @@ class AwsAlphaLifecycle(Board):
         import io
         import subprocess
 
-        live = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(aws=live, identity=self.identity, runs_dir=self.runs, http_getter=lambda _url: "203.0.113.9")
+        live = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(aws=live, identity=self.identity, runs_dir=self.runs, http_getter=lambda _url: "203.0.113.9")
         self.calls.clear()
         selection = dict(systems="dolt_mysql", lane="all", preset="mini", scales="1", verbs="branch,delete",
                          axes="scale", macro_mode="both", micro_deadline_min=60, macro_deadline_min=20)
         planned = io.StringIO()
         with contextlib.redirect_stdout(planned):
-            rc = self.aws_alpha.run_alpha_benchmarks(
-                aws=self.aws_alpha.AwsCli(region="us-east-1", dry_run=True, runner=self.fake_aws_runner),
+            rc = self.aws_runner.run_benchmarks(
+                aws=self.aws_runner.AwsCli(region="us-east-1", dry_run=True, runner=self.fake_aws_runner),
                 identity=self.identity, board=self.board, runs_dir=self.runs, **selection,
                 cmd_runner=lambda *_a, **_k: self.fail("a dry run starts no command"))
         self.assertEqual(rc, 0)
@@ -2194,8 +2194,8 @@ class AwsAlphaLifecycle(Board):
         # A wrong selection is refused before any command or AWS call.
         for bad in ({"scales": "3"}, {"verbs": "branch,log"}, {"axes": "nope"}, {"macro_mode": "fast"},
                     {"micro_deadline_min": 301}, {"resume": True, "engine_commit": "a" * 40, "deploy_site_after": False}):
-            with self.subTest(bad), self.assertRaises(self.aws_alpha.AlphaError):
-                self.aws_alpha.run_alpha_benchmarks(aws=live, identity=self.identity, board=self.board, runs_dir=self.runs,
+            with self.subTest(bad), self.assertRaises(self.aws_runner.AwsError):
+                self.aws_runner.run_benchmarks(aws=live, identity=self.identity, board=self.board, runs_dir=self.runs,
                                                     **{**selection, **bad},
                                                     cmd_runner=lambda *_a, **_k: self.fail("no command may start"))
         self.assertEqual(self.calls, [])
@@ -2204,10 +2204,10 @@ class AwsAlphaLifecycle(Board):
         identity = ["--daplab-project", "ai-forking", "--owner", "ik2619", "--daplab-account-id", "123456789012"]
         for bad in (["--scales", "3"], ["--verbs", "branch,log"], ["--axes", "nope"], ["--micro-deadline-min", "301"],
                     ["--macro-deadline-min", "0"]):
-            with self.subTest(bad), mock.patch.object(self.aws_alpha, "up_alpha") as up, \
-                    mock.patch.object(self.aws_alpha, "run_alpha_benchmarks") as run, \
+            with self.subTest(bad), mock.patch.object(self.aws_runner, "up") as up, \
+                    mock.patch.object(self.aws_runner, "run_benchmarks") as run, \
                     contextlib.redirect_stderr(io.StringIO()) as printed:
-                self.assertNotEqual(self.aws_alpha.main(["run", *identity, "--systems", "dolt_mysql", *bad]), 0)
+                self.assertNotEqual(self.aws_runner.main(["run", *identity, "--systems", "dolt_mysql", *bad]), 0)
                 up.assert_not_called()
                 run.assert_not_called()
                 self.assertIn(bad[0], printed.getvalue())
@@ -2220,7 +2220,7 @@ class AwsAlphaLifecycle(Board):
             commands.append(cmd)
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        rc = self.aws_alpha.run_alpha_benchmarks(aws=live, identity=self.identity, board=self.board, runs_dir=self.runs,
+        rc = self.aws_runner.run_benchmarks(aws=live, identity=self.identity, board=self.board, runs_dir=self.runs,
                                                  **selection, resume=True, collapse_after=True, cmd_runner=run_command)
         self.assertEqual(rc, 0)
         given = next(i for i, cmd in enumerate(commands) if cmd[0] == "rsync" and cmd[-1].endswith("/leaderboard/"))
@@ -2235,8 +2235,8 @@ class AwsAlphaLifecycle(Board):
     def test_pr_engine_runs_only_on_worker_and_retains_unpublished_artifacts(self):
         import subprocess
 
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(
             aws=aws, identity=self.identity, runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
@@ -2248,10 +2248,10 @@ class AwsAlphaLifecycle(Board):
             return subprocess.CompletedProcess(cmd, 1 if "leaderboard.aws_worker" in cmd[-1] else 0)
 
         artifacts = self.runs / "pr-results" / ("a" * 40)
-        with mock.patch.object(self.aws_alpha, "restore_alpha_records") as restore, \
-                mock.patch.object(self.aws_alpha.site, "assemble") as assemble, \
-                mock.patch.object(self.aws_alpha, "publish_alpha_frontend") as publish:
-            rc = self.aws_alpha.run_alpha_benchmarks(
+        with mock.patch.object(self.aws_runner, "restore_records") as restore, \
+                mock.patch.object(self.aws_runner.site, "assemble") as assemble, \
+                mock.patch.object(self.aws_runner, "publish_frontend") as publish:
+            rc = self.aws_runner.run_benchmarks(
                 aws=aws, identity=self.identity, systems="new_database", engine_commit="a" * 40,
                 machine="aws-alpha-t3a.xlarge-pr1-aaaaaaaaaaaa", deploy_site_after=False,
                 collapse_after=True, board=artifacts, runs_dir=self.runs, cmd_runner=run_command,
@@ -2282,8 +2282,8 @@ class AwsAlphaLifecycle(Board):
             ["--engine-commit", "a" * 40, "--systems", "../../outside"],
             ["--engine-commit", "a" * 40, "--systems", "dolt_mysql", "--client-location", "office"],
         ):
-            with self.subTest(override=override), mock.patch.object(self.aws_alpha, "up_alpha") as provision:
-                rc = self.aws_alpha.main([
+            with self.subTest(override=override), mock.patch.object(self.aws_runner, "up") as provision:
+                rc = self.aws_runner.main([
                     "run", "--daplab-project", "ai-forking", "--owner", "ik2619",
                     "--daplab-account-id", "123456789012", *override,
                 ])
@@ -2291,10 +2291,10 @@ class AwsAlphaLifecycle(Board):
                 provision.assert_not_called()
 
     def test_run_archives_the_site_and_leaves_frontend_publication_to_the_workflow(self):
-        with mock.patch.object(self.aws_alpha, "up_alpha"), \
-                mock.patch.object(self.aws_alpha, "run_alpha_benchmarks", return_value=0) as run, \
-                mock.patch.object(self.aws_alpha, "publish_alpha_frontend") as publish:
-            rc = self.aws_alpha.main([
+        with mock.patch.object(self.aws_runner, "up"), \
+                mock.patch.object(self.aws_runner, "run_benchmarks", return_value=0) as run, \
+                mock.patch.object(self.aws_runner, "publish_frontend") as publish:
+            rc = self.aws_runner.main([
                 "run", "--daplab-project", "ai-forking", "--owner", "ik2619",
                 "--daplab-account-id", "123456789012", "--systems", "dolt_mysql",
             ])
@@ -2304,11 +2304,11 @@ class AwsAlphaLifecycle(Board):
                          "a run opens no SSH session to the frontend")
         publish.assert_not_called()
 
-    def test_publish_alpha_frontend_pushes_only_data_and_closes_ssh(self):
+    def test_publish_frontend_pushes_only_data_and_closes_ssh(self):
         import subprocess
 
         result = self.write(self.payload(execution_profile="economic_single_vm"))
-        self.aws_alpha.site.assemble("alpha", self.board)
+        self.aws_runner.site.assemble("alpha", self.board)
         self.cloud["instances"].append(
             {
                 "InstanceId": "i-frontend",
@@ -2335,8 +2335,8 @@ class AwsAlphaLifecycle(Board):
                     )
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.publish_alpha_frontend(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.publish_frontend(
             aws=aws,
             identity=self.identity,
             ssh_cidr="203.0.113.9/32",
@@ -2354,11 +2354,11 @@ class AwsAlphaLifecycle(Board):
         self.assertTrue(any("authorize-security-group-ingress" in call for call in self.calls))
         self.assertTrue(any("revoke-security-group-ingress" in call for call in self.calls))
 
-    def test_publish_alpha_frontend_closes_ssh_after_failure(self):
+    def test_publish_frontend_closes_ssh_after_failure(self):
         import subprocess
 
         self.write(self.payload())
-        self.aws_alpha.site.assemble("alpha", self.board)
+        self.aws_runner.site.assemble("alpha", self.board)
         self.cloud["instances"].append(
             {
                 "InstanceId": "i-frontend",
@@ -2376,9 +2376,9 @@ class AwsAlphaLifecycle(Board):
         def fail_ssh(cmd: list[str], **_kwargs):
             return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="failed")
 
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "cannot SSH"):
-            self.aws_alpha.publish_alpha_frontend(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "cannot SSH"):
+            self.aws_runner.publish_frontend(
                 aws=aws,
                 identity=self.identity,
                 ssh_cidr="203.0.113.9/32",
@@ -2389,22 +2389,22 @@ class AwsAlphaLifecycle(Board):
         self.assertFalse(any(not rule["IsEgress"] for rule in self.cloud["rules"]))
 
     def test_restore_keeps_earlier_results_when_a_fresh_worker_deploys(self):
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        state = self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_runner.up(
             aws=aws,
             identity=self.identity,
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
         earlier = self.write(self.payload(execution_profile="economic_single_vm"))
-        self.aws_alpha.deploy_alpha_site(
+        self.aws_runner.deploy_site(
             aws=aws, identity=self.identity, board=self.board, runs_dir=self.runs,
         )
         earlier.unlink()
         newer = self.write(self.payload(system="dolt_mysql", execution_profile="economic_single_vm"), system="dolt_mysql")
-        self.aws_alpha.restore_alpha_records(aws, self.identity, "branchbench-alpha", self.board, self.runs)
+        self.aws_runner.restore_records(aws, self.identity, "branchbench-aws", self.board, self.runs)
         self.assertTrue(earlier.is_file())
-        self.aws_alpha.deploy_alpha_site(
+        self.aws_runner.deploy_site(
             aws=aws, identity=self.identity, board=self.board, runs_dir=self.runs,
         )
         keys = self.cloud["bucket_objects"][state["bucket"]]
@@ -2414,14 +2414,14 @@ class AwsAlphaLifecycle(Board):
     def test_run_rejects_a_state_instance_without_stack_ownership(self):
         import subprocess
 
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
-        self.aws_alpha.up_alpha(
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
@@ -2434,17 +2434,17 @@ class AwsAlphaLifecycle(Board):
                 "Tags": [{"Key": "Project", "Value": "OtherApp"}],
             }
         )
-        state = self.aws_alpha.load_state(self.runs)
+        state = self.aws_runner.load_state(self.runs)
         state["instance_id"] = "i-foreign"
-        self.aws_alpha.save_state(state, self.runs)
+        self.aws_runner.save_state(state, self.runs)
         commands: list[list[str]] = []
 
         def record_command(cmd: list[str], **_kwargs):
             commands.append(cmd)
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "not owned"):
-            self.aws_alpha.run_alpha_benchmarks(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "not owned"):
+            self.aws_runner.run_benchmarks(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
@@ -2454,18 +2454,18 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(commands, [])
 
     def test_foreign_or_untagged_bucket_is_refused(self):
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
         foreign_bucket = "ai-forking-ik2619-foreign-prod-bucket"
         self.cloud["buckets"].add(foreign_bucket)
         self.cloud.setdefault("bucket_tags", {})[foreign_bucket] = [
             {"Key": "Project", "Value": "OtherApp"},
             {"Key": "Phase", "Value": "prod"},
         ]
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "refusing to modify or delete pre-existing S3 bucket"):
-            self.aws_alpha.up_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "refusing to modify or delete pre-existing S3 bucket"):
+            self.aws_runner.up(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 bucket=foreign_bucket,
                 runs_dir=self.runs,
                 http_getter=lambda _url: "203.0.113.9",
@@ -2477,21 +2477,21 @@ class AwsAlphaLifecycle(Board):
         self.cloud["buckets"].add(bucket)
         self.cloud.setdefault("bucket_owners", {})[bucket] = "999999999999"
         self.cloud.setdefault("bucket_tags", {})[bucket] = (
-            self.aws_alpha.resource_tags(
-                "branchbench-alpha",
+            self.aws_runner.resource_tags(
+                "branchbench-aws",
                 self.identity,
                 bucket,
             )
         )
-        aws = self.aws_alpha.AwsCli(
+        aws = self.aws_runner.AwsCli(
             region="us-east-1",
             runner=self.fake_aws_runner,
         )
 
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "403|owner"):
-            self.aws_alpha.ensure_bucket(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "403|owner"):
+            self.aws_runner.ensure_bucket(
                 aws,
-                "branchbench-alpha",
+                "branchbench-aws",
                 bucket,
                 self.identity,
             )
@@ -2509,10 +2509,10 @@ class AwsAlphaLifecycle(Board):
             )
         )
 
-        self.aws_alpha.save_state(
+        self.aws_runner.save_state(
             {
                 "phase": "alpha",
-                "stack": "branchbench-alpha",
+                "stack": "branchbench-aws",
                 "daplab_project": self.identity.project,
                 "billing_tag1": self.identity.owner,
                 "account_id": self.identity.account_id,
@@ -2522,7 +2522,7 @@ class AwsAlphaLifecycle(Board):
             self.runs,
         )
         self.calls.clear()
-        result = self.aws_alpha.collapse_alpha(
+        result = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
             board=self.board,
@@ -2539,11 +2539,11 @@ class AwsAlphaLifecycle(Board):
         from unittest import mock
 
         self.write(self.payload())
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
@@ -2557,13 +2557,13 @@ class AwsAlphaLifecycle(Board):
 
         with mock.patch.dict(os.environ, {"NEON_API_KEY_ORG": "super-secret-neon-key", "TIGER_SECRET_KEY": "other-system-secret"}):
             with self.assertRaisesRegex(
-                self.aws_alpha.AlphaError,
+                self.aws_runner.AwsError,
                 "failed to pull results.*dead-man shutdown remains armed",
             ):
-                self.aws_alpha.run_alpha_benchmarks(
+                self.aws_runner.run_benchmarks(
                     aws=aws,
                     identity=self.identity,
-                    stack="branchbench-alpha",
+                    stack="branchbench-aws",
                     preset="mini",
                     lane="macro",
                     systems="neon",
@@ -2579,7 +2579,7 @@ class AwsAlphaLifecycle(Board):
         self.assertIn("super-secret-neon-key", ssh_kwargs.get("input", ""), "secret is passed via ssh stdin")
         self.assertNotIn("other-system-secret", ssh_kwargs.get("input", ""), "other systems' secrets stay on the caller")
         self.assertTrue(
-            (self.runs / "aws_alpha_state.json").exists(),
+            (self.runs / "aws_state.json").exists(),
             "failed artifact download must retain state for recovery",
         )
         self.assertEqual(self.cloud["instances"][0]["State"]["Name"], "running")
@@ -2589,9 +2589,9 @@ class AwsAlphaLifecycle(Board):
             any("terminate-instances" in call for call in self.calls),
             "failed artifact download must not destroy the only artifact copy",
         )
-        self.assertTrue(self.aws_alpha.load_state(self.runs).get("run_started_at"))
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "already ran"):
-            self.aws_alpha.run_alpha_benchmarks(
+        self.assertTrue(self.aws_runner.load_state(self.runs).get("run_started_at"))
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "already ran"):
+            self.aws_runner.run_benchmarks(
                 aws=aws,
                 identity=self.identity,
                 board=self.board,
@@ -2600,67 +2600,67 @@ class AwsAlphaLifecycle(Board):
 
     def test_head_bucket_403_fails_closed_and_partial_collapse_retains_state_and_Sync_excludes_untracked(self):
         import subprocess
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
         forbidden_bucket = "ai-forking-ik2619-forbidden-bucket"
         self.cloud.setdefault("forbidden_buckets", set()).add(forbidden_bucket)
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "403|Forbidden"):
-            self.aws_alpha.up_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "403|Forbidden"):
+            self.aws_runner.up(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 bucket=forbidden_bucket,
                 runs_dir=self.runs,
                 http_getter=lambda _url: "203.0.113.9",
             )
         self.cloud["forbidden_buckets"].remove(forbidden_bucket)
-        recovered = self.aws_alpha.collapse_alpha(
+        recovered = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertTrue(recovered["collapsed"])
 
         # Partial collapse keeps state file and returns collapsed=False
-        state = self.aws_alpha.up_alpha(
+        state = self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
         self.cloud.setdefault("fail_delete_buckets", set()).add(state["bucket"])
-        partial = self.aws_alpha.collapse_alpha(
+        partial = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertFalse(partial["collapsed"])
         self.assertEqual(partial["remaining_bucket"], state["bucket"])
-        self.assertTrue((self.runs / "aws_alpha_state.json").is_file(), "state file retained when bucket delete fails")
+        self.assertTrue((self.runs / "aws_state.json").is_file(), "state file retained when bucket delete fails")
 
         # write_sync_filelist never includes untracked files, .git/config, or directories
         untracked = self.board / "untracked_secret_notes.txt"
         untracked.write_text("TOP_SECRET")
-        flist = self.aws_alpha.write_sync_filelist(self.runs, "branchbench-alpha", self.aws_alpha.ROOT)
+        flist = self.aws_runner.write_sync_filelist(self.runs, "branchbench-aws", self.aws_runner.ROOT)
         lines = set(flist.read_text().splitlines())
         self.assertNotIn(".git/config", lines)
         self.assertNotIn(".git/refs", lines)
         self.assertNotIn(".git/objects", lines)
         self.assertFalse(any("untracked_secret_notes.txt" in ln for ln in lines))
-        self.assertTrue(all((self.aws_alpha.ROOT / ln).is_file() for ln in lines))
+        self.assertTrue(all((self.aws_runner.ROOT / ln).is_file() for ln in lines))
 
         # _classify_head_bucket fails closed on empty stderr, network error (rc=255), or bucket named *404* with 403
         for bad_rc, bad_err in ((2, ""), (255, "Could not connect to the endpoint URL: https://s3.us-east-1.amazonaws.com/not-found")):
-            bad_aws = self.aws_alpha.AwsCli(
+            bad_aws = self.aws_runner.AwsCli(
                 region="us-east-1",
                 runner=lambda c, r=bad_rc, e=bad_err, **_kw: subprocess.CompletedProcess(c, r, stdout="", stderr=e),
             )
-            with self.assertRaises(self.aws_alpha.AlphaError):
-                self.aws_alpha._classify_head_bucket(
+            with self.assertRaises(self.aws_runner.AwsError):
+                self.aws_runner._classify_head_bucket(
                     bad_aws,
                     "my-404-bucket",
                     self.identity.account_id,
@@ -2675,13 +2675,13 @@ class AwsAlphaLifecycle(Board):
             {"Key": "billing-tag1", "Value": "ik2619"},
             {"Key": "Project", "Value": "BranchBenchLeaderboard"},
             {"Key": "Phase", "Value": "alpha"},
-            {"Key": "Stack", "Value": "branchbench-alpha"},
+            {"Key": "Stack", "Value": "branchbench-aws"},
         ]
-        (self.runs / "aws_alpha_state.json").unlink(missing_ok=True)
-        col_all = self.aws_alpha.collapse_alpha(
+        (self.runs / "aws_state.json").unlink(missing_ok=True)
+        col_all = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
@@ -2714,7 +2714,7 @@ class AwsAlphaLifecycle(Board):
         stale_dataset.parent.mkdir()
         stale_dataset.write_text("do not sync")
 
-        flist = self.aws_alpha.write_sync_filelist(self.runs, "branchbench-alpha", src_repo)
+        flist = self.aws_runner.write_sync_filelist(self.runs, "branchbench-aws", src_repo)
         self.assertNotIn("leaderboard/data/tpcc_10w.sql", flist.read_text().splitlines())
         dst_repo.mkdir(parents=True, exist_ok=True)
         subprocess.run(
@@ -2723,7 +2723,7 @@ class AwsAlphaLifecycle(Board):
         )
         self.assertFalse((dst_repo / ".git" / "index").exists(), "index is reconstructed on the destination, not copied")
         self.assertFalse((dst_repo / "leaderboard" / "data" / "tpcc_10w.sql").exists())
-        self.aws_alpha.reconstruct_synced_git_index(dst_repo)
+        self.aws_runner.reconstruct_synced_git_index(dst_repo)
         self.assertTrue((dst_repo / ".git" / "index").is_file())
         st = subprocess.run(
             [
@@ -2743,9 +2743,9 @@ class AwsAlphaLifecycle(Board):
         )
         self.assertEqual(st.stdout.strip(), "")
 
-        # 2. aws_alpha.py stays database-agnostic (strict OCP: every DB setup lives in its engine PR)
-        aws_alpha_src = (BOARD / "aws_alpha.py").read_text(encoding="utf-8")
-        userdata = self.aws_alpha.bootstrap_user_data()
+        # 2. aws_runner.py stays database-agnostic (strict OCP: every DB setup lives in its engine PR)
+        aws_runner_src = (BOARD / "aws_runner.py").read_text(encoding="utf-8")
+        userdata = self.aws_runner.bootstrap_user_data()
         for forbidden in (
             "matrixone",
             "seekdb",
@@ -2757,7 +2757,7 @@ class AwsAlphaLifecycle(Board):
             "CHRONOS_PIP_SPEC",
             "--extra chronos",
         ):
-            self.assertNotIn(forbidden, aws_alpha_src, f"aws_alpha.py must not know about {forbidden!r}")
+            self.assertNotIn(forbidden, aws_runner_src, f"aws_runner.py must not know about {forbidden!r}")
             self.assertNotIn(forbidden, userdata, f"bootstrap_user_data must not know about {forbidden!r}")
         self.assertIn("/sbin/shutdown -P +780", userdata)
         self.assertIn("postgresql-client", userdata)
@@ -2769,7 +2769,7 @@ class AwsAlphaLifecycle(Board):
         old_repo.mkdir()
         staged_repo = fake_home / "BranchBench2-Leaderboard.sync.t1"
         shutil.copytree(dst_repo, staged_repo)
-        command = self.aws_alpha.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")
+        command = self.aws_runner.build_activate_sync_script("~/BranchBench2-Leaderboard.sync.t1")
         env = {**os.environ, "HOME": str(fake_home)}
         blocked = subprocess.run(["bash", "-c", command], env=env, capture_output=True, text=True)
         self.assertNotEqual(blocked.returncode, 0)
@@ -2780,19 +2780,19 @@ class AwsAlphaLifecycle(Board):
         self.assertTrue((old_repo / "leaderboard" / "x.py").is_file())
         self.assertFalse(staged_repo.exists())
 
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "paper_separated_vms|economic"):
-            self.aws_alpha.run_alpha_benchmarks(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "paper_separated_vms|economic"):
+            self.aws_runner.run_benchmarks(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 preset="full",
                 profile_mode="paper",
                 board=self.board,
@@ -2814,27 +2814,27 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(entries[0]["execution_profile"], "economic_single_vm")
         self.assertEqual(len(excluded), 1)
 
-        # 4. Bucket tag inspection failure (get-bucket-tagging rc=1) causes collapse_alpha to report collapsed=False
-        self.aws_alpha.state_file_path(self.runs).unlink(missing_ok=True)
+        # 4. Bucket tag inspection failure (get-bucket-tagging rc=1) causes collapse to report collapsed=False
+        self.aws_runner.state_file_path(self.runs).unlink(missing_ok=True)
         unreadable_bucket = "ai-forking-ik2619-unreadable-tags"
         self.cloud["buckets"].add(unreadable_bucket)
         self.cloud.get("bucket_tags", {}).pop(unreadable_bucket, None)
-        col = self.aws_alpha.collapse_alpha(
+        col = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertFalse(col["collapsed"], "unreadable bucket tags must fail closed during collapse")
         self.assertIn(unreadable_bucket, col["remaining_buckets"])
 
-    def test_up_alpha_supports_custom_instance_type_without_t_family_credits(self):
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        state = self.aws_alpha.up_alpha(
+    def test_up_supports_custom_instance_type_without_t_family_credits(self):
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             instance_type="c8i.4xlarge",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
@@ -2844,23 +2844,23 @@ class AwsAlphaLifecycle(Board):
         run_call = next(c for c in self.calls if "run-instances" in c)
         self.assertIn("c8i.4xlarge", run_call)
         self.assertNotIn("--credit-specification", run_call)
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "invalid --instance-type"):
-            self.aws_alpha.validate_instance_type("bad instance!")
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "invalid --instance-type"):
+            self.aws_runner.validate_instance_type("bad instance!")
 
-    def test_run_alpha_parallel_dry_run_and_live_fanout_with_isolated_teardown(self):
+    def test_run_parallel_dry_run_and_live_fanout_with_isolated_teardown(self):
         import io
         import subprocess
         import threading
         from contextlib import redirect_stdout
 
         # 1. Dry-run prints one parallel plan sharing one machine label and isolated child stacks.
-        dry_aws = self.aws_alpha.AwsCli(region="us-east-1", dry_run=True, runner=self.fake_aws_runner)
+        dry_aws = self.aws_runner.AwsCli(region="us-east-1", dry_run=True, runner=self.fake_aws_runner)
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = self.aws_alpha.run_alpha_parallel(
+            rc = self.aws_runner.run_parallel(
                 aws=dry_aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 instance_type="c8i.4xlarge",
                 preset="full",
                 macro_mode="both",
@@ -2879,8 +2879,8 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(
             plan["workers"],
             [
-                {"system": "dolt_mysql", "stack": "branchbench-alpha-dolt-mysql", "machine": "aws-alpha-c8i.4xlarge-us-east-1"},
-                {"system": "dolt", "stack": "branchbench-alpha-dolt", "machine": "aws-alpha-c8i.4xlarge-us-east-1"},
+                {"system": "dolt_mysql", "stack": "branchbench-aws-dolt-mysql", "machine": "aws-alpha-c8i.4xlarge-us-east-1"},
+                {"system": "dolt", "stack": "branchbench-aws-dolt", "machine": "aws-alpha-c8i.4xlarge-us-east-1"},
             ],
         )
 
@@ -2908,12 +2908,12 @@ class AwsAlphaLifecycle(Board):
                     pull_cmds.append(cmd)
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        live_aws = self.aws_alpha.AwsCli(region="us-east-1", runner=thread_safe_aws)
+        live_aws = self.aws_runner.AwsCli(region="us-east-1", runner=thread_safe_aws)
         self.write(self.payload(system="dolt"), system="dolt")
-        rc = self.aws_alpha.run_alpha_parallel(
+        rc = self.aws_runner.run_parallel(
             aws=live_aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             instance_type="c8i.4xlarge",
             preset="full",
             macro_mode="both",
@@ -2935,43 +2935,43 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(len(pull_cmds), 2)
         self.assertTrue(any("--include=/dolt_mysql/verbs/***" in c for c in pull_cmds))
         self.assertTrue(any("--include=/dolt/verbs/***" in c for c in pull_cmds))
-        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
-        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt-mysql").exists())
-        parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
+        self.assertFalse(self.aws_runner.state_file_path(self.runs, "branchbench-aws-dolt").exists())
+        self.assertFalse(self.aws_runner.state_file_path(self.runs, "branchbench-aws-dolt-mysql").exists())
+        parent_state = self.aws_runner.load_state(self.runs, "branchbench-aws")
         self.assertNotIn("parallel_stacks", parent_state)
 
         # 3. Parent collapse cleans up any interrupted parallel child stacks recorded in parent state.
-        self.aws_alpha.up_alpha(
+        self.aws_runner.up(
             aws=live_aws,
             identity=self.identity,
-            stack="branchbench-alpha-dolt",
+            stack="branchbench-aws-dolt",
             instance_type="c8i.4xlarge",
             no_bucket=True,
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
-        parent_state["parallel_stacks"] = ["branchbench-alpha-dolt"]
-        self.aws_alpha.save_state(parent_state, self.runs, "branchbench-alpha")
-        col = self.aws_alpha.collapse_alpha(
+        parent_state["parallel_stacks"] = ["branchbench-aws-dolt"]
+        self.aws_runner.save_state(parent_state, self.runs, "branchbench-aws")
+        col = self.aws_runner.collapse(
             aws=live_aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             keep_bucket=True,
             keep_local_site=True,
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertTrue(col["collapsed"])
-        self.assertEqual(col["collapsed_parallel_stacks"], ["branchbench-alpha-dolt"])
+        self.assertEqual(col["collapsed_parallel_stacks"], ["branchbench-aws-dolt"])
         self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
-        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
+        self.assertFalse(self.aws_runner.state_file_path(self.runs, "branchbench-aws-dolt").exists())
 
-    def test_up_alpha_attaches_dedicated_gp3_data_volume_and_validates_data_gb(self):
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        state = self.aws_alpha.up_alpha(
+    def test_up_attaches_dedicated_gp3_data_volume_and_validates_data_gb(self):
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             instance_type="c8i.4xlarge",
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
@@ -2987,10 +2987,10 @@ class AwsAlphaLifecycle(Board):
 
         # data_gb=0 attaches only the root volume (loopback fallback).
         self.calls.clear()
-        self.aws_alpha.up_alpha(
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha-noda",
+            stack="branchbench-aws-noda",
             data_gb=0,
             no_bucket=True,
             runs_dir=self.runs,
@@ -3001,60 +3001,60 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual([dev["DeviceName"] for dev in bdm_0], ["/dev/sda1"])
 
         for bad in (32, -1, True):
-            with self.assertRaisesRegex(self.aws_alpha.AlphaError, "--data-gb"):
-                self.aws_alpha.validate_data_gb(bad)
+            with self.assertRaisesRegex(self.aws_runner.AwsError, "--data-gb"):
+                self.aws_runner.validate_data_gb(bad)
 
-    def test_status_alpha_aggregates_parallel_child_stacks_and_up_alpha_refuses_overwrite(self):
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(
+    def test_status_aggregates_parallel_child_stacks_and_up_refuses_overwrite(self):
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha-dolt",
+            stack="branchbench-aws-dolt",
             instance_type="c8i.4xlarge",
             no_bucket=True,
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
-        self.aws_alpha.save_state(
+        self.aws_runner.save_state(
             {
                 "phase": "alpha",
-                "stack": "branchbench-alpha",
+                "stack": "branchbench-aws",
                 "daplab_project": self.identity.project,
                 "billing_tag1": self.identity.owner,
                 "region": "us-east-1",
                 "account_id": self.identity.account_id,
-                "parallel_stacks": ["branchbench-alpha-dolt"],
+                "parallel_stacks": ["branchbench-aws-dolt"],
             },
             self.runs,
-            "branchbench-alpha",
+            "branchbench-aws",
         )
-        report = self.aws_alpha.status_alpha(
+        report = self.aws_runner.status(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertFalse(report["collapsed"])
-        self.assertEqual(report["parallel_stacks"], ["branchbench-alpha-dolt"])
+        self.assertEqual(report["parallel_stacks"], ["branchbench-aws-dolt"])
         self.assertEqual(len(report["instances"]), 1)
         self.assertEqual(len(report["volumes"]), 1)
         self.assertEqual(len(report["security_groups"]), 1)
         self.assertEqual(len(report["key_pairs"]), 1)
 
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "active parallel child stack"):
-            self.aws_alpha.up_alpha(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "active parallel child stack"):
+            self.aws_runner.up(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 runs_dir=self.runs,
                 http_getter=lambda _url: "203.0.113.9",
             )
-        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "active parallel child stack"):
-            self.aws_alpha.run_alpha_parallel(
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "active parallel child stack"):
+            self.aws_runner.run_parallel(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 systems="dolt_mysql,file_copy",
                 max_parallel=2,
                 board=self.board,
@@ -3062,7 +3062,7 @@ class AwsAlphaLifecycle(Board):
                 http_getter=lambda _url: "203.0.113.9",
             )
 
-    def test_run_alpha_parallel_retains_worker_on_pull_failure_and_adds_ssh_keepalives(self):
+    def test_run_parallel_retains_worker_on_pull_failure_and_adds_ssh_keepalives(self):
         import subprocess
         import threading
 
@@ -3085,11 +3085,11 @@ class AwsAlphaLifecycle(Board):
                 return subprocess.CompletedProcess(cmd, 255, stdout="", stderr="connection dropped")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        live_aws = self.aws_alpha.AwsCli(region="us-east-1", runner=thread_safe_aws)
-        rc = self.aws_alpha.run_alpha_parallel(
+        live_aws = self.aws_runner.AwsCli(region="us-east-1", runner=thread_safe_aws)
+        rc = self.aws_runner.run_parallel(
             aws=live_aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             instance_type="c8i.4xlarge",
             preset="full",
             systems="dolt_mysql,dolt",
@@ -3105,23 +3105,23 @@ class AwsAlphaLifecycle(Board):
             self.assertIn("ServerAliveInterval=30", cmd)
             self.assertIn("ServerAliveCountMax=6", cmd)
         # dolt_mysql succeeded and collapsed; dolt pull failed and its worker was retained for recovery.
-        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt-mysql").exists())
-        self.assertTrue(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
-        parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
-        self.assertEqual(parent_state.get("parallel_stacks"), ["branchbench-alpha-dolt"])
+        self.assertFalse(self.aws_runner.state_file_path(self.runs, "branchbench-aws-dolt-mysql").exists())
+        self.assertTrue(self.aws_runner.state_file_path(self.runs, "branchbench-aws-dolt").exists())
+        parent_state = self.aws_runner.load_state(self.runs, "branchbench-aws")
+        self.assertEqual(parent_state.get("parallel_stacks"), ["branchbench-aws-dolt"])
         running = [i for i in self.cloud["instances"] if i["State"]["Name"] == "running"]
         self.assertEqual(len(running), 1)
-        status = self.aws_alpha.status_alpha(
+        status = self.aws_runner.status(
             aws=live_aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             board=self.board,
             runs_dir=self.runs,
         )
         self.assertEqual(len(status["instances"]), 1)
         self.assertFalse(status["collapsed"])
 
-    def test_run_alpha_parallel_collapses_child_stacks_on_keyboard_interrupt(self):
+    def test_run_parallel_collapses_child_stacks_on_keyboard_interrupt(self):
         import subprocess
         import threading
 
@@ -3141,13 +3141,13 @@ class AwsAlphaLifecycle(Board):
             started.wait(timeout=5.0)
             raise KeyboardInterrupt
 
-        live_aws = self.aws_alpha.AwsCli(region="us-east-1", runner=thread_safe_aws)
-        with mock.patch.object(self.aws_alpha, "as_completed", side_effect=interrupting_as_completed):
+        live_aws = self.aws_runner.AwsCli(region="us-east-1", runner=thread_safe_aws)
+        with mock.patch.object(self.aws_runner, "as_completed", side_effect=interrupting_as_completed):
             with self.assertRaises(KeyboardInterrupt):
-                self.aws_alpha.run_alpha_parallel(
+                self.aws_runner.run_parallel(
                     aws=live_aws,
                     identity=self.identity,
-                    stack="branchbench-alpha",
+                    stack="branchbench-aws",
                     instance_type="c8i.4xlarge",
                     preset="mini",
                     systems="dolt_mysql,dolt",
@@ -3160,17 +3160,17 @@ class AwsAlphaLifecycle(Board):
         self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
         self.assertEqual(self.cloud["sgs"], [])
         self.assertEqual(self.cloud["keys"], [])
-        parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
+        parent_state = self.aws_runner.load_state(self.runs, "branchbench-aws")
         self.assertNotIn("parallel_stacks", parent_state)
 
     def test_single_worker_run_collapses_on_keyboard_interrupt(self):
         import subprocess
 
-        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_alpha.up_alpha(
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_runner.up(
             aws=aws,
             identity=self.identity,
-            stack="branchbench-alpha",
+            stack="branchbench-aws",
             no_bucket=True,
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
@@ -3182,10 +3182,10 @@ class AwsAlphaLifecycle(Board):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with self.assertRaises(KeyboardInterrupt):
-            self.aws_alpha.run_alpha_benchmarks(
+            self.aws_runner.run_benchmarks(
                 aws=aws,
                 identity=self.identity,
-                stack="branchbench-alpha",
+                stack="branchbench-aws",
                 systems="dolt",
                 collapse_after=True,
                 deploy_site_after=False,
@@ -3194,6 +3194,48 @@ class AwsAlphaLifecycle(Board):
                 cmd_runner=interrupting_cmd,
             )
         self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
+        self.assertEqual(self.cloud["sgs"], [])
+        self.assertEqual(self.cloud["keys"], [])
+
+    def test_prod_phase_tags_and_isolates_from_alpha(self):
+        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_runner.up(
+            aws=aws,
+            identity=self.identity,
+            stack="prod-worker-dolt",
+            phase="prod",
+            instance_type="c8i.4xlarge",
+            no_bucket=True,
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        self.assertEqual(state["phase"], "prod")
+        self.assertEqual(state["machine"], "aws-prod-c8i.4xlarge-us-east-1")
+        inst_tags = {tag["Key"]: tag["Value"] for tag in self.cloud["instances"][0]["Tags"]}
+        self.assertEqual(inst_tags["Phase"], "prod")
+        # Alpha status ignores prod-tagged resources even on the same stack name.
+        alpha_view = self.aws_runner.status(
+            aws=aws,
+            identity=self.identity,
+            stack="prod-worker-dolt",
+            phase="alpha",
+            runs_dir=self.runs,
+        )
+        self.assertEqual(alpha_view["instances"], [])
+        self.assertEqual(alpha_view["unverified_resources"], [{"type": "instance", "id": state["instance_id"]},
+                                                              {"type": "security_group", "id": state["security_group_id"]},
+                                                              {"type": "key_pair", "id": state["key_name"]}])
+        collapsed = self.aws_runner.collapse(
+            aws=aws,
+            identity=self.identity,
+            stack="prod-worker-dolt",
+            phase="prod",
+            keep_bucket=True,
+            keep_local_site=True,
+            runs_dir=self.runs,
+        )
+        self.assertTrue(collapsed["collapsed"])
+        self.assertEqual(collapsed["phase"], "prod")
         self.assertEqual(self.cloud["sgs"], [])
         self.assertEqual(self.cloud["keys"], [])
 

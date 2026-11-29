@@ -1,17 +1,17 @@
-"""Collapsible DAPLab AWS 'alpha' provisioner, runner, site deployer, and teardown CLI.
+"""Collapsible DAPLab AWS worker provisioner, runner, site deployer, and teardown CLI.
 
 From the repository root:
-    ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account> --preset mini
-    ./leaderboard/aws_alpha.sh status --daplab-project <project> --owner <uni> --daplab-account-id <account>
-    ./leaderboard/aws_alpha.sh collapse --daplab-project <project> --owner <uni> --daplab-account-id <account>
+    ./leaderboard/aws_runner.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account> --preset mini
+    ./leaderboard/aws_runner.sh status --daplab-project <project> --owner <uni> --daplab-account-id <account>
+    ./leaderboard/aws_runner.sh collapse --daplab-project <project> --owner <uni> --daplab-account-id <account>
 
-Every AWS resource created for the alpha phase is tagged with:
+Every AWS resource created for a worker stack is tagged with:
     project=<registered DAPLab project tag>
     billing-tag1=<owner UNI>
     Project=BranchBenchLeaderboard
-    Phase=alpha
-    Stack=<stack>   (default: branchbench-alpha)
-and recorded in leaderboard/.runs/aws_alpha_state.json.
+    Phase=<alpha|prod>
+    Stack=<stack>   (default: branchbench-aws)
+and recorded in leaderboard/.runs/aws_state.json (or aws_<stack>.json).
 
 Running `collapse` (or `down` / `destroy`) deletes resources only after their AWS tags
 prove ownership. It removes the local state only after every owned resource is gone.
@@ -43,15 +43,18 @@ from typing import Any, Callable
 
 from leaderboard import aws_worker, runtime, site
 from leaderboard.connector import system_catalog
+from leaderboard.validate_macro import RUN_PHASES
 from leaderboard.validation import BOARD, MACHINE_RE
 
 ROOT = BOARD.parent
 RUNS = BOARD / ".runs"
-DEFAULT_STACK = "branchbench-alpha"
+DEFAULT_STACK = "branchbench-aws"
+DEFAULT_PHASE = "alpha"
 DEFAULT_REGION = "us-east-1"
 DEFAULT_INSTANCE_TYPE = "t3a.xlarge"
 DEFAULT_ROOT_GB = 64
 DEFAULT_DATA_GB = 500
+WORKER_READY_FILE = "/var/lib/branchbench-worker-ready"
 STACK_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,46}$")
 INSTANCE_TYPE_RE = re.compile(r"^[a-z][a-z0-9-]*\.[a-z0-9]+$")
 TAG_VALUE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
@@ -62,11 +65,11 @@ SSM_UBUNTU_2404_AMD64 = (
 )
 
 
-class AlphaError(RuntimeError):
-    """Actionable error during AWS alpha phase lifecycle operations."""
+class AwsError(RuntimeError):
+    """Actionable error during AWS worker lifecycle operations."""
 
 
-class PullFailedError(AlphaError):
+class PullFailedError(AwsError):
     """Result pull failed; the worker and state were retained for recovery."""
 
 
@@ -81,13 +84,13 @@ class DaplabIdentity:
     def __post_init__(self) -> None:
         for option, value in (("--daplab-project", self.project), ("--owner", self.owner)):
             if not isinstance(value, str) or not TAG_VALUE_RE.fullmatch(value):
-                raise AlphaError(
+                raise AwsError(
                     f"invalid {option} {value!r}: must match {TAG_VALUE_RE.pattern}"
                 )
         if not isinstance(self.account_id, str) or not AWS_ACCOUNT_RE.fullmatch(
             self.account_id
         ):
-            raise AlphaError(
+            raise AwsError(
                 "invalid --daplab-account-id: expected the 12-digit shared AWS account ID"
             )
 
@@ -103,9 +106,15 @@ def _name_component(value: str) -> str:
     return re.sub(r"[^a-z0-9-]+", "-", value.lower()).strip("-")
 
 
+def validate_phase(phase: str) -> str:
+    if phase not in RUN_PHASES:
+        raise AwsError(f"invalid --phase {phase!r}: must be one of {', '.join(RUN_PHASES)}")
+    return phase
+
+
 def validate_stack(stack: str) -> str:
     if not isinstance(stack, str) or not STACK_RE.fullmatch(stack):
-        raise AlphaError(
+        raise AwsError(
             f"invalid --stack {stack!r}: must match {STACK_RE.pattern} (lowercase letters, digits, hyphens)"
         )
     return stack
@@ -114,7 +123,7 @@ def validate_stack(stack: str) -> str:
 def validate_instance_type(instance_type: str) -> str:
     value = instance_type.strip() or DEFAULT_INSTANCE_TYPE
     if not INSTANCE_TYPE_RE.fullmatch(value):
-        raise AlphaError(
+        raise AwsError(
             f"invalid --instance-type {instance_type!r}: expected an EC2 type such as 'c8i.4xlarge' or 't3a.xlarge'"
         )
     return value
@@ -122,7 +131,7 @@ def validate_instance_type(instance_type: str) -> str:
 
 def validate_data_gb(data_gb: int) -> int:
     if isinstance(data_gb, bool) or not isinstance(data_gb, int) or (data_gb != 0 and data_gb < 64):
-        raise AlphaError(f"--data-gb must be 0 or at least 64 GiB, got {data_gb!r}")
+        raise AwsError(f"--data-gb must be 0 or at least 64 GiB, got {data_gb!r}")
     return data_gb
 
 
@@ -133,7 +142,7 @@ def resolve_target_systems(systems: str, client_location: str = "", engine_commi
         tokens = list(dict.fromkeys(systems.replace(",", " ").split()))
         unknown = [name for name in tokens if name not in catalog]
         if unknown and not engine_commit:
-            raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
+            raise AwsError(f"unknown system(s): {', '.join(sorted(unknown))}")
         return tokens
     return sorted(
         name for name, meta in catalog.items()
@@ -146,45 +155,63 @@ def parallel_worker_stack(stack: str, system: str) -> str:
     validate_stack(stack)
     slug = _name_component(system)
     if not slug:
-        raise AlphaError(f"invalid system name for stack derivation: {system!r}")
+        raise AwsError(f"invalid system name for stack derivation: {system!r}")
     max_len = 47
     max_prefix = max_len - len(slug) - 1
     if max_prefix < 1:
-        raise AlphaError(f"system name {system!r} is too long to form a valid stack name")
+        raise AwsError(f"system name {system!r} is too long to form a valid stack name")
     prefix = stack[:max_prefix].rstrip("-")
     if not prefix:
         prefix = stack[0]
     return validate_stack(f"{prefix}-{slug}")
 
 
-def default_machine_label(instance_type: str, region: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"aws-alpha-{instance_type}-{region}").strip("-")
+def default_machine_label(instance_type: str, region: str, phase: str = DEFAULT_PHASE) -> str:
+    resolved_phase = validate_phase(phase)
+    slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"aws-{resolved_phase}-{instance_type}-{region}").strip("-")
     return slug[:64]
 
 
-def resource_tags(stack: str, identity: DaplabIdentity, name: str) -> list[dict[str, str]]:
+def resource_tags(
+    stack: str,
+    identity: DaplabIdentity,
+    name: str,
+    phase: str = DEFAULT_PHASE,
+) -> list[dict[str, str]]:
+    resolved_phase = validate_phase(phase)
     return [
         {"Key": "project", "Value": identity.project},
         {"Key": "billing-tag1", "Value": identity.owner},
         {"Key": "Project", "Value": "BranchBenchLeaderboard"},
-        {"Key": "Phase", "Value": "alpha"},
+        {"Key": "Phase", "Value": resolved_phase},
         {"Key": "Stack", "Value": stack},
         {"Key": "Name", "Value": name},
     ]
 
 
-def tag_spec(resource_type: str, stack: str, identity: DaplabIdentity, name: str) -> str:
+def tag_spec(
+    resource_type: str,
+    stack: str,
+    identity: DaplabIdentity,
+    name: str,
+    phase: str = DEFAULT_PHASE,
+) -> str:
     tags = [
         f"{{Key={tag['Key']},Value={tag['Value']}}}"
-        for tag in resource_tags(stack, identity, name)
+        for tag in resource_tags(stack, identity, name, phase=phase)
     ]
     return f"ResourceType={resource_type},Tags=[{','.join(tags)}]"
 
 
-def ownership_filters(stack: str, identity: DaplabIdentity) -> list[str]:
+def ownership_filters(
+    stack: str,
+    identity: DaplabIdentity,
+    phase: str = DEFAULT_PHASE,
+) -> list[str]:
+    resolved_phase = validate_phase(phase)
     return [
         "Name=tag:Project,Values=BranchBenchLeaderboard",
-        "Name=tag:Phase,Values=alpha",
+        f"Name=tag:Phase,Values={resolved_phase}",
         f"Name=tag:Stack,Values={stack}",
         f"Name=tag:project,Values={identity.project}",
         f"Name=tag:billing-tag1,Values={identity.owner}",
@@ -195,7 +222,9 @@ def has_ownership_tags(
     tags: list[dict[str, Any]],
     stack: str,
     identity: DaplabIdentity,
+    phase: str = DEFAULT_PHASE,
 ) -> bool:
+    resolved_phase = validate_phase(phase)
     values = {
         str(item.get("Key") or ""): str(item.get("Value") or "")
         for item in tags
@@ -203,7 +232,7 @@ def has_ownership_tags(
     }
     return (
         values.get("Project") == "BranchBenchLeaderboard"
-        and values.get("Phase") == "alpha"
+        and values.get("Phase") == resolved_phase
         and values.get("Stack") == stack
         and values.get("project") == identity.project
         and values.get("billing-tag1") == identity.owner
@@ -218,8 +247,8 @@ def verify_state_identity(state: dict[str, Any], identity: DaplabIdentity) -> No
         or state.get("billing_tag1") != identity.owner
         or str(state.get("account_id") or "") != identity.account_id
     ):
-        raise AlphaError(
-            "local alpha state does not match the DAPLab account, project, and owner; "
+        raise AwsError(
+            "local AWS state does not match the DAPLab account, project, and owner; "
             "refusing to inspect or modify its AWS resources"
         )
 
@@ -232,24 +261,24 @@ def verify_state_target(
     if not state:
         return
     if state.get("region") != region:
-        raise AlphaError(
-            f"local alpha state belongs to AWS region {state.get('region')!r}, "
+        raise AwsError(
+            f"local AWS state belongs to AWS region {state.get('region')!r}, "
             f"not {region!r}"
         )
 
 
-def verify_alpha_region(aws: "AwsCli") -> None:
+def verify_region(aws: "AwsCli") -> None:
     if aws.region != DEFAULT_REGION:
-        raise AlphaError(
-            f"DAPLab alpha is locked to {DEFAULT_REGION}; got {aws.region!r}"
+        raise AwsError(
+            f"DAPLab AWS is locked to {DEFAULT_REGION}; got {aws.region!r}"
         )
 
 
 def state_file_path(runs_dir: Path = RUNS, stack: str = DEFAULT_STACK) -> Path:
     validate_stack(stack)
     if stack == DEFAULT_STACK:
-        return runs_dir / "aws_alpha_state.json"
-    return runs_dir / f"aws_alpha_{stack}.json"
+        return runs_dir / "aws_state.json"
+    return runs_dir / f"aws_{stack}.json"
 
 
 def key_file_path(runs_dir: Path = RUNS, stack: str = DEFAULT_STACK) -> Path:
@@ -264,9 +293,9 @@ def load_state(runs_dir: Path = RUNS, stack: str = DEFAULT_STACK) -> dict[str, A
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise AlphaError(f"cannot read state file {path}: {exc}") from exc
+        raise AwsError(f"cannot read state file {path}: {exc}") from exc
     if not isinstance(data, dict):
-        raise AlphaError(f"state file {path} must contain a JSON object")
+        raise AwsError(f"state file {path} must contain a JSON object")
     return data
 
 
@@ -292,9 +321,9 @@ def detect_caller_cidr(
         try:
             net = ipaddress.ip_network(explicit_cidr.strip(), strict=False)
         except ValueError as exc:
-            raise AlphaError(f"invalid --ssh-cidr {explicit_cidr!r}: {exc}") from exc
+            raise AwsError(f"invalid --ssh-cidr {explicit_cidr!r}: {exc}") from exc
         if net.version != 4:
-            raise AlphaError(f"--ssh-cidr must be an IPv4 CIDR, got {explicit_cidr!r}")
+            raise AwsError(f"--ssh-cidr must be an IPv4 CIDR, got {explicit_cidr!r}")
         return str(net)
     getter = http_getter or _default_http_get
     try:
@@ -304,7 +333,7 @@ def detect_caller_cidr(
             raise ValueError("expected IPv4 address")
         return f"{addr}/32"
     except Exception as exc:
-        raise AlphaError(
+        raise AwsError(
             f"could not auto-detect caller public IPv4 ({exc}); pass --ssh-cidr <IP>/32 explicitly"
         ) from exc
 
@@ -360,7 +389,7 @@ fi
 chown -R ubuntu:ubuntu /mnt/nvme
 
 su - ubuntu -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
-touch /var/lib/branchbench-alpha-ready
+touch /var/lib/branchbench-worker-ready
 """
 
 
@@ -381,7 +410,7 @@ class AwsCli:
 
     def base_cmd(self, include_region: bool = True) -> list[str]:
         if shutil.which("aws") is None and self.runner is subprocess.run:
-            raise AlphaError("AWS CLI ('aws') is not installed or not on PATH")
+            raise AwsError("AWS CLI ('aws') is not installed or not on PATH")
         cmd = ["aws"]
         if include_region and self.region:
             cmd.extend(["--region", self.region])
@@ -394,7 +423,7 @@ class AwsCli:
         res = self.runner(cmd, capture_output=True, text=True)
         if res.returncode != 0:
             detail = (res.stderr or res.stdout or "").strip()
-            raise AlphaError(f"aws {' '.join(args[:2])} failed: {detail or f'exit {res.returncode}'}")
+            raise AwsError(f"aws {' '.join(args[:2])} failed: {detail or f'exit {res.returncode}'}")
         out = (res.stdout or "").strip()
         return json.loads(out) if out else {}
 
@@ -403,7 +432,7 @@ class AwsCli:
         res = self.runner(cmd, capture_output=True, text=True)
         if check and res.returncode != 0:
             detail = (res.stderr or res.stdout or "").strip()
-            raise AlphaError(f"aws {' '.join(args[:2])} failed: {detail or f'exit {res.returncode}'}")
+            raise AwsError(f"aws {' '.join(args[:2])} failed: {detail or f'exit {res.returncode}'}")
         return res
 
 
@@ -412,19 +441,19 @@ def caller_identity(aws: AwsCli) -> dict[str, str]:
     account = str(data.get("Account") or "").strip()
     arn = str(data.get("Arn") or "").strip()
     if not account:
-        raise AlphaError("aws sts get-caller-identity returned no Account ID")
+        raise AwsError("aws sts get-caller-identity returned no Account ID")
     return {"account_id": account, "arn": arn}
 
 
 def verify_caller_owner(caller: dict[str, str], identity: DaplabIdentity) -> None:
     if caller.get("account_id") != identity.account_id:
-        raise AlphaError(
+        raise AwsError(
             "AWS caller account does not match --daplab-account-id "
             f"({identity.account_id})"
         )
     arn = caller.get("arn", "")
     if ":user/" not in arn or arn.rsplit("/", 1)[-1] != identity.owner:
-        raise AlphaError(
+        raise AwsError(
             f"AWS caller must be the IAM user named by --owner ({identity.owner!r})"
         )
 
@@ -462,7 +491,7 @@ def resolve_ubuntu_ami(aws: AwsCli, explicit_ami: str = "") -> str:
         reverse=True,
     )
     if not candidates or not candidates[0].get("ImageId"):
-        raise AlphaError(f"could not find an Ubuntu 24.04 amd64 AMI in {aws.region}; pass --ami-id explicitly")
+        raise AwsError(f"could not find an Ubuntu 24.04 amd64 AMI in {aws.region}; pass --ami-id explicitly")
     return str(candidates[0]["ImageId"])
 
 
@@ -476,7 +505,7 @@ def default_bucket_name(
     available = 63 - len(identity.name_prefix) - len(suffix) - 1
     purpose = _name_component(stack)[:available].rstrip("-") if available > 0 else ""
     if not purpose:
-        raise AlphaError("DAPLab project and owner are too long for a compliant S3 bucket name")
+        raise AwsError("DAPLab project and owner are too long for a compliant S3 bucket name")
     return f"{identity.name_prefix}-{purpose}{suffix}"
 
 
@@ -485,11 +514,13 @@ def discover_stack_resources(
     stack: str,
     state: dict[str, Any],
     identity: DaplabIdentity,
+    phase: str = DEFAULT_PHASE,
 ) -> dict[str, Any]:
-    """Find this DAPLab owner's alpha resources and merge them with local state."""
+    """Find this DAPLab owner's AWS stack resources and merge them with local state."""
     validate_stack(stack)
+    phase = validate_phase(phase)
     verify_state_identity(state, identity)
-    tag_filters = ownership_filters(stack, identity)
+    tag_filters = ownership_filters(stack, identity, phase=phase)
 
     inst_resp = aws.call_json(["ec2", "describe-instances", "--filters", *tag_filters])
     instances: list[dict[str, Any]] = []
@@ -543,7 +574,7 @@ def discover_stack_resources(
             and str((item.get("State") or {}).get("Name") or "") != "terminated"
         ]
         if matches:
-            if has_ownership_tags(matches[0].get("Tags") or [], stack, identity):
+            if has_ownership_tags(matches[0].get("Tags") or [], stack, identity, phase=phase):
                 instance = matches[0]
                 instances.append(
                     {
@@ -574,7 +605,7 @@ def discover_stack_resources(
             if str(item.get("GroupId") or "") == state_sg_id
         ]
         if matches:
-            if has_ownership_tags(matches[0].get("Tags") or [], stack, identity):
+            if has_ownership_tags(matches[0].get("Tags") or [], stack, identity, phase=phase):
                 sgs.append(state_sg_id)
             else:
                 unverified_resources.append(
@@ -597,7 +628,7 @@ def discover_stack_resources(
             if str(item.get("KeyName") or "") == state_key_name
         ]
         if matches:
-            if has_ownership_tags(matches[0].get("Tags") or [], stack, identity):
+            if has_ownership_tags(matches[0].get("Tags") or [], stack, identity, phase=phase):
                 keys.append(state_key_name)
             else:
                 unverified_resources.append(
@@ -620,6 +651,7 @@ def discover_stack_resources(
                     stack,
                     state_bucket,
                     identity,
+                    phase=phase,
                 )
                 if ownership == "owned":
                     buckets.append(state_bucket)
@@ -629,7 +661,7 @@ def discover_stack_resources(
                     )
                 else:
                     unverified_buckets.append(state_bucket)
-        except AlphaError:
+        except AwsError:
             unverified_buckets.append(state_bucket)
     try:
         prefix = f"{identity.name_prefix}-"
@@ -650,6 +682,7 @@ def discover_stack_resources(
                 stack,
                 b_name,
                 identity,
+                phase=phase,
             )
             if ownership == "owned":
                 buckets.append(b_name)
@@ -659,7 +692,7 @@ def discover_stack_resources(
                 )
             elif ownership == "unknown":
                 unverified_buckets.append(b_name)
-    except AlphaError as exc:
+    except AwsError as exc:
         bucket_discovery_error = str(exc)
     bucket = buckets[0] if buckets else ""
     return {
@@ -686,17 +719,18 @@ def running_owned_instance(
     stack: str,
     state: dict[str, Any],
     identity: DaplabIdentity,
+    phase: str = DEFAULT_PHASE,
 ) -> dict[str, str]:
     instance_id = str(state.get("instance_id") or "")
     if not instance_id:
-        raise AlphaError(f"no alpha instance ID in state for stack {stack!r}; run 'up' first")
+        raise AwsError(f"no AWS instance ID in state for stack {stack!r}; run 'up' first")
     response = aws.call_json(
         [
             "ec2",
             "describe-instances",
             "--filters",
             f"Name=instance-id,Values={instance_id}",
-            *ownership_filters(stack, identity),
+            *ownership_filters(stack, identity, phase=phase),
         ]
     )
     instances = [
@@ -706,14 +740,14 @@ def running_owned_instance(
         if str(instance.get("InstanceId") or "") == instance_id
     ]
     if len(instances) != 1:
-        raise AlphaError(
+        raise AwsError(
             f"recorded instance {instance_id!r} is not owned by this DAPLab stack"
         )
     instance = instances[0]
     instance_state = str((instance.get("State") or {}).get("Name") or "")
     public_ip = str(instance.get("PublicIpAddress") or "")
     if instance_state != "running" or not public_ip:
-        raise AlphaError(
+        raise AwsError(
             f"owned instance {instance_id} is not ready: state={instance_state!r}, "
             f"public_ip={public_ip or '(none)'}"
         )
@@ -725,6 +759,7 @@ def ensure_key_pair(
     stack: str,
     identity: DaplabIdentity,
     runs_dir: Path,
+    phase: str = DEFAULT_PHASE,
 ) -> tuple[str, Path]:
     key_name = identity.resource_name(f"{stack}-key")
     pem_path = key_file_path(runs_dir, stack)
@@ -735,7 +770,7 @@ def ensure_key_pair(
             "describe-key-pairs",
             "--filters",
             f"Name=key-name,Values={key_name}",
-            *ownership_filters(stack, identity),
+            *ownership_filters(stack, identity, phase=phase),
         ]
     ).get("KeyPairs") or []
     if existing and pem_path.is_file():
@@ -751,12 +786,12 @@ def ensure_key_pair(
             "--key-type",
             "ed25519",
             "--tag-specifications",
-            tag_spec("key-pair", stack, identity, key_name),
+            tag_spec("key-pair", stack, identity, key_name, phase=phase),
         ]
     )
     material = str(created.get("KeyMaterial") or "")
     if not material:
-        raise AlphaError(f"ec2 create-key-pair for {key_name} returned no KeyMaterial")
+        raise AwsError(f"ec2 create-key-pair for {key_name} returned no KeyMaterial")
     fd = os.open(str(pem_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(material)
@@ -773,9 +808,10 @@ def ensure_security_group(
     identity: DaplabIdentity,
     ssh_cidr: str,
     vpc_id: str = "",
+    phase: str = DEFAULT_PHASE,
 ) -> str:
     sg_name = identity.resource_name(f"{stack}-sg")
-    filters = [f"Name=group-name,Values={sg_name}", *ownership_filters(stack, identity)]
+    filters = [f"Name=group-name,Values={sg_name}", *ownership_filters(stack, identity, phase=phase)]
     if vpc_id:
         filters.append(f"Name=vpc-id,Values={vpc_id}")
     existing = aws.call_json(["ec2", "describe-security-groups", "--filters", *filters]).get("SecurityGroups") or []
@@ -788,16 +824,16 @@ def ensure_security_group(
             "--group-name",
             sg_name,
             "--description",
-            f"BranchBench alpha development worker ({stack})",
+            f"BranchBench AWS worker ({stack})",
             "--tag-specifications",
-            tag_spec("security-group", stack, identity, sg_name),
+            tag_spec("security-group", stack, identity, sg_name, phase=phase),
         ]
         if vpc_id:
             create_args.extend(["--vpc-id", vpc_id])
         created = aws.call_json(create_args)
         sg_id = str(created.get("GroupId") or "")
         if not sg_id:
-            raise AlphaError("ec2 create-security-group returned no GroupId")
+            raise AwsError("ec2 create-security-group returned no GroupId")
     ingress = aws.call_text(
         [
             "ec2",
@@ -816,13 +852,14 @@ def ensure_security_group(
                 stack,
                 identity,
                 identity.resource_name(f"{stack}-ssh-ingress"),
+                phase=phase,
             ),
         ],
         check=False,
     )
     ingress_error = (ingress.stderr or ingress.stdout or "").strip()
     if ingress.returncode != 0 and "InvalidPermission.Duplicate" not in ingress_error:
-        raise AlphaError(
+        raise AwsError(
             "ec2 authorize-security-group-ingress failed: "
             f"{ingress_error or f'exit {ingress.returncode}'}"
         )
@@ -835,12 +872,12 @@ def ensure_security_group(
         ]
     ).get("SecurityGroupRules") or []
     if not rules:
-        raise AlphaError(f"security group {sg_id} has no rules to tag")
+        raise AwsError(f"security group {sg_id} has no rules to tag")
     kept_rules: list[dict[str, Any]] = []
     for rule in rules:
         rule_id = str(rule.get("SecurityGroupRuleId") or "")
         if not rule_id:
-            raise AlphaError(f"security group {sg_id} returned a rule without an ID")
+            raise AwsError(f"security group {sg_id} returned a rule without an ID")
         desired_ingress = (
             not rule.get("IsEgress")
             and str(rule.get("IpProtocol") or "") == "tcp"
@@ -862,7 +899,7 @@ def ensure_security_group(
             continue
         kept_rules.append(rule)
     if not any(not rule.get("IsEgress") for rule in kept_rules):
-        raise AlphaError(
+        raise AwsError(
             f"security group {sg_id} does not contain the requested SSH rule {ssh_cidr}"
         )
     for rule in kept_rules:
@@ -874,6 +911,7 @@ def ensure_security_group(
                 stack,
                 identity,
                 identity.resource_name(f"{stack}-{purpose}"),
+                phase=phase,
             )
         ]
         aws.call_text(
@@ -887,7 +925,7 @@ def _classify_head_bucket(
     bucket: str,
     expected_owner: str,
 ) -> str:
-    """Return 'exists' if head-bucket succeeds, 'missing' on explicit 404/NoSuchBucket, or raise AlphaError."""
+    """Return 'exists' if head-bucket succeeds, 'missing' on explicit 404/NoSuchBucket, or raise AwsError."""
     head = aws.call_text(
         [
             "s3api",
@@ -911,7 +949,7 @@ def _classify_head_bucket(
         and re.search(r"\((?:404|nosuchbucket)\)|\bhttp\s+status\s+code:\s*404\b|\bnot\s+found\b", low)
     ):
         return "missing"
-    raise AlphaError(f"aws s3api head-bucket failed for {bucket!r}: {detail or f'exit {head.returncode}'}")
+    raise AwsError(f"aws s3api head-bucket failed for {bucket!r}: {detail or f'exit {head.returncode}'}")
 
 
 def _bucket_region(aws: AwsCli, bucket: str, expected_owner: str) -> str:
@@ -935,6 +973,7 @@ def _inspect_bucket_ownership(
     stack: str,
     bucket: str,
     identity: DaplabIdentity,
+    phase: str = DEFAULT_PHASE,
 ) -> tuple[str, str]:
     """Return ownership status and physical bucket region."""
     bucket_region = ""
@@ -957,12 +996,12 @@ def _inspect_bucket_ownership(
                 identity.account_id,
             ]
         )
-    except AlphaError as exc:
+    except AwsError as exc:
         low = str(exc).lower()
         if "nosuchtagset" in low and not bucket.startswith(f"{identity.name_prefix}-"):
             return "foreign", bucket_region
         return "unknown", bucket_region
-    if has_ownership_tags(tag_resp.get("TagSet") or [], stack, identity):
+    if has_ownership_tags(tag_resp.get("TagSet") or [], stack, identity, phase=phase):
         status = "owned" if bucket_region == aws.region else "wrong-region"
         return status, bucket_region
     return "foreign", bucket_region
@@ -973,8 +1012,9 @@ def verify_bucket_ownership(
     stack: str,
     bucket: str,
     identity: DaplabIdentity,
+    phase: str = DEFAULT_PHASE,
 ) -> None:
-    """Refuse to overwrite, sync-delete, or destroy a pre-existing bucket unless its tags prove alpha stack ownership."""
+    """Refuse to overwrite, sync-delete, or destroy a pre-existing bucket unless its tags prove stack ownership."""
     try:
         bucket_region = _bucket_region(aws, bucket, identity.account_id)
         tag_resp = aws.call_json(
@@ -987,19 +1027,19 @@ def verify_bucket_ownership(
                 identity.account_id,
             ]
         )
-    except AlphaError as exc:
-        raise AlphaError(
+    except AwsError as exc:
+        raise AwsError(
             f"refusing to modify or delete pre-existing S3 bucket {bucket!r}: cannot verify ownership tags ({exc})"
         ) from exc
     if bucket_region != aws.region:
-        raise AlphaError(
+        raise AwsError(
             f"refusing to modify or delete S3 bucket {bucket!r}: bucket region "
             f"{bucket_region!r} does not match {aws.region!r}"
         )
-    if not has_ownership_tags(tag_resp.get("TagSet") or [], stack, identity):
-        raise AlphaError(
+    if not has_ownership_tags(tag_resp.get("TagSet") or [], stack, identity, phase=phase):
+        raise AwsError(
             f"refusing to modify or delete pre-existing S3 bucket {bucket!r}: "
-            "ownership tags do not match this DAPLab project, owner, and alpha stack"
+            "ownership tags do not match this DAPLab project, owner, and stack"
         )
 
 
@@ -1009,11 +1049,12 @@ def ensure_bucket(
     bucket: str,
     identity: DaplabIdentity,
     public_site: bool = False,
+    phase: str = DEFAULT_PHASE,
 ) -> str:
     if not BUCKET_RE.fullmatch(bucket):
-        raise AlphaError(f"invalid S3 bucket name {bucket!r}")
+        raise AwsError(f"invalid S3 bucket name {bucket!r}")
     if not bucket.startswith(f"{identity.name_prefix}-"):
-        raise AlphaError(
+        raise AwsError(
             f"S3 bucket name must follow the DAPLab {identity.name_prefix}-<purpose> convention"
         )
     bstate = _classify_head_bucket(aws, bucket, identity.account_id)
@@ -1021,7 +1062,7 @@ def ensure_bucket(
     if bstate == "missing":
         create_args = ["s3api", "create-bucket", "--bucket", bucket]
         create_config: dict[str, object] = {
-            "Tags": resource_tags(stack, identity, bucket)
+            "Tags": resource_tags(stack, identity, bucket, phase=phase)
         }
         if aws.region != "us-east-1":
             create_config["LocationConstraint"] = aws.region
@@ -1030,9 +1071,9 @@ def ensure_bucket(
         )
         aws.call_json(create_args)
     else:
-        verify_bucket_ownership(aws, stack, bucket, identity)
+        verify_bucket_ownership(aws, stack, bucket, identity, phase=phase)
     try:
-        tagging = json.dumps({"TagSet": resource_tags(stack, identity, bucket)})
+        tagging = json.dumps({"TagSet": resource_tags(stack, identity, bucket, phase=phase)})
         aws.call_text(
             [
                 "s3api",
@@ -1103,7 +1144,7 @@ def ensure_bucket(
                     "Version": "2012-10-17",
                     "Statement": [
                         {
-                            "Sid": "AlphaPublicRead",
+                            "Sid": "SitePublicRead",
                             "Effect": "Allow",
                             "Principal": "*",
                             "Action": ["s3:GetObject"],
@@ -1156,11 +1197,12 @@ def ensure_bucket(
     return bucket
 
 
-def up_alpha(
+def up(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
     instance_type: str = DEFAULT_INSTANCE_TYPE,
     ami_id: str = "",
     ssh_cidr: str = "",
@@ -1177,16 +1219,18 @@ def up_alpha(
     http_getter: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
     validate_stack(stack)
-    verify_alpha_region(aws)
+    phase = validate_phase(phase)
+    verify_region(aws)
     resolved_type = validate_instance_type(instance_type)
     machine_label = machine.strip() or default_machine_label(
         resolved_type,
         aws.region,
+        phase=phase,
     )
     if not MACHINE_RE.fullmatch(machine_label):
-        raise AlphaError(f"invalid --machine {machine_label!r}")
+        raise AwsError(f"invalid --machine {machine_label!r}")
     if root_gb < 64:
-        raise AlphaError("--root-gb must be at least 64 GiB")
+        raise AwsError("--root-gb must be at least 64 GiB")
     validate_data_gb(data_gb)
 
     cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
@@ -1194,7 +1238,7 @@ def up_alpha(
         plan = {
             "action": "up",
             "dry_run": True,
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
@@ -1235,14 +1279,14 @@ def up_alpha(
         if isinstance(child, str) and child and child != stack
     ]
     if active_children:
-        raise AlphaError(
+        raise AwsError(
             f"stack {stack!r} has active parallel child stack(s) {', '.join(active_children)}; "
             "run status or collapse first"
         )
-    discovered = discover_stack_resources(aws, stack, prev, identity)
+    discovered = discover_stack_resources(aws, stack, prev, identity, phase=phase)
     if discovered["wrong_region_buckets"]:
-        raise AlphaError(
-            "owned alpha bucket exists outside us-east-1; remove it in its recorded "
+        raise AwsError(
+            "owned AWS bucket exists outside us-east-1; remove it in its recorded "
             f"region first: {discovered['wrong_region_buckets']!r}"
         )
     if (
@@ -1250,8 +1294,8 @@ def up_alpha(
         or discovered["unverified_buckets"]
         or discovered["bucket_discovery_error"]
     ):
-        raise AlphaError(
-            "cannot safely provision while alpha resource ownership is unresolved; "
+        raise AwsError(
+            "cannot safely provision while AWS resource ownership is unresolved; "
             "run status and inspect the retained state"
         )
     active_instances = [
@@ -1259,14 +1303,14 @@ def up_alpha(
     ]
     if active_instances:
         existing_id = active_instances[0]["instance_id"]
-        raise AlphaError(
+        raise AwsError(
             f"stack {stack!r} already has an EC2 instance {existing_id} ({active_instances[0]['state']}); "
             "run status or collapse with the same --daplab-project and --owner first"
         )
 
     resolved_ami = resolve_ubuntu_ami(aws, ami_id)
     state: dict[str, Any] = {
-        "phase": "alpha",
+        "phase": phase,
         "stack": stack,
         "daplab_project": identity.project,
         "billing_tag1": identity.owner,
@@ -1290,12 +1334,12 @@ def up_alpha(
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }
 
-    key_name, pem_path = ensure_key_pair(aws, stack, identity, runs_dir)
+    key_name, pem_path = ensure_key_pair(aws, stack, identity, runs_dir, phase=phase)
     state["key_name"] = key_name
     state["key_path"] = str(pem_path)
     save_state(state, runs_dir, stack)
 
-    sg_id = ensure_security_group(aws, stack, identity, cidr, vpc_id=vpc_id)
+    sg_id = ensure_security_group(aws, stack, identity, cidr, vpc_id=vpc_id, phase=phase)
     state["security_group_id"] = sg_id
     save_state(state, runs_dir, stack)
 
@@ -1316,6 +1360,7 @@ def up_alpha(
                 target_bucket,
                 identity,
                 public_site=public_site,
+                phase=phase,
             )
         except BaseException:
             if (
@@ -1362,18 +1407,21 @@ def up_alpha(
                 stack,
                 identity,
                 identity.resource_name(f"{stack}-worker"),
+                phase=phase,
             ),
             tag_spec(
                 "volume",
                 stack,
                 identity,
                 identity.resource_name(f"{stack}-root"),
+                phase=phase,
             ),
             tag_spec(
                 "network-interface",
                 stack,
                 identity,
                 identity.resource_name(f"{stack}-network"),
+                phase=phase,
             ),
         ]
         if spot:
@@ -1383,6 +1431,7 @@ def up_alpha(
                     stack,
                     identity,
                     identity.resource_name(f"{stack}-spot-request"),
+                    phase=phase,
                 )
             )
         run_args = [
@@ -1424,7 +1473,7 @@ def up_alpha(
 
     inst_list = launched.get("Instances") or []
     if not inst_list or not inst_list[0].get("InstanceId"):
-        raise AlphaError("ec2 run-instances returned no InstanceId")
+        raise AwsError("ec2 run-instances returned no InstanceId")
     instance_id = str(inst_list[0]["InstanceId"])
     state["instance_id"] = instance_id
     save_state(state, runs_dir, stack)
@@ -1436,9 +1485,10 @@ def up_alpha(
     state["public_ip"] = public_ip
     save_state(state, runs_dir, stack)
     print(
-        f"alpha stack {stack!r} is UP in {aws.region}: instance={instance_id} ip={public_ip} "
+        f"{phase} stack {stack!r} is UP in {aws.region}: instance={instance_id} ip={public_ip} "
         f"bucket={bucket_name or '(none)'}\n"
-        "Collapse everything after testing with: ./leaderboard/aws_alpha.sh collapse "
+        "Collapse everything after testing with: ./leaderboard/aws_runner.sh collapse "
+        f"--phase {shlex.quote(phase)} "
         f"--daplab-project {shlex.quote(identity.project)} "
         f"--owner {shlex.quote(identity.owner)} "
         f"--daplab-account-id {shlex.quote(identity.account_id)} "
@@ -1471,7 +1521,7 @@ def delete_bucket_objects(
             ]
         )
         if result.get("Errors"):
-            raise AlphaError(
+            raise AwsError(
                 f"S3 reported object deletion errors for {bucket!r}: "
                 f"{result['Errors']!r}"
             )
@@ -1487,7 +1537,7 @@ def sync_site_bucket(
     local_files: dict[str, Path] = {}
     for path in sorted(source.rglob("*")):
         if path.is_symlink():
-            raise AlphaError(f"refusing to upload symlink from alpha site: {path}")
+            raise AwsError(f"refusing to upload symlink from assembled site: {path}")
         if path.is_file():
             local_files[path.relative_to(source).as_posix()] = path
 
@@ -1534,17 +1584,18 @@ def sync_site_bucket(
     )
 
 
-def restore_alpha_records(
+def restore_records(
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str,
     board: Path,
     runs_dir: Path,
+    phase: str = DEFAULT_PHASE,
 ) -> None:
     bucket = str(load_state(runs_dir, stack).get("bucket") or "")
     if not bucket:
         return
-    verify_bucket_ownership(aws, stack, bucket, identity)
+    verify_bucket_ownership(aws, stack, bucket, identity, phase=phase)
     objects = aws.call_json([
         "s3api", "list-objects-v2", "--bucket", bucket,
         "--expected-bucket-owner", identity.account_id,
@@ -1564,9 +1615,9 @@ def restore_alpha_records(
             continue
         target = board / key
         if target.is_symlink() or not target.resolve().is_relative_to(board.resolve()):
-            raise AlphaError(f"refusing to restore a record through a symlink: {target}")
+            raise AwsError(f"refusing to restore a record through a symlink: {target}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(prefix=".alpha-record-", dir=target.parent)
+        fd, temp_name = tempfile.mkstemp(prefix=".aws-record-", dir=target.parent)
         os.close(fd)
         try:
             aws.call_text([
@@ -1578,17 +1629,19 @@ def restore_alpha_records(
             Path(temp_name).unlink(missing_ok=True)
 
 
-def deploy_alpha_site(
+def deploy_site(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
     bucket: str = "",
     board: Path = BOARD,
     runs_dir: Path = RUNS,
 ) -> dict[str, Any]:
     validate_stack(stack)
-    verify_alpha_region(aws)
+    phase = validate_phase(phase)
+    verify_region(aws)
     state = load_state(runs_dir, stack)
     verify_state_identity(state, identity)
     verify_state_target(state, region=aws.region)
@@ -1598,7 +1651,7 @@ def deploy_alpha_site(
         plan = {
             "action": "deploy-site",
             "dry_run": True,
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
@@ -1611,16 +1664,16 @@ def deploy_alpha_site(
     require_caller_owner(aws, identity)
     verify_state_target(state, region=aws.region)
     if not target_bucket:
-        raise AlphaError(
-            f"no alpha S3 bucket recorded for stack {stack!r}; pass --bucket <name> or run 'up' without --no-bucket"
+        raise AwsError(
+            f"no AWS S3 bucket recorded for stack {stack!r}; pass --bucket <name> or run 'up' without --no-bucket"
         )
     target = site.assemble("alpha", board)
     if (
         _classify_head_bucket(aws, target_bucket, identity.account_id)
         != "exists"
     ):
-        raise AlphaError(f"S3 bucket {target_bucket!r} does not exist; run 'up' first")
-    verify_bucket_ownership(aws, stack, target_bucket, identity)
+        raise AwsError(f"S3 bucket {target_bucket!r} does not exist; run 'up' first")
+    verify_bucket_ownership(aws, stack, target_bucket, identity, phase=phase)
     sync_site_bucket(aws, target, target_bucket, identity)
     presigned = aws.call_text(
         [
@@ -1639,7 +1692,7 @@ def deploy_alpha_site(
         else ""
     )
     result = {
-        "phase": "alpha",
+        "phase": phase,
         "stack": stack,
         "daplab_project": identity.project,
         "billing_tag1": identity.owner,
@@ -1649,20 +1702,20 @@ def deploy_alpha_site(
         "website_url": website_url,
         "presigned_index_url": presigned_url,
     }
-    print(f"alpha site synced from {target} to s3://{target_bucket}/", flush=True)
+    print(f"site synced from {target} to s3://{target_bucket}/", flush=True)
     if website_url:
-        print(f"Public alpha URL: {website_url}", flush=True)
+        print(f"Public site URL: {website_url}", flush=True)
     elif presigned_url:
         print(
             f"Presigned index.html object URL (1h, single object only; relative CSS/JS require local serve or --public-site): "
             f"{presigned_url}",
             flush=True,
         )
-    print("Serve the full multi-asset alpha site locally with: python -m leaderboard.serve --phase alpha", flush=True)
+    print("Serve the full multi-asset site locally with: python -m leaderboard.serve --phase alpha", flush=True)
     return result
 
 
-def publish_alpha_frontend(
+def publish_frontend(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
@@ -1672,8 +1725,8 @@ def publish_alpha_frontend(
     cmd_runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     http_getter: Callable[[str], str] | None = None,
 ) -> None:
-    """Push generated data to the alpha frontend without giving it AWS credentials."""
-    verify_alpha_region(aws)
+    """Push generated data to the AWS frontend without giving it AWS credentials."""
+    verify_region(aws)
     require_caller_owner(aws, identity)
     target = board / ".site" / "alpha"
     relative_paths = [Path("data.js"), Path("macro-data.js")]
@@ -1685,7 +1738,7 @@ def publish_alpha_frontend(
             )
     missing = [path for path in relative_paths[:2] if not (target / path).is_file()]
     if missing:
-        raise AlphaError(f"alpha site is not assembled: missing {', '.join(map(str, missing))}")
+        raise AwsError(f"site is not assembled: missing {', '.join(map(str, missing))}")
 
     frontend_name = identity.resource_name("prod-frontend")
     response = aws.call_json([
@@ -1701,14 +1754,14 @@ def publish_alpha_frontend(
         if str((instance.get("State") or {}).get("Name") or "") == "running"
     ]
     if len(instances) != 1:
-        raise AlphaError(
+        raise AwsError(
             f"expected one running frontend named {frontend_name!r}, found {len(instances)}"
         )
     instance = instances[0]
     public_ip = str(instance.get("PublicIpAddress") or "")
     security_groups = instance.get("SecurityGroups") or []
     if not public_ip or len(security_groups) != 1:
-        raise AlphaError(
+        raise AwsError(
             f"frontend {frontend_name!r} needs one security group and a public IPv4 address"
         )
     group_id = str(security_groups[0].get("GroupId") or "")
@@ -1742,12 +1795,13 @@ def publish_alpha_frontend(
                     "branchbench-prod-frontend",
                     identity,
                     identity.resource_name("prod-frontend-ssh"),
+                    phase="prod",
                 ),
             ])
             created_rules = created.get("SecurityGroupRules") or []
             created_rule_id = str((created_rules[0] if created_rules else {}).get("SecurityGroupRuleId") or "")
             if not created_rule_id:
-                raise AlphaError("AWS did not return the temporary frontend SSH rule ID")
+                raise AwsError("AWS did not return the temporary frontend SSH rule ID")
 
         runs_dir.mkdir(parents=True, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(prefix="prod-frontend-files-", dir=runs_dir)
@@ -1764,8 +1818,8 @@ def publish_alpha_frontend(
         ]
         ssh_target = f"actions@{public_ip}"
         if cmd_runner(["ssh", *ssh_opts, ssh_target, "test -w /var/www/html"]).returncode != 0:
-            raise AlphaError(
-                "cannot SSH to the alpha frontend or /var/www/html is not writable; "
+            raise AwsError(
+                "cannot SSH to the frontend or /var/www/html is not writable; "
                 "authorize the maintainer's public key for the frontend actions account"
             )
         ssh_rsh = f"ssh {' '.join(shlex.quote(option) for option in ssh_opts)}"
@@ -1777,8 +1831,8 @@ def publish_alpha_frontend(
             f"{ssh_target}:/var/www/html/",
         ]
         if cmd_runner(sync).returncode != 0:
-            raise AlphaError(f"failed to publish alpha data to {ssh_target}:/var/www/html/")
-        print(f"alpha data published to http://{public_ip}/", flush=True)
+            raise AwsError(f"failed to publish site data to {ssh_target}:/var/www/html/")
+        print(f"site data published to http://{public_ip}/", flush=True)
     finally:
         if filelist_path is not None:
             filelist_path.unlink(missing_ok=True)
@@ -1803,7 +1857,7 @@ def write_sync_filelist(runs_dir: Path, stack: str, root: Path = ROOT) -> Path:
             check=True,
         )
     except Exception as exc:
-        raise AlphaError(f"cannot enumerate git-tracked files in {root}: {exc}") from exc
+        raise AwsError(f"cannot enumerate git-tracked files in {root}: {exc}") from exc
     for line in res.stdout.splitlines():
         rel = line.strip()
         if not rel:
@@ -1830,7 +1884,7 @@ def write_sync_filelist(runs_dir: Path, stack: str, root: Path = ROOT) -> Path:
                 if child.is_file() and not child.is_symlink() and not child.name.endswith(".tmp"):
                     tracked.append(child.relative_to(root).as_posix())
     if not tracked:
-        raise AlphaError(f"git ls-files returned no syncable files in {root}")
+        raise AwsError(f"git ls-files returned no syncable files in {root}")
     filelist_path.write_text("\n".join(dict.fromkeys(tracked)) + "\n", encoding="utf-8")
     return filelist_path
 
@@ -1855,7 +1909,7 @@ def reconstruct_synced_git_index(repo_dir: Path) -> None:
         res = subprocess.run(git_args, capture_output=True, text=True)
         if res.returncode != 0:
             detail = (res.stderr or res.stdout or "").strip()
-            raise AlphaError(f"{' '.join(git_args)} failed: {detail or f'exit {res.returncode}'}")
+            raise AwsError(f"{' '.join(git_args)} failed: {detail or f'exit {res.returncode}'}")
     st = subprocess.run(
         [
             "git",
@@ -1870,7 +1924,7 @@ def reconstruct_synced_git_index(repo_dir: Path) -> None:
         text=True,
     )
     if st.returncode != 0 or st.stdout.strip():
-        raise AlphaError(f"synced repository {repo_dir} is not clean after index reconstruction: {st.stdout.strip()}")
+        raise AwsError(f"synced repository {repo_dir} is not clean after index reconstruction: {st.stdout.strip()}")
 
 
 def build_activate_sync_script(sync_dir: str = "~/BranchBench2-Leaderboard.sync") -> str:
@@ -1885,15 +1939,31 @@ def build_activate_sync_script(sync_dir: str = "~/BranchBench2-Leaderboard.sync"
     )
 
 
+def worker_ssh_options(key_path: str) -> list[str]:
+    """SSH options of a controller session with a fresh worker."""
+    return [
+        "-i",
+        key_path,
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ServerAliveCountMax=6",
+    ]
+
+
 def validate_engine_override(engine_commit: str, systems: str, client_location: str) -> None:
     if not engine_commit:
         return
     if not re.fullmatch(r"[0-9a-f]{40}", engine_commit):
-        raise AlphaError("--engine-commit must be one full Git SHA")
+        raise AwsError("--engine-commit must be one full Git SHA")
     if not systems.strip() or any(not re.fullmatch(r"[a-z][a-z0-9_]*", name) for name in systems.replace(",", " ").split()):
-        raise AlphaError("an engine PR requires explicit system package names")
+        raise AwsError("an engine PR requires explicit system package names")
     if client_location.strip():
-        raise AlphaError("engine PR workers do not receive hosted-service credentials")
+        raise AwsError("engine PR workers do not receive hosted-service credentials")
 
 
 def validate_selection(scales: str, verbs: str, axes: str, macro_mode: str, micro_deadline_min: float | None,
@@ -1907,24 +1977,25 @@ def validate_selection(scales: str, verbs: str, axes: str, macro_mode: str, micr
         selected_axes = aws_worker.parse_names_arg(
             axes, {axis.name for axis in aws_worker.AXES} | {axis.key for axis in aws_worker.AXES}, "--axes")
     except RuntimeError as error:
-        raise AlphaError(str(error)) from None
+        raise AwsError(str(error)) from None
     if macro_mode not in aws_worker.MACRO_MODES:
-        raise AlphaError(f"--macro-mode must be one of {', '.join(aws_worker.MACRO_MODES)}, got {macro_mode!r}")
+        raise AwsError(f"--macro-mode must be one of {', '.join(aws_worker.MACRO_MODES)}, got {macro_mode!r}")
     if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
-        raise AlphaError("--batch-deadline-min must be a finite positive number")
+        raise AwsError("--batch-deadline-min must be a finite positive number")
     for flag, value in (("--micro-deadline-min", micro_deadline_min), ("--macro-deadline-min", macro_deadline_min)):
         if value is not None and not (math.isfinite(value) and 0 < value <= batch_deadline_min):
-            raise AlphaError(f"{flag} must be positive and no longer than the batch deadline")
+            raise AwsError(f"{flag} must be positive and no longer than the batch deadline")
     if resume and engine_commit:
-        raise AlphaError("--resume applies to published alpha records, not to an engine PR run")
+        raise AwsError("--resume applies to published records, not to an engine PR run")
     return selected_scales, selected_verbs, selected_axes
 
 
-def run_alpha_benchmarks(
+def run_benchmarks(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
     instance_type: str = DEFAULT_INSTANCE_TYPE,
     preset: str = "mini",
     lane: str = "all",
@@ -1941,7 +2012,7 @@ def run_alpha_benchmarks(
     machine: str = "",
     batch_deadline_min: float = 300.0,
     profile_mode: str = "economic",
-    restore_records: bool = True,
+    restore_records_before: bool = True,
     assemble_site_after: bool = True,
     scope_pull: bool = False,
     deploy_site_after: bool = True,
@@ -1951,33 +2022,34 @@ def run_alpha_benchmarks(
     cmd_runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> int:
     validate_stack(stack)
-    verify_alpha_region(aws)
+    phase = validate_phase(phase)
+    verify_region(aws)
     resolved_type = validate_instance_type(instance_type)
     if preset not in ("mini", "full"):
-        raise AlphaError(f"--preset must be mini or full, got {preset!r}")
+        raise AwsError(f"--preset must be mini or full, got {preset!r}")
     if lane not in ("all", "micro", "macro"):
-        raise AlphaError(f"--lane must be all, micro, or macro, got {lane!r}")
+        raise AwsError(f"--lane must be all, micro, or macro, got {lane!r}")
     validate_engine_override(engine_commit, systems, client_location)
     if engine_commit and deploy_site_after:
-        raise AlphaError("engine PR results are CI artifacts, not published alpha records")
+        raise AwsError("engine PR results are CI artifacts, not published records")
     if not math.isfinite(batch_deadline_min) or batch_deadline_min <= 0:
-        raise AlphaError("--batch-deadline-min must be a finite positive number")
+        raise AwsError("--batch-deadline-min must be a finite positive number")
     selected_scales, selected_verbs, selected_axes = validate_selection(
         scales, verbs, axes, macro_mode, micro_deadline_min, macro_deadline_min, batch_deadline_min, resume, engine_commit)
     if profile_mode == "paper":
-        raise AlphaError(
+        raise AwsError(
             "--profile-mode paper requires separated client and database VMs (paper_separated_vms); "
-            "the single-VM alpha worker only supports --profile-mode economic (economic_single_vm)"
+            "the single-VM AWS worker only supports --profile-mode economic (economic_single_vm)"
         )
     if profile_mode not in ("economic", "economic_single_vm"):
-        raise AlphaError(f"--profile-mode must be economic, got {profile_mode!r}")
+        raise AwsError(f"--profile-mode must be economic, got {profile_mode!r}")
     state = load_state(runs_dir, stack)
     verify_state_identity(state, identity)
     verify_state_target(state, region=aws.region)
     key_path = str(key_file_path(runs_dir, stack))
-    machine_label = machine.strip() or str(state.get("machine") or default_machine_label(resolved_type, aws.region))
+    machine_label = machine.strip() or str(state.get("machine") or default_machine_label(resolved_type, aws.region, phase=phase))
     if not MACHINE_RE.fullmatch(machine_label):
-        raise AlphaError(f"invalid --machine {machine_label!r}")
+        raise AwsError(f"invalid --machine {machine_label!r}")
 
     worker_cmd = [
         "./leaderboard/aws_worker.sh",
@@ -2021,7 +2093,7 @@ def run_alpha_benchmarks(
         plan = {
             "action": "run",
             "dry_run": True,
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
@@ -2037,27 +2109,16 @@ def run_alpha_benchmarks(
 
     require_caller_owner(aws, identity)
     verify_state_target(state, region=aws.region)
-    owned_instance = running_owned_instance(aws, stack, state, identity)
+    owned_instance = running_owned_instance(aws, stack, state, identity, phase=phase)
     if state.get("run_started_at"):
-        raise AlphaError("this alpha worker already ran; collapse it before starting a fresh worker")
+        raise AwsError("this AWS worker already ran; collapse it before starting a fresh worker")
     public_ip = owned_instance["public_ip"]
     if not Path(key_path).is_file():
-        raise AlphaError(f"SSH key {key_path} not found; run 'collapse' before starting a new worker")
+        raise AwsError(f"SSH key {key_path} not found; run 'collapse' before starting a new worker")
     state["run_started_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
     save_state(state, runs_dir, stack)
 
-    ssh_opts = [
-        "-i",
-        key_path,
-        "-o",
-        "StrictHostKeyChecking=accept-new",
-        "-o",
-        "ConnectTimeout=15",
-        "-o",
-        "ServerAliveInterval=30",
-        "-o",
-        "ServerAliveCountMax=6",
-    ]
+    ssh_opts = worker_ssh_options(key_path)
     ssh_target = f"ubuntu@{public_ip}"
     ssh_rsh = f"ssh {' '.join(shlex.quote(o) for o in ssh_opts)}"
     collapse_failed = False
@@ -2072,12 +2133,12 @@ def run_alpha_benchmarks(
     )
     with signal_guard:
         try:
-            if restore_records and not engine_commit:
-                restore_alpha_records(aws, identity, stack, board, runs_dir)
+            if restore_records_before and not engine_commit:
+                restore_records(aws, identity, stack, board, runs_dir, phase=phase)
             # 1. Wait for the fresh worker to finish bootstrapping and prepare staging dir
             wait_script = (
                 "for i in $(seq 1 90); do "
-                "if [ -f /var/lib/branchbench-alpha-ready ]; then "
+                f"if [ -f {WORKER_READY_FILE} ]; then "
                 f"rm -rf {sync_dir} && mkdir -p {sync_dir} && exit 0; "
                 "fi; "
                 "sleep 5; "
@@ -2093,8 +2154,8 @@ def run_alpha_benchmarks(
             ]
             wait_res = cmd_runner(wait_cmd)
             if wait_res.returncode != 0:
-                raise AlphaError(
-                    f"timed out waiting for cloud-init bootstrap (/var/lib/branchbench-alpha-ready) on {ssh_target}"
+                raise AwsError(
+                    f"timed out waiting for cloud-init bootstrap ({WORKER_READY_FILE}) on {ssh_target}"
                 )
 
             # 2. Sync only git-tracked regular files and safe .git metadata into per-invocation staging dir (portable across GNU rsync and macOS openrsync)
@@ -2110,7 +2171,7 @@ def run_alpha_benchmarks(
                     f"{ssh_target}:{sync_dir}/",
                 ]
                 if cmd_runner(sync_up).returncode != 0:
-                    raise AlphaError(f"failed to rsync repository to {ssh_target}:{sync_dir}/")
+                    raise AwsError(f"failed to rsync repository to {ssh_target}:{sync_dir}/")
             finally:
                 filelist_path.unlink(missing_ok=True)
 
@@ -2122,7 +2183,7 @@ def run_alpha_benchmarks(
             )
             unknown = selected_tokens - catalog.keys()
             if unknown and not engine_commit:
-                raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
+                raise AwsError(f"unknown system(s): {', '.join(sorted(unknown))}")
 
             # 2b. For a resumed batch, give the worker the records this controller already holds for the selected
             # systems, so the worker skips their steps and runs only the missing ones.
@@ -2139,7 +2200,7 @@ def run_alpha_benchmarks(
                     f"{ssh_target}:{sync_dir}/leaderboard/",
                 ]
                 if cmd_runner(resume_up).returncode != 0:
-                    raise AlphaError(f"failed to rsync completed records to {ssh_target}:{sync_dir}/leaderboard/")
+                    raise AwsError(f"failed to rsync completed records to {ssh_target}:{sync_dir}/leaderboard/")
 
             # 3. Reconstruct .git/index in staging dir, activate the checkout, and execute the worker
             env_stdin = "" if engine_commit else "".join(
@@ -2201,10 +2262,11 @@ def run_alpha_benchmarks(
             if assemble_site_after and not engine_commit:
                 site.assemble("alpha", board)
             if deploy_site_after and state.get("bucket"):
-                deploy_alpha_site(
+                deploy_site(
                     aws=aws,
                     identity=identity,
                     stack=stack,
+                    phase=phase,
                     board=board,
                     runs_dir=runs_dir,
                 )
@@ -2215,10 +2277,11 @@ def run_alpha_benchmarks(
             raise
         finally:
             if collapse_after and collapse_armed:
-                col_res = collapse_alpha(
+                col_res = collapse(
                     aws=aws,
                     identity=identity,
                     stack=stack,
+                    phase=phase,
                     board=board,
                     runs_dir=runs_dir,
                     keep_bucket=True,
@@ -2229,11 +2292,12 @@ def run_alpha_benchmarks(
     return 1 if collapse_failed and rc == 0 else rc
 
 
-def run_alpha_parallel(
+def run_parallel(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
     instance_type: str = DEFAULT_INSTANCE_TYPE,
     ami_id: str = "",
     ssh_cidr: str = "",
@@ -2269,31 +2333,33 @@ def run_alpha_parallel(
 ) -> int:
     """Provision one isolated EC2 worker per selected system, running up to max_parallel concurrently."""
     if isinstance(max_parallel, bool) or not isinstance(max_parallel, int) or max_parallel < 1:
-        raise AlphaError(f"--max-parallel must be a positive integer, got {max_parallel!r}")
+        raise AwsError(f"--max-parallel must be a positive integer, got {max_parallel!r}")
     validate_stack(stack)
-    verify_alpha_region(aws)
+    phase = validate_phase(phase)
+    verify_region(aws)
     resolved_type = validate_instance_type(instance_type)
     validate_data_gb(data_gb)
     validate_engine_override(engine_commit, systems, client_location)
     validate_selection(scales, verbs, axes, macro_mode, micro_deadline_min,
                        macro_deadline_min, batch_deadline_min, resume, engine_commit)
     if profile_mode == "paper":
-        raise AlphaError(
+        raise AwsError(
             "--profile-mode paper requires separated client and database VMs (paper_separated_vms); "
-            "the single-VM alpha worker only supports --profile-mode economic (economic_single_vm)"
+            "the single-VM AWS worker only supports --profile-mode economic (economic_single_vm)"
         )
     if profile_mode not in ("economic", "economic_single_vm"):
-        raise AlphaError(f"--profile-mode must be economic, got {profile_mode!r}")
+        raise AwsError(f"--profile-mode must be economic, got {profile_mode!r}")
 
     selected = resolve_target_systems(systems, client_location, engine_commit)
     if not selected:
-        raise AlphaError("no systems selected to benchmark")
+        raise AwsError("no systems selected to benchmark")
 
     if max_parallel == 1 or len(selected) <= 1:
-        up_alpha(
+        up(
             aws=aws,
             identity=identity,
             stack=stack,
+            phase=phase,
             instance_type=resolved_type,
             ami_id=ami_id,
             ssh_cidr=ssh_cidr,
@@ -2309,10 +2375,11 @@ def run_alpha_parallel(
             runs_dir=runs_dir,
             http_getter=http_getter,
         )
-        return run_alpha_benchmarks(
+        return run_benchmarks(
             aws=aws,
             identity=identity,
             stack=stack,
+            phase=phase,
             instance_type=resolved_type,
             preset=preset,
             lane=lane,
@@ -2336,15 +2403,15 @@ def run_alpha_parallel(
             cmd_runner=cmd_runner,
         )
 
-    machine_label = machine.strip() or default_machine_label(resolved_type, aws.region)
+    machine_label = machine.strip() or default_machine_label(resolved_type, aws.region, phase=phase)
     if not MACHINE_RE.fullmatch(machine_label):
-        raise AlphaError(f"invalid --machine {machine_label!r}")
+        raise AwsError(f"invalid --machine {machine_label!r}")
     if root_gb < 64:
-        raise AlphaError("--root-gb must be at least 64 GiB")
+        raise AwsError("--root-gb must be at least 64 GiB")
 
     child_stacks = {name: parallel_worker_stack(stack, name) for name in selected}
     if len(set(child_stacks.values())) != len(selected):
-        raise AlphaError(
+        raise AwsError(
             f"parallel child stack names collided for stack {stack!r}: {child_stacks!r}; choose a shorter --stack"
         )
     cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
@@ -2354,7 +2421,7 @@ def run_alpha_parallel(
         plan = {
             "action": "run-parallel",
             "dry_run": True,
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
@@ -2398,7 +2465,7 @@ def run_alpha_parallel(
         if isinstance(child, str) and child and child != stack
     ]
     if active_children:
-        raise AlphaError(
+        raise AwsError(
             f"stack {stack!r} has active parallel child stack(s) {', '.join(active_children)}; "
             "run status or collapse first"
         )
@@ -2409,11 +2476,11 @@ def run_alpha_parallel(
             stack, ident["account_id"], aws.region, identity
         )
         parent_bucket = ensure_bucket(
-            aws, stack, target_bucket, identity, public_site=public_site
+            aws, stack, target_bucket, identity, public_site=public_site, phase=phase
         )
     parent_state: dict[str, Any] = {
         **prev,
-        "phase": "alpha",
+        "phase": phase,
         "stack": stack,
         "daplab_project": identity.project,
         "billing_tag1": identity.owner,
@@ -2429,15 +2496,16 @@ def run_alpha_parallel(
     save_state(parent_state, runs_dir, stack)
 
     if not engine_commit:
-        restore_alpha_records(aws, identity, stack, board, runs_dir)
+        restore_records(aws, identity, stack, board, runs_dir, phase=phase)
 
     def _run_one(system_name: str) -> tuple[str, int, str, bool]:
         cstack = child_stacks[system_name]
         try:
-            up_alpha(
+            up(
                 aws=aws,
                 identity=identity,
                 stack=cstack,
+                phase=phase,
                 instance_type=resolved_type,
                 ami_id=ami_id,
                 ssh_cidr=cidr,
@@ -2451,10 +2519,11 @@ def run_alpha_parallel(
                 runs_dir=runs_dir,
                 http_getter=http_getter,
             )
-            rc = run_alpha_benchmarks(
+            rc = run_benchmarks(
                 aws=aws,
                 identity=identity,
                 stack=cstack,
+                phase=phase,
                 instance_type=resolved_type,
                 preset=preset,
                 lane=lane,
@@ -2471,7 +2540,7 @@ def run_alpha_parallel(
                 machine=machine_label,
                 batch_deadline_min=batch_deadline_min,
                 profile_mode=profile_mode,
-                restore_records=False,
+                restore_records_before=False,
                 assemble_site_after=False,
                 scope_pull=True,
                 deploy_site_after=False,
@@ -2485,14 +2554,15 @@ def run_alpha_parallel(
         except PullFailedError as exc:
             # Worker and state were retained so unpulled results can be recovered.
             return (system_name, 1, str(exc), False)
-        except (AlphaError, OSError, subprocess.SubprocessError) as exc:
+        except (AwsError, OSError, subprocess.SubprocessError) as exc:
             collapsed = True
             if state_file_path(runs_dir, cstack).exists():
                 try:
-                    col = collapse_alpha(
+                    col = collapse(
                         aws=aws,
                         identity=identity,
                         stack=cstack,
+                        phase=phase,
                         keep_bucket=True,
                         keep_local_site=True,
                         board=board,
@@ -2500,7 +2570,7 @@ def run_alpha_parallel(
                         _recurse_children=False,
                     )
                     collapsed = bool(col.get("collapsed", True))
-                except (AlphaError, OSError, subprocess.SubprocessError):
+                except (AwsError, OSError, subprocess.SubprocessError):
                     collapsed = False
             return (system_name, 1, str(exc), collapsed)
 
@@ -2529,10 +2599,11 @@ def run_alpha_parallel(
                 if not state_file_path(runs_dir, cstack).exists():
                     continue
                 try:
-                    col = collapse_alpha(
+                    col = collapse(
                         aws=aws,
                         identity=identity,
                         stack=cstack,
+                        phase=phase,
                         keep_bucket=True,
                         keep_local_site=True,
                         board=board,
@@ -2541,7 +2612,7 @@ def run_alpha_parallel(
                     )
                     if not col.get("collapsed", True):
                         remaining_after_interrupt.append(cstack)
-                except (AlphaError, OSError, subprocess.SubprocessError):
+                except (AwsError, OSError, subprocess.SubprocessError):
                     remaining_after_interrupt.append(cstack)
             if remaining_after_interrupt:
                 parent_state["parallel_stacks"] = remaining_after_interrupt
@@ -2573,10 +2644,11 @@ def run_alpha_parallel(
     if not engine_commit:
         site.assemble("alpha", board)
         if deploy_site_after and parent_bucket:
-            deploy_alpha_site(
+            deploy_site(
                 aws=aws,
                 identity=identity,
                 stack=stack,
+                phase=phase,
                 board=board,
                 runs_dir=runs_dir,
             )
@@ -2584,20 +2656,22 @@ def run_alpha_parallel(
     return 0 if all(rc == 0 for rc, _, _ in results.values()) else 1
 
 
-def status_alpha(
+def status(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
     board: Path = BOARD,
     runs_dir: Path = RUNS,
 ) -> dict[str, Any]:
     validate_stack(stack)
-    verify_alpha_region(aws)
+    phase = validate_phase(phase)
+    verify_region(aws)
     state = load_state(runs_dir, stack)
     verify_state_identity(state, identity)
     verify_state_target(state, region=aws.region)
-    alpha_site = board / ".site" / "alpha"
+    local_site = board / ".site" / "alpha"
     child_stacks = [
         str(c)
         for c in (state.get("parallel_stacks") or [])
@@ -2605,14 +2679,14 @@ def status_alpha(
     ]
     if aws.dry_run:
         info = {
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
             "account_id": identity.account_id,
             "dry_run": True,
             "state_file_exists": state_file_path(runs_dir, stack).is_file(),
-            "local_alpha_site_exists": alpha_site.is_dir(),
+            "local_site_exists": local_site.is_dir(),
             "recorded_parallel_stacks": child_stacks,
             "recorded_state": state,
         }
@@ -2621,7 +2695,7 @@ def status_alpha(
 
     require_caller_owner(aws, identity)
     verify_state_target(state, region=aws.region)
-    discovered = discover_stack_resources(aws, stack, state, identity)
+    discovered = discover_stack_resources(aws, stack, state, identity, phase=phase)
     instances = list(discovered["instances"])
     volumes = list(discovered["volumes"])
     security_groups = list(discovered["security_groups"])
@@ -2638,7 +2712,7 @@ def status_alpha(
         child_state = load_state(runs_dir, child)
         verify_state_identity(child_state, identity)
         verify_state_target(child_state, region=aws.region)
-        child_discovered = discover_stack_resources(aws, child, child_state, identity)
+        child_discovered = discover_stack_resources(aws, child, child_state, identity, phase=phase)
         for inst in child_discovered["instances"]:
             if inst["instance_id"] not in seen_instances:
                 seen_instances.add(inst["instance_id"])
@@ -2683,7 +2757,7 @@ def status_alpha(
         i["state"] in ("pending", "running", "stopping", "stopped") for i in instances
     )
     report = {
-        "phase": "alpha",
+        "phase": phase,
         "stack": stack,
         "daplab_project": identity.project,
         "billing_tag1": identity.owner,
@@ -2700,7 +2774,7 @@ def status_alpha(
         "unverified_buckets": unverified_buckets,
         "wrong_region_buckets": wrong_region_buckets,
         "bucket_discovery_error": bucket_discovery_error or None,
-        "local_alpha_site": str(alpha_site) if alpha_site.is_dir() else None,
+        "local_site": str(local_site) if local_site.is_dir() else None,
         "state_file": str(state_file_path(runs_dir, stack)) if state_file_path(runs_dir, stack).is_file() else None,
         "collapsed": not (
             active_compute
@@ -2720,16 +2794,17 @@ def _empty_and_delete_bucket(
     bucket: str,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
 ) -> bool:
     try:
         bstate = _classify_head_bucket(aws, bucket, identity.account_id)
-    except AlphaError:
+    except AwsError:
         return False
     if bstate == "missing":
         return True
     try:
-        verify_bucket_ownership(aws, stack, bucket, identity)
-    except AlphaError:
+        verify_bucket_ownership(aws, stack, bucket, identity, phase=phase)
+    except AwsError:
         return False
     try:
         current = aws.call_json(
@@ -2752,7 +2827,7 @@ def _empty_and_delete_bucket(
             ],
             identity,
         )
-    except AlphaError:
+    except AwsError:
         return False
     for _ in range(10):
         try:
@@ -2766,7 +2841,7 @@ def _empty_and_delete_bucket(
                     identity.account_id,
                 ]
             )
-        except AlphaError:
+        except AwsError:
             return False
         objs = [
             {"Key": str(item["Key"]), "VersionId": str(item["VersionId"])}
@@ -2778,7 +2853,7 @@ def _empty_and_delete_bucket(
             break
         try:
             delete_bucket_objects(aws, bucket, objs, identity)
-        except AlphaError:
+        except AwsError:
             return False
         if not versions.get("IsTruncated"):
             break
@@ -2796,26 +2871,28 @@ def _empty_and_delete_bucket(
     return del_res.returncode == 0
 
 
-def collapse_alpha(
+def collapse(
     *,
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    phase: str = DEFAULT_PHASE,
     keep_bucket: bool = False,
     keep_local_site: bool = False,
     board: Path = BOARD,
     runs_dir: Path = RUNS,
     _recurse_children: bool = True,
 ) -> dict[str, Any]:
-    """Tear down every AWS and local resource created by the alpha phase for <stack>."""
+    """Tear down every AWS and local resource created for <stack>."""
     validate_stack(stack)
-    verify_alpha_region(aws)
+    phase = validate_phase(phase)
+    verify_region(aws)
     state = load_state(runs_dir, stack)
     verify_state_identity(state, identity)
     verify_state_target(state, region=aws.region)
     spath = state_file_path(runs_dir, stack)
     kpath = key_file_path(runs_dir, stack)
-    alpha_site = board / ".site" / "alpha"
+    local_site = board / ".site" / "alpha"
     child_stacks = [
         str(c)
         for c in (state.get("parallel_stacks") or [])
@@ -2826,7 +2903,7 @@ def collapse_alpha(
         plan = {
             "action": "collapse",
             "dry_run": True,
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
@@ -2839,7 +2916,7 @@ def collapse_alpha(
             "recorded_parallel_stacks": child_stacks,
             "keep_bucket": keep_bucket,
             "ownership_check": "Live collapse deletes only resources with matching AWS ownership tags.",
-            "remove_local_alpha_site": not keep_local_site,
+            "remove_local_site": not keep_local_site,
             "remove_state_file": str(spath),
         }
         print(json.dumps(plan, indent=2))
@@ -2851,10 +2928,11 @@ def collapse_alpha(
     remaining_children: list[str] = []
     if _recurse_children and child_stacks:
         for child in child_stacks:
-            child_res = collapse_alpha(
+            child_res = collapse(
                 aws=aws,
                 identity=identity,
                 stack=child,
+                phase=phase,
                 keep_bucket=True,
                 keep_local_site=True,
                 board=board,
@@ -2865,7 +2943,7 @@ def collapse_alpha(
                 collapsed_children.append(child)
             else:
                 remaining_children.append(child)
-    discovered = discover_stack_resources(aws, stack, state, identity)
+    discovered = discover_stack_resources(aws, stack, state, identity, phase=phase)
     instance_ids = [i["instance_id"] for i in discovered["instances"]]
     if instance_ids:
         aws.call_text(["ec2", "terminate-instances", "--instance-ids", *instance_ids])
@@ -2877,7 +2955,7 @@ def collapse_alpha(
             "ec2",
             "describe-volumes",
             "--filters",
-            *ownership_filters(stack, identity),
+            *ownership_filters(stack, identity, phase=phase),
         ]
     )
     volume_ids = [str(v["VolumeId"]) for v in (vol_resp.get("Volumes") or []) if v.get("VolumeId")]
@@ -2915,7 +2993,7 @@ def collapse_alpha(
     remaining_buckets: list[str] = list(candidate_buckets) if keep_bucket else []
     if not keep_bucket:
         for b_name in candidate_buckets:
-            if _empty_and_delete_bucket(aws, b_name, identity, stack=stack):
+            if _empty_and_delete_bucket(aws, b_name, identity, stack=stack, phase=phase):
                 deleted_buckets.append(b_name)
             else:
                 remaining_buckets.append(b_name)
@@ -2942,7 +3020,7 @@ def collapse_alpha(
     if has_remaining or remaining_buckets:
         updated = {
             **state,
-            "phase": "alpha",
+            "phase": phase,
             "stack": stack,
             "daplab_project": identity.project,
             "billing_tag1": identity.owner,
@@ -2979,12 +3057,12 @@ def collapse_alpha(
         spath.unlink(missing_ok=True)
         kpath.unlink(missing_ok=True)
 
-    if not keep_local_site and alpha_site.is_dir() and not alpha_site.is_symlink():
-        shutil.rmtree(alpha_site)
+    if not keep_local_site and local_site.is_dir() and not local_site.is_symlink():
+        shutil.rmtree(local_site)
 
     summary = {
         "action": "collapse",
-        "phase": "alpha",
+        "phase": phase,
         "stack": stack,
         "daplab_project": identity.project,
         "billing_tag1": identity.owner,
@@ -3008,12 +3086,12 @@ def collapse_alpha(
         "unverified_buckets": unverified_buckets,
         "wrong_region_buckets": wrong_region_buckets,
         "bucket_discovery_error": bucket_discovery_error or None,
-        "local_alpha_site_removed": not keep_local_site and not alpha_site.exists(),
+        "local_site_removed": not keep_local_site and not local_site.exists(),
         "state_file_removed": not spath.exists(),
         "ongoing_aws_cost": ("partial (see remaining resources)" if has_remaining else ("S3 storage only" if remaining_buckets else "$0.00/hr")),
     }
     print(
-        f"alpha stack {stack!r} collapsed in {aws.region}: "
+        f"{phase} stack {stack!r} collapsed in {aws.region}: "
         f"terminated {len(instance_ids)} instance(s), deleted {len(deleted_sgs)} SG(s), "
         f"bucket={deleted_bucket or '(kept/none)'}, ongoing AWS cost={summary['ongoing_aws_cost']}",
         flush=True,
@@ -3023,8 +3101,8 @@ def collapse_alpha(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="aws_alpha",
-        description="Run on a fresh worker, deploy, inspect, and collapse the DAPLab AWS 'alpha' leaderboard phase.",
+        prog="aws_runner",
+        description="Run on a fresh worker, deploy, inspect, and collapse DAPLab AWS leaderboard worker stacks.",
     )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -3042,7 +3120,13 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Expected 12-digit DAPLab shared AWS account ID",
     )
-    common.add_argument("--stack", default=DEFAULT_STACK, help=f"Alpha stack name (default: {DEFAULT_STACK})")
+    common.add_argument(
+        "--phase",
+        choices=RUN_PHASES,
+        default=DEFAULT_PHASE,
+        help=f"AWS run phase tag ({'/'.join(RUN_PHASES)}; default: {DEFAULT_PHASE})",
+    )
+    common.add_argument("--stack", default=DEFAULT_STACK, help=f"AWS stack name (default: {DEFAULT_STACK})")
     common.add_argument(
         "--region",
         default=os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or DEFAULT_REGION,
@@ -3053,7 +3137,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run_p = sub.add_parser("run", parents=[common], help="Create a fresh alpha worker, run benchmarks, pull results, and remove the worker")
+    run_p = sub.add_parser("run", parents=[common], help="Create a fresh AWS worker, run benchmarks, pull results, and remove the worker")
     run_p.add_argument("--instance-type", default=DEFAULT_INSTANCE_TYPE, help=f"EC2 instance type (default: {DEFAULT_INSTANCE_TYPE})")
     run_p.add_argument("--ami-id", default="", help="Explicit Ubuntu 24.04 x86_64 AMI ID (default: auto-resolve via SSM)")
     run_p.add_argument("--ssh-cidr", default="", help="Allowed inbound SSH IPv4 CIDR (default: auto-detect caller /32)")
@@ -3071,11 +3155,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_DATA_GB,
         help=f"Dedicated gp3 XFS data volume size in GiB mounted at /mnt/nvme; 0 uses loopback fallback (default: {DEFAULT_DATA_GB})",
     )
-    run_p.add_argument("--bucket", default="", help="Explicit S3 bucket name for hosting .site/alpha")
+    run_p.add_argument("--bucket", default="", help="Explicit S3 bucket name for hosting the assembled site")
     run_p.add_argument("--no-bucket", action="store_true", help="Do not create an S3 bucket (compute worker only)")
-    run_p.add_argument("--public-site", action="store_true", help="Configure the alpha S3 bucket for public static website hosting")
+    run_p.add_argument("--public-site", action="store_true", help="Configure the S3 bucket for public static website hosting")
     run_p.add_argument("--machine", default="", help="Machine label recorded in benchmark results")
-    run_p.add_argument("--preset", choices=("mini", "full"), default="mini", help="Macrobench preset (default: mini for alpha testing)")
+    run_p.add_argument("--preset", choices=("mini", "full"), default="mini", help="Macrobench preset (default: mini)")
     run_p.add_argument("--lane", choices=("all", "micro", "macro"), default="all", help="Benchmark lanes to run (default: all)")
     run_p.add_argument("--systems", default="", help="Space- or comma-separated systems to benchmark")
     run_p.add_argument("--scales", default="", help="Space- or comma-separated warehouse scales of the micro lane (default: all)")
@@ -3096,19 +3180,19 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--profile-mode", choices=("economic", "paper"), default="economic", help="Execution profile: 'economic' (default 1-VM sequential) or 'paper'")
     run_p.add_argument("--no-deploy-site", action="store_true", help="Build .site/alpha locally without syncing to S3")
 
-    dep = sub.add_parser("deploy-site", parents=[common], help="Assemble and publish the alpha leaderboard")
+    dep = sub.add_parser("deploy-site", parents=[common], help="Assemble and publish the standalone leaderboard archive")
     dep.add_argument("--bucket", default="", help="Override target S3 bucket name")
     dep.add_argument("--ssh-cidr", default="", help="Temporary frontend SSH IPv4 CIDR (default: auto-detect caller /32)")
 
-    sub.add_parser("status", parents=[common], help="Inspect active AWS resources and local build state for the alpha phase")
+    sub.add_parser("status", parents=[common], help="Inspect active AWS resources and local state for a stack")
 
     for alias in ("collapse", "down", "destroy", "teardown"):
         col = sub.add_parser(
             alias,
             parents=[common],
-            help="Completely tear down the alpha EC2 worker, volumes, SG, key pair, S3 bucket, and local alpha state",
+            help="Completely tear down the EC2 worker, volumes, SG, key pair, S3 bucket, and local state",
         )
-        col.add_argument("--keep-bucket", action="store_true", help="Keep the alpha S3 bucket while collapsing all compute/network resources")
+        col.add_argument("--keep-bucket", action="store_true", help="Keep the S3 bucket while collapsing all compute/network resources")
         col.add_argument("--keep-local-site", action="store_true", help="Keep leaderboard/.site/alpha on local disk")
 
     return parser
@@ -3131,10 +3215,11 @@ def main(argv: list[str] | None = None) -> int:
             board = RUNS / "pr-results" / args.engine_commit if args.engine_commit else BOARD
             if args.engine_commit and not args.dry_run and board.exists():
                 shutil.rmtree(board)
-            return run_alpha_parallel(
+            return run_parallel(
                 aws=aws,
                 identity=identity,
                 stack=args.stack,
+                phase=args.phase,
                 instance_type=args.instance_type,
                 ami_id=args.ami_id,
                 ssh_cidr=args.ssh_cidr,
@@ -3166,32 +3251,34 @@ def main(argv: list[str] | None = None) -> int:
                 board=board,
             )
         if args.command == "deploy-site":
-            deploy_alpha_site(
+            deploy_site(
                 aws=aws,
                 identity=identity,
                 stack=args.stack,
+                phase=args.phase,
                 bucket=args.bucket,
             )
-            publish_alpha_frontend(
+            publish_frontend(
                 aws=aws,
                 identity=identity,
                 ssh_cidr=args.ssh_cidr,
             )
             return 0
         if args.command == "status":
-            status_alpha(aws=aws, identity=identity, stack=args.stack)
+            status(aws=aws, identity=identity, stack=args.stack, phase=args.phase)
             return 0
         if args.command in ("collapse", "down", "destroy", "teardown"):
-            res = collapse_alpha(
+            res = collapse(
                 aws=aws,
                 identity=identity,
                 stack=args.stack,
+                phase=args.phase,
                 keep_bucket=args.keep_bucket,
                 keep_local_site=args.keep_local_site,
             )
             return 0 if res.get("collapsed", True) else 1
-    except AlphaError as exc:
-        print(f"aws_alpha: {exc}", file=sys.stderr)
+    except AwsError as exc:
+        print(f"aws_runner: {exc}", file=sys.stderr)
         return 2
     return 0
 

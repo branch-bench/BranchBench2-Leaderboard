@@ -131,7 +131,7 @@ describe('wizard scripts', () => {
     );
     expect(script).not.toContain('leaderboard/systems/');
     // The benchmark runs in the engine repository now, so the scaffold names no leaderboard AWS command.
-    expect(script).not.toMatch(/AWS_PROFILE|aws_alpha/);
+    expect(script).not.toMatch(/AWS_PROFILE|aws_alpha|aws_runner/);
   });
 
   it('keeps hosted contributions separate from automatic benchmark launch', () => {
