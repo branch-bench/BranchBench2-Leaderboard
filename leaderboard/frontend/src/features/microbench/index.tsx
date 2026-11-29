@@ -48,10 +48,8 @@ export function MicrobenchView() {
     state.micro;
   const evidence = useCellEvidence<MicroSelection>('micro-evidence-title');
   const [hoverValue, setHoverValue] = useState<number | null>(null);
-  const [hoverParallel, setHoverParallel] = useState<number | null>(null);
   const clearHover = () => {
     setHoverValue(null);
-    setHoverParallel(null);
   };
 
   const { host } = state;
@@ -257,12 +255,7 @@ export function MicrobenchView() {
             active={operationAxis}
           />
         ) : (
-          <OverviewSheet
-            {...sheet}
-            activeKey={overviewKey}
-            hoverParallel={hoverParallel}
-            onHoverParallel={setHoverParallel}
-          />
+          <OverviewSheet {...sheet} activeKey={overviewKey} />
         )}
       </div>
 

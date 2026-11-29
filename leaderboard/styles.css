@@ -1812,20 +1812,11 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .dataops-lane .micro-matrix.micro-sweep-table thead th:first-child, .dataops-lane .micro-matrix.micro-sweep-table tr:not(.micro-axis-row, .micro-operation-row) > th:first-child { text-align: left; }
 .dataops-partial-key { display: inline-block; padding: 1px 6px; border-radius: calc(var(--r-control) - 2px); background: var(--bad-tint); color: var(--bad); font-size: 0.75rem; font-weight: 600; line-height: 1.3; }
 
-.micro-concurrent-band { margin-top: var(--s-7); padding-top: var(--s-6); border-top: 1px solid var(--rule); }
-.micro-concurrent-layout { display: grid; gap: var(--s-6); align-items: stretch; }
-.micro-concurrent-plot { display: flex; flex-direction: column; justify-content: center; padding: var(--s-5); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); min-width: 0; }
-.micro-concurrent-table { min-width: 0; }
-.micro-concurrent-table .micro-matrix.micro-sweep-table { min-width: 100%; }
-
 @container micro-stage (min-width: 1121px) {
     @supports (grid-template-rows: subgrid) {
         .dataops-split.is-dual { row-gap: var(--s-5); align-items: stretch; }
         .dataops-split.is-dual > .dataops-lane { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--s-5); }
     }
-}
-@container micro-stage (min-width: 981px) {
-    .micro-concurrent-layout.is-split { grid-template-columns: minmax(20rem, 38%) minmax(0, 1fr); }
 }
 @container micro-stage (max-width: 1240px) {
     .micro-plate-grid.is-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

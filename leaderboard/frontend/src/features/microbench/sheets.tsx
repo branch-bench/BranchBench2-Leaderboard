@@ -25,7 +25,7 @@ import {
   type BranchOperation,
   type PaperAxisMeta,
 } from './operations';
-import { STATISTICS, type Statistic } from './stats';
+import type { Statistic } from './stats';
 import { HeatmapKey, SweepHeatmap } from './sweep';
 import { omittedStorage, panelsOf, type BranchSweeps } from './sweeps';
 
@@ -106,14 +106,9 @@ export function OverviewSheet({
   onOpen,
   onView,
   activeKey,
-  hoverParallel,
-  onHoverParallel,
 }: SheetProps & {
   /** The axis key of the selected sweep. */
   readonly activeKey: string;
-  /** The count of deleted branches under the pointer, in the concurrent plot or in its heatmap. */
-  readonly hoverParallel: number | null;
-  readonly onHoverParallel: (value: number | null) => void;
 }) {
   const [rememberedByOp, setRememberedByOp] = useState<
     Readonly<Record<BranchOperation, string>>
@@ -345,57 +340,6 @@ export function OverviewSheet({
         </div>
 
         <HeatmapKey sharedProtocol={sweeps.sharedProtocol} />
-      </section>
-
-      <section
-        className="micro-concurrent-band"
-        id="micro-concurrent-delete"
-        aria-labelledby="micro-concurrent-title"
-      >
-        <div className="micro-sheet-head">
-          <div className="micro-sheet-summary">
-            <div className="micro-sheet-copy">
-              <h2 id="micro-concurrent-title">Concurrent branch deletion</h2>
-              <p className="micro-op-desc">
-                {STATISTICS[statistic]} batch wall-clock elapsed time against{' '}
-                <em>k</em> branches deleted at once, one client per branch (
-                <code>W = 1</code>, 100 rows and one commit per branch).
-              </p>
-            </div>
-            <button
-              type="button"
-              className="micro-inline-btn"
-              onClick={() =>
-                onView({ operation: 'delete', condition: 'parallel' })
-              }
-            >
-              Open delete sheet
-            </button>
-          </div>
-        </div>
-        <div
-          className={clsx(
-            'micro-concurrent-layout',
-            sweeps.columns.length <= 3 && 'is-split',
-          )}
-        >
-          <div className="micro-concurrent-plot">
-            <ConcurrentDeletePlot
-              data={sweeps.concurrent}
-              hoverValue={hoverParallel}
-              onHoverValue={onHoverParallel}
-            />
-          </div>
-          <div className="micro-concurrent-table">
-            <SweepHeatmap
-              {...heatmap}
-              axis={sweeps.concurrentAxis}
-              hoverValue={hoverParallel}
-              onHoverValue={onHoverParallel}
-              scrollKey="overview-parallel"
-            />
-          </div>
-        </div>
       </section>
     </div>
   );

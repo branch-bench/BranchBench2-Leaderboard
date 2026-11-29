@@ -152,11 +152,20 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
   await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
 
-  await expect(view.locator('#micro-concurrent-delete')).toContainText(
-    'Concurrent branch deletion',
+  // Concurrent branch deletion lives under delete (Branches deleted at once), never pinned separately below every operation.
+  await expect(view.locator('#micro-concurrent-delete')).toHaveCount(0);
+  await grid.locator('.micro-mini-btn').nth(7).click();
+  await overview
+    .getByRole('radio', { name: /Branches deleted at once/ })
+    .check();
+  await expect(overview.locator('.micro-active-heading')).toHaveText(
+    /delete\s*Branches deleted at once/,
   );
-  await expect(view.locator('#micro-concurrent-delete')).toContainText(
-    'one client per branch (W = 1, 100 rows and one commit per branch)',
+  await expect(
+    overview.locator('.micro-atlas-plot-plate svg.micro-fig-svg'),
+  ).toHaveCount(1);
+  await expect(overview).toContainText(
+    'The time is the whole batch’s wall-clock time',
   );
 
   await settle(view);
