@@ -1102,7 +1102,9 @@ class AwsAlphaLifecycle(Board):
             out = json.dumps({"KeyName": kname, "KeyMaterial": "-----BEGIN OPENSSH PRIVATE KEY-----\nalpha\n"})
         elif (svc, op) == ("ec2", "create-security-group"):
             gname = tokens[tokens.index("--group-name") + 1]
-            gid = "sg-0alpha123"
+            sg_seq = self.cloud.get("sg_seq", 0)
+            self.cloud["sg_seq"] = sg_seq + 1
+            gid = "sg-0alpha123" if sg_seq == 0 else f"sg-0alpha{123 + sg_seq}"
             group = {
                 "GroupId": gid,
                 "GroupName": gname,
@@ -1113,7 +1115,7 @@ class AwsAlphaLifecycle(Board):
             self.cloud["sgs"].append(group)
             self.cloud["rules"].append(
                 {
-                    "SecurityGroupRuleId": "sgr-0egress",
+                    "SecurityGroupRuleId": f"sgr-0egress-{sg_seq}",
                     "GroupId": gid,
                     "IsEgress": True,
                     "IpProtocol": "-1",
@@ -1162,20 +1164,24 @@ class AwsAlphaLifecycle(Board):
             if self.cloud.get("fail_rule_tagging"):
                 rc = 1
         elif (svc, op) == ("ec2", "run-instances"):
-            iid = "i-0alpha999"
+            inst_seq = self.cloud.get("inst_seq", 0)
+            self.cloud["inst_seq"] = inst_seq + 1
+            iid = "i-0alpha999" if inst_seq == 0 else f"i-0alpha{999 + inst_seq}"
+            vid = "vol-0alpha1" if inst_seq == 0 else f"vol-0alpha{1 + inst_seq}"
+            ip_addr = f"198.51.100.{42 + inst_seq}"
             itype = tokens[tokens.index("--instance-type") + 1]
             self.cloud["instances"].append(
                 {
                     "InstanceId": iid,
                     "State": {"Name": "running"},
                     "InstanceType": itype,
-                    "PublicIpAddress": "198.51.100.42",
+                    "PublicIpAddress": ip_addr,
                     "Tags": self._tag_spec(tokens, "instance"),
                 }
             )
             self.cloud["volumes"].append(
                 {
-                    "VolumeId": "vol-0alpha1",
+                    "VolumeId": vid,
                     "State": "available",
                     "Tags": self._tag_spec(tokens, "volume"),
                 }
@@ -2797,6 +2803,143 @@ class AwsAlphaLifecycle(Board):
         )
         self.assertFalse(col["collapsed"], "unreadable bucket tags must fail closed during collapse")
         self.assertIn(unreadable_bucket, col["remaining_buckets"])
+
+    def test_up_alpha_supports_custom_instance_type_without_t_family_credits(self):
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_alpha.up_alpha(
+            aws=aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            instance_type="c8i.4xlarge",
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        self.assertEqual(state["instance_type"], "c8i.4xlarge")
+        self.assertEqual(state["machine"], "aws-alpha-c8i.4xlarge-us-east-1")
+        run_call = next(c for c in self.calls if "run-instances" in c)
+        self.assertIn("c8i.4xlarge", run_call)
+        self.assertNotIn("--credit-specification", run_call)
+        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "invalid --instance-type"):
+            self.aws_alpha.validate_instance_type("bad instance!")
+
+    def test_run_alpha_parallel_dry_run_and_live_fanout_with_isolated_teardown(self):
+        import io
+        import subprocess
+        import threading
+        from contextlib import redirect_stdout
+
+        # 1. Dry-run prints one parallel plan sharing one machine label and isolated child stacks.
+        dry_aws = self.aws_alpha.AwsCli(region="us-east-1", dry_run=True, runner=self.fake_aws_runner)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = self.aws_alpha.run_alpha_parallel(
+                aws=dry_aws,
+                identity=self.identity,
+                stack="branchbench-alpha",
+                instance_type="c8i.4xlarge",
+                preset="full",
+                macro_mode="both",
+                systems="dolt_mysql,dolt",
+                max_parallel=4,
+                board=self.board,
+                runs_dir=self.runs,
+                http_getter=lambda _url: "203.0.113.9",
+            )
+        self.assertEqual(rc, 0)
+        plan = json.loads(buf.getvalue())
+        self.assertEqual(plan["action"], "run-parallel")
+        self.assertEqual(plan["instance_type"], "c8i.4xlarge")
+        self.assertEqual(plan["machine"], "aws-alpha-c8i.4xlarge-us-east-1")
+        self.assertEqual(plan["max_parallel"], 2)
+        self.assertEqual(
+            plan["workers"],
+            [
+                {"system": "dolt_mysql", "stack": "branchbench-alpha-dolt-mysql", "machine": "aws-alpha-c8i.4xlarge-us-east-1"},
+                {"system": "dolt", "stack": "branchbench-alpha-dolt", "machine": "aws-alpha-c8i.4xlarge-us-east-1"},
+            ],
+        )
+
+        # 2. Live parallel run overlaps both workers, scopes rsync per system, restores/deploys once, and tears down both.
+        lock = threading.Lock()
+        barrier = threading.Barrier(2, timeout=5.0)
+        worker_systems: list[str] = []
+        pull_cmds: list[list[str]] = []
+
+        def thread_safe_aws(cmd: list[str], **kwargs):
+            with lock:
+                return self.fake_aws_runner(cmd, **kwargs)
+
+        def fake_cmd(cmd: list[str], **_kwargs):
+            if cmd[0] == "ssh" and "aws_worker.sh" in cmd[-1]:
+                # Both workers must reach the remote execution step concurrently.
+                barrier.wait()
+                for token in ("dolt_mysql", "dolt"):
+                    if f"--systems {token}" in cmd[-1]:
+                        with lock:
+                            worker_systems.append(token)
+                        break
+            elif cmd[0] == "rsync" and any(arg.endswith(":~/BranchBench2-Leaderboard/leaderboard/") for arg in cmd):
+                with lock:
+                    pull_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        live_aws = self.aws_alpha.AwsCli(region="us-east-1", runner=thread_safe_aws)
+        self.write(self.payload(system="dolt"), system="dolt")
+        rc = self.aws_alpha.run_alpha_parallel(
+            aws=live_aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            instance_type="c8i.4xlarge",
+            preset="full",
+            macro_mode="both",
+            systems="dolt_mysql,dolt",
+            max_parallel=2,
+            board=self.board,
+            runs_dir=self.runs,
+            cmd_runner=fake_cmd,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(worker_systems), ["dolt", "dolt_mysql"])
+        # Exactly one S3 bucket (the parent stack's), zero leaked instances/SGs/keys, and scoped per-system pulls.
+        self.assertEqual(len(self.cloud["buckets"]), 1)
+        self.assertEqual(len(self.cloud["instances"]), 2)
+        self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
+        self.assertEqual(self.cloud["sgs"], [])
+        self.assertEqual(self.cloud["keys"], [])
+        self.assertEqual(len(pull_cmds), 2)
+        self.assertTrue(any("--include=/dolt_mysql/verbs/***" in c for c in pull_cmds))
+        self.assertTrue(any("--include=/dolt/verbs/***" in c for c in pull_cmds))
+        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
+        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt-mysql").exists())
+        parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
+        self.assertNotIn("parallel_stacks", parent_state)
+
+        # 3. Parent collapse cleans up any interrupted parallel child stacks recorded in parent state.
+        self.aws_alpha.up_alpha(
+            aws=live_aws,
+            identity=self.identity,
+            stack="branchbench-alpha-dolt",
+            instance_type="c8i.4xlarge",
+            no_bucket=True,
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        parent_state["parallel_stacks"] = ["branchbench-alpha-dolt"]
+        self.aws_alpha.save_state(parent_state, self.runs, "branchbench-alpha")
+        col = self.aws_alpha.collapse_alpha(
+            aws=live_aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            keep_bucket=True,
+            keep_local_site=True,
+            board=self.board,
+            runs_dir=self.runs,
+        )
+        self.assertTrue(col["collapsed"])
+        self.assertEqual(col["collapsed_parallel_stacks"], ["branchbench-alpha-dolt"])
+        self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
+        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
 
 
 if __name__ == "__main__":

@@ -34,7 +34,8 @@ class Workflows(unittest.TestCase):
         self.assertIn("git submodule update --remote engine", workflow)
         self.assertIn("aws_alpha.sh run", workflow)
         self.assertIn("BENCHMARK_LANE: ${{ steps.pr.outputs.number != '' && 'all' || inputs.lane || 'all' }}", workflow)
-        self.assertIn('--preset mini --lane "$BENCHMARK_LANE"', workflow)
+        self.assertIn('--preset "$BENCHMARK_PRESET" --lane "$BENCHMARK_LANE"', workflow)
+        self.assertIn("BENCHMARK_PRESET: ${{ steps.pr.outputs.number == '' && inputs.preset || 'mini' }}", workflow)
         self.assertIn("default: all", workflow)
         for lane in ("micro", "macro", "all"):
             self.assertIn(f"          - {lane}", workflow)
@@ -53,12 +54,29 @@ class Workflows(unittest.TestCase):
     def test_a_manual_alpha_run_selects_scale_condition_mode_and_deadline(self) -> None:
         workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "alpha-benchmark.yml").read_text()
         inputs = workflow.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
-        for name in ("scales", "verbs", "axes", "macro_mode", "micro_deadline_min", "macro_deadline_min", "resume"):
+        for name in (
+            "preset",
+            "instance_type",
+            "max_parallel",
+            "root_gb",
+            "scales",
+            "verbs",
+            "axes",
+            "macro_mode",
+            "micro_deadline_min",
+            "macro_deadline_min",
+            "resume",
+        ):
             self.assertIn(f"      {name}:\n", inputs)
         for mode in ("simulation", "native-only", "both"):
             self.assertIn(f"          - {mode}", inputs)
+        for preset in ("mini", "full"):
+            self.assertIn(f"          - {preset}", inputs)
         step = workflow.split("        id: benchmark\n", 1)[1].split("      - name:", 1)[0]
-        for flag, variable in (("--scales", "BENCHMARK_SCALES"), ("--verbs", "BENCHMARK_VERBS"), ("--axes", "BENCHMARK_AXES"),
+        for flag, variable in (("--instance-type", "BENCHMARK_INSTANCE_TYPE"),
+                               ("--max-parallel", "BENCHMARK_MAX_PARALLEL"),
+                               ("--root-gb", "BENCHMARK_ROOT_GB"),
+                               ("--scales", "BENCHMARK_SCALES"), ("--verbs", "BENCHMARK_VERBS"), ("--axes", "BENCHMARK_AXES"),
                                ("--micro-deadline-min", "BENCHMARK_MICRO_DEADLINE"),
                                ("--macro-deadline-min", "BENCHMARK_MACRO_DEADLINE")):
             self.assertIn(f'[ -z "${variable}" ] || selection+=({flag} "${variable}")', step)

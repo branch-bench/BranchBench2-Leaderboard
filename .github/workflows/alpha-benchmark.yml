@@ -43,6 +43,26 @@ on:
           - simulation
           - native-only
           - both
+      preset:
+        description: Macrobench preset for manual system runs (mini for smoke, full for ranked Prod).
+        required: true
+        default: mini
+        type: choice
+        options:
+          - mini
+          - full
+      instance_type:
+        description: EC2 worker instance type for manual runs (empty keeps t3a.xlarge; use c8i.4xlarge for Prod).
+        required: false
+        type: string
+      max_parallel:
+        description: Maximum concurrent EC2 workers when multiple systems are selected (empty keeps 1).
+        required: false
+        type: string
+      root_gb:
+        description: Root EBS volume size in GiB for manual runs (empty keeps 64).
+        required: false
+        type: string
       micro_deadline_min:
         description: Deadline in minutes of one micro run. Empty keeps 180.
         required: false
@@ -138,6 +158,10 @@ jobs:
           ENGINE_COMMIT: ${{ steps.pr.outputs.sha }}
           BENCHMARK_MACHINE: ${{ steps.pr.outputs.machine }}
           # A selection applies to a manual system run. A scheduled or engine PR run keeps every default.
+          BENCHMARK_PRESET: ${{ steps.pr.outputs.number == '' && inputs.preset || 'mini' }}
+          BENCHMARK_INSTANCE_TYPE: ${{ steps.pr.outputs.number == '' && inputs.instance_type || '' }}
+          BENCHMARK_MAX_PARALLEL: ${{ steps.pr.outputs.number == '' && inputs.max_parallel || '' }}
+          BENCHMARK_ROOT_GB: ${{ steps.pr.outputs.number == '' && inputs.root_gb || '' }}
           BENCHMARK_SCALES: ${{ steps.pr.outputs.number == '' && inputs.scales || '' }}
           BENCHMARK_VERBS: ${{ steps.pr.outputs.number == '' && inputs.verbs || '' }}
           BENCHMARK_AXES: ${{ steps.pr.outputs.number == '' && inputs.axes || '' }}
@@ -148,6 +172,9 @@ jobs:
         run: |
           uv sync --frozen
           selection=(--macro-mode "$BENCHMARK_MACRO_MODE")
+          [ -z "$BENCHMARK_INSTANCE_TYPE" ] || selection+=(--instance-type "$BENCHMARK_INSTANCE_TYPE")
+          [ -z "$BENCHMARK_MAX_PARALLEL" ] || selection+=(--max-parallel "$BENCHMARK_MAX_PARALLEL")
+          [ -z "$BENCHMARK_ROOT_GB" ] || selection+=(--root-gb "$BENCHMARK_ROOT_GB")
           [ -z "$BENCHMARK_SCALES" ] || selection+=(--scales "$BENCHMARK_SCALES")
           [ -z "$BENCHMARK_VERBS" ] || selection+=(--verbs "$BENCHMARK_VERBS")
           [ -z "$BENCHMARK_AXES" ] || selection+=(--axes "$BENCHMARK_AXES")
@@ -157,7 +184,7 @@ jobs:
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
-            --systems "$BENCHMARK_SYSTEMS" --preset mini --lane "$BENCHMARK_LANE" --batch-deadline-min 300 \
+            --systems "$BENCHMARK_SYSTEMS" --preset "$BENCHMARK_PRESET" --lane "$BENCHMARK_LANE" --batch-deadline-min 300 \
             --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE" "${selection[@]}"
 
       - name: Hand the generated alpha data to the frontend runner

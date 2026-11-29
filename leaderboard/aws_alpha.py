@@ -21,6 +21,7 @@ Unverified or wrong-region resources keep the state and produce a partial result
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime as dt
 from dataclasses import dataclass
 import ipaddress
@@ -34,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
@@ -49,6 +51,7 @@ DEFAULT_REGION = "us-east-1"
 DEFAULT_INSTANCE_TYPE = "t3a.xlarge"
 DEFAULT_ROOT_GB = 64
 STACK_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,46}$")
+INSTANCE_TYPE_RE = re.compile(r"^[a-z][a-z0-9-]*\.[a-z0-9]+$")
 TAG_VALUE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 AWS_ACCOUNT_RE = re.compile(r"^[0-9]{12}$")
 BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -105,6 +108,46 @@ def validate_stack(stack: str) -> str:
             f"invalid --stack {stack!r}: must match {STACK_RE.pattern} (lowercase letters, digits, hyphens)"
         )
     return stack
+
+
+def validate_instance_type(instance_type: str) -> str:
+    value = instance_type.strip() or DEFAULT_INSTANCE_TYPE
+    if not INSTANCE_TYPE_RE.fullmatch(value):
+        raise AlphaError(
+            f"invalid --instance-type {instance_type!r}: expected an EC2 type such as 'c8i.4xlarge' or 't3a.xlarge'"
+        )
+    return value
+
+
+def resolve_target_systems(systems: str, client_location: str = "", engine_commit: str = "") -> list[str]:
+    """Return ordered, deduplicated system keys targeted by a run."""
+    catalog = system_catalog()
+    if systems.strip():
+        tokens = list(dict.fromkeys(systems.replace(",", " ").split()))
+        unknown = [name for name in tokens if name not in catalog]
+        if unknown and not engine_commit:
+            raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
+        return tokens
+    return sorted(
+        name for name, meta in catalog.items()
+        if meta.get("hosted") != "yes" or client_location.strip()
+    )
+
+
+def parallel_worker_stack(stack: str, system: str) -> str:
+    """Build a valid isolated child stack name for one database worker."""
+    validate_stack(stack)
+    slug = _name_component(system)
+    if not slug:
+        raise AlphaError(f"invalid system name for stack derivation: {system!r}")
+    max_len = 47
+    max_prefix = max_len - len(slug) - 1
+    if max_prefix < 1:
+        raise AlphaError(f"system name {system!r} is too long to form a valid stack name")
+    prefix = stack[:max_prefix].rstrip("-")
+    if not prefix:
+        prefix = stack[0]
+    return validate_stack(f"{prefix}-{slug}")
 
 
 def default_machine_label(instance_type: str, region: str) -> str:
@@ -1124,6 +1167,7 @@ def up_alpha(
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    instance_type: str = DEFAULT_INSTANCE_TYPE,
     ami_id: str = "",
     ssh_cidr: str = "",
     vpc_id: str = "",
@@ -1139,8 +1183,9 @@ def up_alpha(
 ) -> dict[str, Any]:
     validate_stack(stack)
     verify_alpha_region(aws)
+    resolved_type = validate_instance_type(instance_type)
     machine_label = machine.strip() or default_machine_label(
-        DEFAULT_INSTANCE_TYPE,
+        resolved_type,
         aws.region,
     )
     if not MACHINE_RE.fullmatch(machine_label):
@@ -1159,7 +1204,7 @@ def up_alpha(
             "billing_tag1": identity.owner,
             "account_id": identity.account_id,
             "region": aws.region,
-            "instance_type": DEFAULT_INSTANCE_TYPE,
+            "instance_type": resolved_type,
             "spot": spot,
             "root_gb": root_gb,
             "ssh_cidr": cidr,
@@ -1222,7 +1267,7 @@ def up_alpha(
         "account_id": ident["account_id"],
         "caller_arn": ident["arn"],
         "instance_id": "",
-        "instance_type": DEFAULT_INSTANCE_TYPE,
+        "instance_type": resolved_type,
         "ami_id": resolved_ami,
         "spot": spot,
         "public_ip": "",
@@ -1326,7 +1371,7 @@ def up_alpha(
             "--image-id",
             resolved_ami,
             "--instance-type",
-            DEFAULT_INSTANCE_TYPE,
+            resolved_type,
             "--count",
             "1",
             "--key-name",
@@ -1351,7 +1396,7 @@ def up_alpha(
                     "MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}",
                 ]
             )
-        if re.fullmatch(r"t[23]a?\..+", DEFAULT_INSTANCE_TYPE):
+        if re.fullmatch(r"t[23]a?\..+", resolved_type):
             run_args.extend(["--credit-specification", "CpuCredits=standard"])
         launched = aws.call_json(run_args)
     finally:
@@ -1879,6 +1924,7 @@ def run_alpha_benchmarks(
     aws: AwsCli,
     identity: DaplabIdentity,
     stack: str = DEFAULT_STACK,
+    instance_type: str = DEFAULT_INSTANCE_TYPE,
     preset: str = "mini",
     lane: str = "all",
     systems: str = "",
@@ -1894,6 +1940,9 @@ def run_alpha_benchmarks(
     machine: str = "",
     batch_deadline_min: float = 300.0,
     profile_mode: str = "economic",
+    restore_records: bool = True,
+    assemble_site_after: bool = True,
+    scope_pull: bool = False,
     deploy_site_after: bool = True,
     collapse_after: bool = False,
     board: Path = BOARD,
@@ -1902,6 +1951,7 @@ def run_alpha_benchmarks(
 ) -> int:
     validate_stack(stack)
     verify_alpha_region(aws)
+    resolved_type = validate_instance_type(instance_type)
     if preset not in ("mini", "full"):
         raise AlphaError(f"--preset must be mini or full, got {preset!r}")
     if lane not in ("all", "micro", "macro"):
@@ -1924,7 +1974,7 @@ def run_alpha_benchmarks(
     verify_state_identity(state, identity)
     verify_state_target(state, region=aws.region)
     key_path = str(key_file_path(runs_dir, stack))
-    machine_label = machine.strip() or str(state.get("machine") or default_machine_label(DEFAULT_INSTANCE_TYPE, aws.region))
+    machine_label = machine.strip() or str(state.get("machine") or default_machine_label(resolved_type, aws.region))
     if not MACHINE_RE.fullmatch(machine_label):
         raise AlphaError(f"invalid --machine {machine_label!r}")
 
@@ -2007,11 +2057,11 @@ def run_alpha_benchmarks(
     ssh_rsh = f"ssh {' '.join(shlex.quote(o) for o in ssh_opts)}"
     collapse_failed = False
     collapse_armed = True
-    sync_token = f"{os.getpid()}_{int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)}"
+    sync_token = f"{os.getpid()}_{threading.get_ident()}_{int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)}"
     sync_dir = f"~/BranchBench2-Leaderboard.sync.{sync_token}"
 
     try:
-        if not engine_commit:
+        if restore_records and not engine_commit:
             restore_alpha_records(aws, identity, stack, board, runs_dir)
         # 1. Wait for the fresh worker to finish bootstrapping and prepare staging dir
         wait_script = (
@@ -2150,12 +2200,19 @@ def run_alpha_benchmarks(
             run_res = cmd_runner(ssh_run_cmd)
         # 4. Pull macro and paper microbenchmark records back even if a step failed.
         board.mkdir(parents=True, exist_ok=True)
+        pull_includes = (
+            [
+                rule
+                for name in sorted(selected_tokens)
+                for rule in (f"--include=/{name}/", f"--include=/{name}/macro/***", f"--include=/{name}/verbs/***")
+            ]
+            if scope_pull and systems.strip()
+            else ["--include=*/", "--include=*/macro/***", "--include=*/verbs/***"]
+        )
         pull_cmd = [
             "rsync",
             *(["-rz", "--max-size=16m"] if engine_commit else ["-az"]),
-            "--include=*/",
-            "--include=*/macro/***",
-            "--include=*/verbs/***",
+            *pull_includes,
             "--exclude=*",
             "-e",
             ssh_rsh,
@@ -2170,7 +2227,7 @@ def run_alpha_benchmarks(
         collapse_armed = True
 
         # 5. Build local leaderboard/.site/alpha
-        if not engine_commit:
+        if assemble_site_after and not engine_commit:
             site.assemble("alpha", board)
         if deploy_site_after and state.get("bucket"):
             deploy_alpha_site(
@@ -2196,6 +2253,299 @@ def run_alpha_benchmarks(
             if not col_res.get("collapsed", True):
                 collapse_failed = True
     return 1 if collapse_failed and rc == 0 else rc
+
+
+def run_alpha_parallel(
+    *,
+    aws: AwsCli,
+    identity: DaplabIdentity,
+    stack: str = DEFAULT_STACK,
+    instance_type: str = DEFAULT_INSTANCE_TYPE,
+    ami_id: str = "",
+    ssh_cidr: str = "",
+    vpc_id: str = "",
+    subnet_id: str = "",
+    spot: bool = False,
+    root_gb: int = DEFAULT_ROOT_GB,
+    bucket: str = "",
+    no_bucket: bool = False,
+    public_site: bool = False,
+    machine: str = "",
+    preset: str = "mini",
+    lane: str = "all",
+    systems: str = "",
+    scales: str = "",
+    verbs: str = "",
+    axes: str = "",
+    macro_mode: str = "simulation",
+    micro_deadline_min: float | None = None,
+    macro_deadline_min: float | None = None,
+    resume: bool = False,
+    engine_commit: str = "",
+    client_location: str = "",
+    batch_deadline_min: float = 300.0,
+    profile_mode: str = "economic",
+    max_parallel: int = 1,
+    deploy_site_after: bool = True,
+    board: Path = BOARD,
+    runs_dir: Path = RUNS,
+    cmd_runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    http_getter: Callable[[str], str] | None = None,
+) -> int:
+    """Provision one isolated EC2 worker per selected system, running up to max_parallel concurrently."""
+    if isinstance(max_parallel, bool) or not isinstance(max_parallel, int) or max_parallel < 1:
+        raise AlphaError(f"--max-parallel must be a positive integer, got {max_parallel!r}")
+    validate_stack(stack)
+    verify_alpha_region(aws)
+    resolved_type = validate_instance_type(instance_type)
+    validate_engine_override(engine_commit, systems, client_location)
+    validate_selection(scales, verbs, axes, macro_mode, micro_deadline_min,
+                       macro_deadline_min, batch_deadline_min, resume, engine_commit)
+    if profile_mode == "paper":
+        raise AlphaError(
+            "--profile-mode paper requires separated client and database VMs (paper_separated_vms); "
+            "the single-VM alpha worker only supports --profile-mode economic (economic_single_vm)"
+        )
+    if profile_mode not in ("economic", "economic_single_vm"):
+        raise AlphaError(f"--profile-mode must be economic, got {profile_mode!r}")
+
+    selected = resolve_target_systems(systems, client_location, engine_commit)
+    if not selected:
+        raise AlphaError("no systems selected to benchmark")
+
+    if max_parallel == 1 or len(selected) <= 1:
+        up_alpha(
+            aws=aws,
+            identity=identity,
+            stack=stack,
+            instance_type=resolved_type,
+            ami_id=ami_id,
+            ssh_cidr=ssh_cidr,
+            vpc_id=vpc_id,
+            subnet_id=subnet_id,
+            spot=spot,
+            root_gb=root_gb,
+            bucket=bucket,
+            no_bucket=no_bucket,
+            public_site=public_site,
+            machine=machine,
+            runs_dir=runs_dir,
+            http_getter=http_getter,
+        )
+        return run_alpha_benchmarks(
+            aws=aws,
+            identity=identity,
+            stack=stack,
+            instance_type=resolved_type,
+            preset=preset,
+            lane=lane,
+            systems=systems,
+            scales=scales,
+            verbs=verbs,
+            axes=axes,
+            macro_mode=macro_mode,
+            micro_deadline_min=micro_deadline_min,
+            macro_deadline_min=macro_deadline_min,
+            resume=resume,
+            engine_commit=engine_commit,
+            client_location=client_location,
+            machine=machine,
+            batch_deadline_min=batch_deadline_min,
+            profile_mode=profile_mode,
+            deploy_site_after=deploy_site_after and not engine_commit,
+            collapse_after=True,
+            board=board,
+            runs_dir=runs_dir,
+            cmd_runner=cmd_runner,
+        )
+
+    machine_label = machine.strip() or default_machine_label(resolved_type, aws.region)
+    if not MACHINE_RE.fullmatch(machine_label):
+        raise AlphaError(f"invalid --machine {machine_label!r}")
+    if root_gb < 64:
+        raise AlphaError("--root-gb must be at least 64 GiB")
+
+    child_stacks = {name: parallel_worker_stack(stack, name) for name in selected}
+    if len(set(child_stacks.values())) != len(selected):
+        raise AlphaError(
+            f"parallel child stack names collided for stack {stack!r}: {child_stacks!r}; choose a shorter --stack"
+        )
+    cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
+    worker_count = min(max_parallel, len(selected))
+
+    if aws.dry_run:
+        plan = {
+            "action": "run-parallel",
+            "dry_run": True,
+            "phase": "alpha",
+            "stack": stack,
+            "daplab_project": identity.project,
+            "billing_tag1": identity.owner,
+            "account_id": identity.account_id,
+            "region": aws.region,
+            "instance_type": resolved_type,
+            "spot": spot,
+            "root_gb": root_gb,
+            "ssh_cidr": cidr,
+            "machine": machine_label,
+            "preset": preset,
+            "lane": lane,
+            "macro_mode": macro_mode,
+            "profile_mode": profile_mode,
+            "max_parallel": worker_count,
+            "bucket": (
+                None
+                if no_bucket or engine_commit
+                else (
+                    bucket
+                    or default_bucket_name(stack, identity.account_id, aws.region, identity)
+                )
+            ),
+            "deploy_site_after": deploy_site_after and not engine_commit,
+            "workers": [
+                {"system": name, "stack": child_stacks[name], "machine": machine_label}
+                for name in selected
+            ],
+        }
+        print(json.dumps(plan, indent=2))
+        return 0
+
+    ident = require_caller_owner(aws, identity)
+    prev = load_state(runs_dir, stack)
+    verify_state_identity(prev, identity)
+    verify_state_target(prev, region=aws.region)
+
+    parent_bucket = ""
+    if not engine_commit and not no_bucket:
+        target_bucket = bucket.strip() or str(prev.get("bucket") or "") or default_bucket_name(
+            stack, ident["account_id"], aws.region, identity
+        )
+        parent_bucket = ensure_bucket(
+            aws, stack, target_bucket, identity, public_site=public_site
+        )
+    parent_state: dict[str, Any] = {
+        **prev,
+        "phase": "alpha",
+        "stack": stack,
+        "daplab_project": identity.project,
+        "billing_tag1": identity.owner,
+        "region": aws.region,
+        "account_id": ident["account_id"],
+        "caller_arn": ident["arn"],
+        "instance_type": resolved_type,
+        "machine": machine_label,
+        "bucket": parent_bucket,
+        "public_site": public_site,
+        "parallel_stacks": list(child_stacks.values()),
+    }
+    save_state(parent_state, runs_dir, stack)
+
+    if not engine_commit:
+        restore_alpha_records(aws, identity, stack, board, runs_dir)
+
+    def _run_one(system_name: str) -> tuple[str, int, str, bool]:
+        cstack = child_stacks[system_name]
+        try:
+            up_alpha(
+                aws=aws,
+                identity=identity,
+                stack=cstack,
+                instance_type=resolved_type,
+                ami_id=ami_id,
+                ssh_cidr=cidr,
+                vpc_id=vpc_id,
+                subnet_id=subnet_id,
+                spot=spot,
+                root_gb=root_gb,
+                no_bucket=True,
+                machine=machine_label,
+                runs_dir=runs_dir,
+                http_getter=http_getter,
+            )
+            rc = run_alpha_benchmarks(
+                aws=aws,
+                identity=identity,
+                stack=cstack,
+                instance_type=resolved_type,
+                preset=preset,
+                lane=lane,
+                systems=system_name,
+                scales=scales,
+                verbs=verbs,
+                axes=axes,
+                macro_mode=macro_mode,
+                micro_deadline_min=micro_deadline_min,
+                macro_deadline_min=macro_deadline_min,
+                resume=resume,
+                engine_commit=engine_commit,
+                client_location=client_location,
+                machine=machine_label,
+                batch_deadline_min=batch_deadline_min,
+                profile_mode=profile_mode,
+                restore_records=False,
+                assemble_site_after=False,
+                scope_pull=True,
+                deploy_site_after=False,
+                collapse_after=True,
+                board=board,
+                runs_dir=runs_dir,
+                cmd_runner=cmd_runner,
+            )
+            collapsed = not state_file_path(runs_dir, cstack).exists()
+            return (system_name, rc, "", collapsed)
+        except (AlphaError, OSError, subprocess.SubprocessError) as exc:
+            collapsed = True
+            if state_file_path(runs_dir, cstack).exists():
+                try:
+                    col = collapse_alpha(
+                        aws=aws,
+                        identity=identity,
+                        stack=cstack,
+                        keep_bucket=True,
+                        keep_local_site=True,
+                        board=board,
+                        runs_dir=runs_dir,
+                        _recurse_children=False,
+                    )
+                    collapsed = bool(col.get("collapsed", True))
+                except (AlphaError, OSError, subprocess.SubprocessError):
+                    collapsed = False
+            return (system_name, 1, str(exc), collapsed)
+
+    results: dict[str, tuple[int, str, bool]] = {}
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+        futures = {pool.submit(_run_one, name): name for name in selected}
+        for future in as_completed(futures):
+            sys_name, rc, err, collapsed = future.result()
+            results[sys_name] = (rc, err, collapsed)
+            status_text = "ok" if rc == 0 else f"failed (exit {rc}{': ' + err if err else ''})"
+            print(f"[parallel {sys_name}] {status_text}", flush=True)
+
+    remaining_children = [
+        child_stacks[name] for name in selected if not results[name][2]
+    ]
+    if remaining_children:
+        parent_state["parallel_stacks"] = remaining_children
+        save_state(parent_state, runs_dir, stack)
+    else:
+        parent_state.pop("parallel_stacks", None)
+        if parent_state.get("bucket"):
+            save_state(parent_state, runs_dir, stack)
+        else:
+            state_file_path(runs_dir, stack).unlink(missing_ok=True)
+
+    if not engine_commit:
+        site.assemble("alpha", board)
+        if deploy_site_after and parent_bucket:
+            deploy_alpha_site(
+                aws=aws,
+                identity=identity,
+                stack=stack,
+                board=board,
+                runs_dir=runs_dir,
+            )
+
+    return 0 if all(rc == 0 for rc, _, _ in results.values()) else 1
 
 
 def status_alpha(
@@ -2371,6 +2721,7 @@ def collapse_alpha(
     keep_local_site: bool = False,
     board: Path = BOARD,
     runs_dir: Path = RUNS,
+    _recurse_children: bool = True,
 ) -> dict[str, Any]:
     """Tear down every AWS and local resource created by the alpha phase for <stack>."""
     validate_stack(stack)
@@ -2381,6 +2732,11 @@ def collapse_alpha(
     spath = state_file_path(runs_dir, stack)
     kpath = key_file_path(runs_dir, stack)
     alpha_site = board / ".site" / "alpha"
+    child_stacks = [
+        str(c)
+        for c in (state.get("parallel_stacks") or [])
+        if isinstance(c, str) and c and c != stack
+    ]
 
     if aws.dry_run:
         plan = {
@@ -2396,6 +2752,7 @@ def collapse_alpha(
             "recorded_security_group_id": state.get("security_group_id"),
             "recorded_key_name": state.get("key_name"),
             "recorded_bucket": state.get("bucket"),
+            "recorded_parallel_stacks": child_stacks,
             "keep_bucket": keep_bucket,
             "ownership_check": "Live collapse deletes only resources with matching AWS ownership tags.",
             "remove_local_alpha_site": not keep_local_site,
@@ -2406,6 +2763,24 @@ def collapse_alpha(
 
     caller = require_caller_owner(aws, identity)
     verify_state_target(state, region=aws.region)
+    collapsed_children: list[str] = []
+    remaining_children: list[str] = []
+    if _recurse_children and child_stacks:
+        for child in child_stacks:
+            child_res = collapse_alpha(
+                aws=aws,
+                identity=identity,
+                stack=child,
+                keep_bucket=True,
+                keep_local_site=True,
+                board=board,
+                runs_dir=runs_dir,
+                _recurse_children=False,
+            )
+            if child_res.get("collapsed", True):
+                collapsed_children.append(child)
+            else:
+                remaining_children.append(child)
     discovered = discover_stack_resources(aws, stack, state, identity)
     instance_ids = [i["instance_id"] for i in discovered["instances"]]
     if instance_ids:
@@ -2473,6 +2848,7 @@ def collapse_alpha(
         remaining_volumes
         or remaining_sgs
         or remaining_keys
+        or remaining_children
         or unverified_resources
         or (remaining_buckets and not keep_bucket)
         or unverified_buckets
@@ -2489,6 +2865,10 @@ def collapse_alpha(
             "region": aws.region,
             "account_id": caller["account_id"],
         }
+        if remaining_children:
+            updated["parallel_stacks"] = remaining_children
+        else:
+            updated.pop("parallel_stacks", None)
         unverified_types = {item["type"] for item in unverified_resources}
         updated["instance_id"] = (
             str(state.get("instance_id") or "")
@@ -2533,6 +2913,8 @@ def collapse_alpha(
         "deleted_key_pairs": deleted_keys,
         "deleted_bucket": deleted_bucket,
         "deleted_buckets": deleted_buckets,
+        "collapsed_parallel_stacks": collapsed_children,
+        "remaining_parallel_stacks": remaining_children,
         "remaining_volumes": remaining_volumes,
         "remaining_security_groups": remaining_sgs,
         "remaining_key_pairs": remaining_keys,
@@ -2588,6 +2970,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     run_p = sub.add_parser("run", parents=[common], help="Create a fresh alpha worker, run benchmarks, pull results, and remove the worker")
+    run_p.add_argument("--instance-type", default=DEFAULT_INSTANCE_TYPE, help=f"EC2 instance type (default: {DEFAULT_INSTANCE_TYPE})")
     run_p.add_argument("--ami-id", default="", help="Explicit Ubuntu 24.04 x86_64 AMI ID (default: auto-resolve via SSM)")
     run_p.add_argument("--ssh-cidr", default="", help="Allowed inbound SSH IPv4 CIDR (default: auto-detect caller /32)")
     run_p.add_argument("--vpc-id", default="", help="Optional VPC ID for the security group")
@@ -2618,6 +3001,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--engine-commit", default="", help="Run this engine Git SHA only on the worker; retain PR artifacts without publication")
     run_p.add_argument("--client-location", default="", help="Non-empty hosted-system opt-in; this value is not stored in benchmark records")
     run_p.add_argument("--batch-deadline-min", type=float, default=300.0, help="Batch wall-clock timeout in minutes")
+    run_p.add_argument("--max-parallel", type=int, default=1,
+                       help="Maximum concurrent EC2 workers when multiple systems are selected (default: 1)")
     run_p.add_argument("--profile-mode", choices=("economic", "paper"), default="economic", help="Execution profile: 'economic' (default 1-VM sequential) or 'paper'")
     run_p.add_argument("--no-deploy-site", action="store_true", help="Build .site/alpha locally without syncing to S3")
 
@@ -2656,10 +3041,11 @@ def main(argv: list[str] | None = None) -> int:
             board = RUNS / "pr-results" / args.engine_commit if args.engine_commit else BOARD
             if args.engine_commit and not args.dry_run and board.exists():
                 shutil.rmtree(board)
-            up_alpha(
+            return run_alpha_parallel(
                 aws=aws,
                 identity=identity,
                 stack=args.stack,
+                instance_type=args.instance_type,
                 ami_id=args.ami_id,
                 ssh_cidr=args.ssh_cidr,
                 vpc_id=args.vpc_id,
@@ -2670,11 +3056,6 @@ def main(argv: list[str] | None = None) -> int:
                 no_bucket=args.no_bucket,
                 public_site=args.public_site,
                 machine=args.machine,
-            )
-            return run_alpha_benchmarks(
-                aws=aws,
-                identity=identity,
-                stack=args.stack,
                 preset=args.preset,
                 lane=args.lane,
                 systems=args.systems,
@@ -2687,11 +3068,10 @@ def main(argv: list[str] | None = None) -> int:
                 resume=args.resume,
                 engine_commit=args.engine_commit,
                 client_location=args.client_location,
-                machine=args.machine,
                 batch_deadline_min=args.batch_deadline_min,
                 profile_mode=args.profile_mode,
+                max_parallel=args.max_parallel,
                 deploy_site_after=not args.no_deploy_site and not args.engine_commit,
-                collapse_after=True,
                 board=board,
             )
         if args.command == "deploy-site":
