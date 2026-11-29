@@ -26,7 +26,9 @@ playwright-report/
 .playwright-mcp/
 
 # Local agent and design-tool scratch
+.agents/
+.claude/
+.hallmark/
+.impeccable/
 .serena/
-.hallmark/salt
 leaderboard/.hallmark/
-.impeccable/review/
