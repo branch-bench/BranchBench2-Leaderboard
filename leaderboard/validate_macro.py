@@ -42,7 +42,13 @@ def setup_outcome(stats: dict) -> str | None:
         return f"seed commit {stats['seed_commit']}"
     return None
 
-MACRO_SCHEMA_VERSION = 3
+MACRO_SCHEMA_VERSION = 3  # what the local runner writes
+# Schema 4 is what the BranchBench2 run-benchmarks workflow writes. It names the run
+# phase and carries no digest and no outcome: the outcome is derived here from the
+# evidence, and comparisons use the declared settings by value.
+HASHLESS_SCHEMA_VERSION = 4
+MACRO_SCHEMA_VERSIONS = (MACRO_SCHEMA_VERSION, HASHLESS_SCHEMA_VERSION)
+RUN_PHASES = ("alpha", "prod")
 MACRO_SUITE = "macro-1"
 CONFIGS = Path(str(files("macrobench") / "configs"))  # the engine's frozen presets
 SCENARIOS = {"rl_env": "S1 Agentic RL environment", "context_mgmt": "S2 Agent context management",
@@ -91,6 +97,33 @@ CAMPAIGN_FIELDS = {
     "source": dict, "lock_sha256": str, "engine": dict, "python": str, "platform": str, "environment": dict,
 }
 ENVIRONMENT = ("cpu", "cpus", "memory_bytes")
+HASHLESS_SOURCE = ("commit", "dirty", "changed_during_run")
+
+
+def hashless(data: dict) -> bool:
+    """Whether a record declares the digest-free schema of the BranchBench2 workflow."""
+    return data.get("schema_version") == HASHLESS_SCHEMA_VERSION
+
+
+def fields_for(data: dict, fields: dict) -> dict:
+    """The top-level fields of a record under the schema it declares."""
+    if not hashless(data):
+        return fields
+    return {**{k: t for k, t in fields.items() if k not in ("lock_sha256", "outcome")}, "phase": str}
+
+
+def catalog(systems: dict[str, dict] | None) -> dict[str, dict]:
+    """The systems a board is read against: the given ones, else the installed engine's."""
+    return system_catalog() if systems is None else systems
+
+
+def system_meta(key: str, systems: dict[str, dict] | None) -> dict:
+    """One system's metadata from the given systems, else from the installed engine."""
+    if systems is None:
+        return load_system(key)
+    if key not in systems:
+        raise ValueError(f"no system named {key!r}")
+    return systems[key]
 # What the page may see of the child's e2e stats. Paths, logs and Parquet stay private.
 EVIDENCE_KEYS = ("run_id", "backend", "scenario", "status", "elapsed_sec", "max_runtime_sec", "timed_out",
                  "stop_reason", "op_stall_sec", "stalls", "seed", "schema", "workload", "setup", "capabilities",
@@ -115,15 +148,15 @@ def credentials(value, where: str = "$") -> list[str]:
     return [where] if isinstance(value, str) and SECRET_VALUE.search(value) else []
 
 
-def attempt_files(board: Path = BOARD) -> list[Path]:
+def attempt_files(board: Path = BOARD, systems: dict[str, dict] | None = None) -> list[Path]:
     """Every attempt file of every system folder, never private .runs output."""
-    systems = system_catalog()
+    systems = catalog(systems)
     return sorted(p for p in board.glob("*/macro/*/*.json")
                   if p.parts[-4] in systems and not p.stem.startswith("campaign_"))
 
 
-def campaign_files(board: Path = BOARD) -> list[Path]:
-    systems = system_catalog()
+def campaign_files(board: Path = BOARD, systems: dict[str, dict] | None = None) -> list[Path]:
+    systems = catalog(systems)
     return sorted(p for p in board.glob("*/macro/*/campaign_*.json") if p.parts[-4] in systems)
 
 
@@ -404,7 +437,8 @@ def expected_outcome(data: dict) -> dict:
             "completion_sec": elapsed if status == "verified" else None}
 
 
-def load(path: Path, board: Path, fields: dict) -> tuple[list[str], dict | None, dict | None, list]:
+def load(path: Path, board: Path, fields: dict,
+         systems: dict[str, dict] | None = None) -> tuple[list[str], dict | None, dict | None, list]:
     """Shared head of both validators: location, system metadata, JSON object, top-level
     field types, credentials and non-finite numbers."""
     try:
@@ -417,7 +451,7 @@ def load(path: Path, board: Path, fields: dict) -> tuple[list[str], dict | None,
     if (day := parse_day(day_dir)) is None:
         problems.append(f"date directory {day_dir!r} is not a YYYYMMDD date")
     try:
-        meta = load_system(sysdir)
+        meta = system_meta(sysdir, systems)
         data = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         return problems + [f"cannot read systems/{sysdir}/system.json or the file as JSON: {e}"], None, None, []
@@ -426,6 +460,7 @@ def load(path: Path, board: Path, fields: dict) -> tuple[list[str], dict | None,
     problems += [f"{where} looks like a credential" for where in credentials(data)]
     problems += [f"{where} is not a finite number" for where in non_finite(data)]
     optional = {"native_only": bool, "execution_profile": str} if fields is CAMPAIGN_FIELDS else {"execution_profile": str}
+    fields = fields_for(data, fields)
     if missing := sorted(fields.keys() - data.keys()):
         problems.append(f"missing keys: {missing}")
     if unexpected := sorted(data.keys() - fields.keys() - optional.keys()):
@@ -433,8 +468,8 @@ def load(path: Path, board: Path, fields: dict) -> tuple[list[str], dict | None,
     all_fields = {**fields, **optional}
     problems += [f"{k} must be {getattr(t, '__name__', 'string or null')}" for k, t in all_fields.items()
                  if k in data and not (isinstance(data[k], t) if isinstance(t, tuple) else has_type(data[k], t))]
-    if not problems and (data["schema_version"] != MACRO_SCHEMA_VERSION or data["suite"] != MACRO_SUITE):
-        problems.append(f"not schema {MACRO_SCHEMA_VERSION} of suite {MACRO_SUITE}")
+    if not problems and (data["schema_version"] not in MACRO_SCHEMA_VERSIONS or data["suite"] != MACRO_SUITE):
+        problems.append(f"not schema {' or '.join(map(str, MACRO_SCHEMA_VERSIONS))} of suite {MACRO_SUITE}")
     return problems, data, meta, [sysdir, day]
 
 
@@ -453,13 +488,22 @@ def campaign_problems(c, data: dict, scenario: str | None) -> list[str]:
 
 def provenance_problems(data: dict) -> list[str]:
     problems = [f"{k} is empty" for k in ("python", "platform") if not data[k].strip()]
-    if not HEX[64].fullmatch(data["lock_sha256"]):
-        problems.append("lock_sha256 is not a SHA-256")
     s = data["source"]
-    if (not isinstance(s.get("commit"), str) or not HEX[40].fullmatch(s["commit"]) or type(s.get("dirty")) is not bool
-            or type(s.get("changed_during_run")) is not bool or not isinstance(s.get("source_sha256"), str)
-            or not HEX[64].fullmatch(s["source_sha256"])):
-        problems.append("source must hold commit, dirty, changed_during_run and source_sha256")
+    commit_ok = isinstance(s.get("commit"), str) and HEX[40].fullmatch(s["commit"])
+    flags_ok = type(s.get("dirty")) is bool and type(s.get("changed_during_run")) is bool
+    if hashless(data):
+        if data["phase"] not in RUN_PHASES:
+            problems.append(f"phase must be one of {RUN_PHASES}")
+        if set(s) != set(HASHLESS_SOURCE) or not commit_ok or not flags_ok:
+            problems.append("source must hold exactly commit, dirty and changed_during_run")
+        elif isinstance(data["engine"], dict) and s["commit"] != data["engine"].get("commit"):
+            problems.append("source.commit differs from engine.commit; the engine repository is the producer")
+    else:
+        if not HEX[64].fullmatch(data["lock_sha256"]):
+            problems.append("lock_sha256 is not a SHA-256")
+        if (not commit_ok or not flags_ok or not isinstance(s.get("source_sha256"), str)
+                or not HEX[64].fullmatch(s["source_sha256"])):
+            problems.append("source must hold commit, dirty, changed_during_run and source_sha256")
     problems += engine_problems(data["engine"])
     env = data["environment"]
     if (set(env) != set(ENVIRONMENT) or not (env["cpu"] is None or isinstance(env["cpu"], str))
@@ -472,9 +516,10 @@ def provenance_problems(data: dict) -> list[str]:
     return problems
 
 
-def validate(path: Path, board: Path = BOARD) -> list[str]:
-    """Every problem with one attempt file. An empty list means the file is valid."""
-    problems, data, meta, where = load(path, board, FIELDS)
+def validate(path: Path, board: Path = BOARD, systems: dict[str, dict] | None = None) -> list[str]:
+    """Every problem with one attempt file. An empty list means the file is valid.
+    ``systems`` replaces the installed engine's catalog as the source of system metadata."""
+    problems, data, meta, where = load(path, board, FIELDS, systems)
     if not ATTEMPT_RE.fullmatch(path.stem):
         problems.append(f"attempt {path.stem!r} must match {ATTEMPT_RE.pattern}")
     if problems or data is None:
@@ -492,9 +537,10 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
     problems += provenance_problems(data)
     c = data["campaign"]
     problems += campaign_problems(c, data, data["scenario"])
-    o = data["outcome"]
-    if (o.get("status") not in OUTCOMES or not strings(o.get("reasons"))
-            or any(not (o.get(k) is None or seconds(o.get(k))) for k in ("elapsed_sec", "setup_sec", "completion_sec"))):
+    derived = hashless(data)  # a digest-free record leaves its outcome to this classifier
+    o = None if derived else data["outcome"]
+    if o is not None and (o.get("status") not in OUTCOMES or not strings(o.get("reasons"))
+                          or any(not (o.get(k) is None or seconds(o.get(k))) for k in ("elapsed_sec", "setup_sec", "completion_sec"))):
         problems.append("outcome must hold a known status, string reasons and non-negative or null timings")
     if data["cleanup"].get("status") not in CLEANUPS or not isinstance(data["cleanup"].get("detail"), str):
         problems.append("cleanup must hold a known status and a detail string")
@@ -504,20 +550,23 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
             or not seconds(ch.get("deadline_sec")) or not isinstance(ch.get("log_tail"), str)):
         problems.append("child must hold exit_code, ended, error, deadline_sec and log_tail")
     cfg = data["config"]
-    if (not isinstance(cfg.get("preset"), str) or cfg["preset"] not in PRESETS or cfg["preset"] != c.get("preset")
-            or not isinstance(cfg.get("effective"), dict)
-            or any(not (isinstance(cfg.get(k), str) and HEX[64].fullmatch(cfg[k])) for k in ("base_config_sha256", "config_sha256"))):
+    preset_ok = (isinstance(cfg.get("preset"), str) and cfg["preset"] in PRESETS and cfg["preset"] == c.get("preset")
+                 and isinstance(cfg.get("effective"), dict))
+    if derived and (not preset_ok or set(cfg) != {"preset", "effective"}):
+        problems.append("config must hold exactly the campaign preset and the effective config")
+    elif not derived and (not preset_ok or any(not (isinstance(cfg.get(k), str) and HEX[64].fullmatch(cfg[k]))
+                                              for k in ("base_config_sha256", "config_sha256"))):
         problems.append("config must hold the campaign preset, both digests and the effective config")
     elif data["scenario"] in SCENARIOS:
         effective = cfg["effective"]
-        if cfg["config_sha256"] != workload_digest(effective):
+        if not derived and cfg["config_sha256"] != workload_digest(effective):
             problems.append("config_sha256 is not the digest of the effective config")
         if any(key in effective for key in ("run_id", "backend", "database_setup")):
             problems.append("the effective config must clear the run id and the deprecated backend and database_setup fields")
         if not (isinstance(effective.get("workload"), dict) and data["scenario"] in effective["workload"]):
             problems.append("the effective config does not describe the attempt's scenario")
         base = config_path(data["scenario"], cfg["preset"])
-        if not base.is_file() or sha256(base) != cfg["base_config_sha256"]:
+        if not derived and (not base.is_file() or sha256(base) != cfg["base_config_sha256"]):
             problems.append(f"base_config_sha256 is not the digest of the frozen preset {base.name}")
     if data["evidence"] is not None:
         if set(data["evidence"]) - set(EVIDENCE_KEYS):
@@ -528,7 +577,7 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
             problems.append("evidence describes another scenario")
         if "native_only" in c and bool(data["evidence"].get("native_only", False)) != c["native_only"]:
             problems.append("evidence native_only does not match campaign native_only")
-    if problems:
+    if problems or o is None:
         return problems
     expected = expected_outcome(data)
     if o["status"] != expected["status"]:
@@ -540,9 +589,9 @@ def validate(path: Path, board: Path = BOARD) -> list[str]:
     return problems
 
 
-def validate_campaign(path: Path, board: Path = BOARD) -> list[str]:
+def validate_campaign(path: Path, board: Path = BOARD, systems: dict[str, dict] | None = None) -> list[str]:
     """Every problem with one campaign record."""
-    problems, data, meta, where = load(path, board, CAMPAIGN_FIELDS)
+    problems, data, meta, where = load(path, board, CAMPAIGN_FIELDS, systems)
     if not CAMPAIGN_FILE_RE.fullmatch(path.stem):
         problems.append(f"campaign file {path.stem!r} must match {CAMPAIGN_FILE_RE.pattern}")
     if problems or data is None:

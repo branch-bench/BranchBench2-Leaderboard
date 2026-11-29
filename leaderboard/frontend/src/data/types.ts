@@ -18,6 +18,8 @@ export interface Environment {
   readonly memory_bytes?: number;
   readonly [key: string]: unknown;
 }
+/** The cloud phase of a run. A record made before runs named their phase, and a local run, has none. */
+export type RunPhase = 'alpha' | 'prod';
 export interface PublishedRecord {
   readonly system: string;
   readonly machine: string;
@@ -28,6 +30,7 @@ export interface PublishedRecord {
   readonly tags: readonly string[];
   readonly environment?: Environment;
   readonly execution_profile: string;
+  readonly phase?: RunPhase;
   readonly commit?: string;
   readonly date?: string;
   readonly started?: string;

@@ -6,6 +6,8 @@ From the repository root:
     python -m leaderboard.site --phase local    # development: everything the builders find here
     python -m leaderboard.site --board <dir>    # rehearse a release from a board copy with its own publish.json
     LEADERBOARD_PHASE=alpha python -m leaderboard.site
+    python -m leaderboard.site --phase alpha --ui-only <dir> --revision <commit>
+                                                # the deployed UI files alone: no index, no record
 
 The phase is website configuration, never measurement provenance: it decides which
 records the generated site carries, and nothing a browser sends can change it.
@@ -111,6 +113,66 @@ def stamped(board: Path, html: str) -> str:
     return ASSET_RE.sub(stamp, html)
 
 
+REVISION_RE = re.compile(r"[0-9a-f]{7,40}")
+
+
+def write_ui(phase: str, out: Path, revision: str, board: Path = BOARD) -> Path:
+    """Write only the UI files of a phase into the new directory ``out``: pages, scripts,
+    styles and fonts, never an index or a record. Each script and stylesheet URL carries
+    the deployed commit, so a browser fetches the files of that deployment."""
+    if phase not in PHASES:
+        raise SiteError(f"unknown phase {phase!r}")
+    if not REVISION_RE.fullmatch(revision):
+        raise SiteError(f"--revision must be a git commit, not {revision!r}")
+    if out.is_symlink() or out.exists():
+        raise SiteError(f"{out} exists; the UI files are written to a new directory")
+    board = board.resolve()
+    out.mkdir(parents=True)
+    for rel in PAGES[phase]:
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        if rel.endswith(".html"):
+            html = plain_file(board, rel).read_text()
+            (out / rel).write_text(ASSET_RE.sub(lambda m: f'{m.group(1)}="{m.group(2)}?v={revision}"', html))
+        else:
+            shutil.copyfile(plain_file(board, rel), out / rel)
+    return out
+
+
+def write_indexes(
+    target: Path,
+    *,
+    phase: str,
+    systems: dict[str, dict],
+    verbs: list[dict],
+    verbs_excluded: list[dict],
+    campaigns: list[dict],
+    macro_excluded: list[dict],
+    dataops: list[dict] = (),
+    dataops_excluded: list[dict] = (),
+    archive: list[dict] = (),
+) -> None:
+    """Write data.js and macro-data.js, the two indexes the page loads, into ``target``."""
+    macro_suite = {"suite": MACRO_SUITE, "scenarios": SCENARIOS, "outcomes": list(OUTCOMES), "verbs": list(VERBS)}
+    js = lambda pairs: "".join(f"const {name} = {json.dumps(value, indent=1)};\n" for name, value in pairs)
+    (target / "data.js").write_text(
+        js((
+            ("site", {"phase": phase}),
+            ("systems", systems),
+            ("verbs", verbs),
+            ("verbsGrid", verbs_grid()),
+            ("verbsExcluded", verbs_excluded),
+            ("dataOps", list(dataops)),
+            ("dataOpsExcluded", list(dataops_excluded)),
+        ))
+    )
+    (target / "macro-data.js").write_text(js((
+        ("macroSuite", macro_suite),
+        ("macroCampaigns", campaigns),
+        ("macroExcluded", macro_excluded),
+        ("macroArchive", list(archive)),
+    )))
+
+
 def read_json(board: Path, rel: str, what: str) -> dict:
     path = plain_file(board, rel)
     try:
@@ -150,7 +212,7 @@ def published_verbs(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
         return [], []
     entries, excluded = verbs_lane.build_verbs(board, sources=set(selected))
     for field in ("commit", "lock_sha256", "python", "engine_commit"):
-        if len({e[field] for e in entries}) > 1:
+        if len({e.get(field) for e in entries}) > 1:
             raise SiteError(f"publish.json: verbs records mix different {field} values; official verbs results must share one revision and runtime")
     if len({e.get("execution_profile", "local_single_host") for e in entries}) > 1:
         raise SiteError(
@@ -184,7 +246,7 @@ def published_macro(board: Path, manifest: dict[str, list[str]]) -> tuple[list[d
         if len({c["group"] for c in self_hosted if c["native_only"] is native_only}) > 1:
             raise SiteError("publish.json: macro campaigns mix different comparison groups; official macro campaigns of one mode must share one comparison group")
     for field in ("commit", "lock_sha256", "python", "platform", "machine", "execution_profile", "engine_commit"):
-        if len({c[field] for c in self_hosted}) > 1:
+        if len({c.get(field) for c in self_hosted}) > 1:
             raise SiteError(f"publish.json: macro campaigns mix different {field} values; both modes of an official release must share one revision, runtime and machine")
     # One machine label on different hardware is not one machine.
     if len({json.dumps(build_macro.host_identity(c["environment"]), sort_keys=True) for c in self_hosted}) > 1:
@@ -262,25 +324,11 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
     target.parent.mkdir(exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{phase}-", dir=target.parent))
     try:
-        macro_suite = {"suite": MACRO_SUITE, "scenarios": SCENARIOS, "outcomes": list(OUTCOMES), "verbs": list(VERBS)}
-        js = lambda pairs: "".join(f"const {name} = {json.dumps(value, indent=1)};\n" for name, value in pairs)
-        (staging / "data.js").write_text(
-            js((
-                ("site", {"phase": phase}),
-                ("systems", runnable),
-                ("verbs", verbs_entries),
-                ("verbsGrid", verbs_grid()),
-                ("verbsExcluded", verbs_excluded),
-                ("dataOps", dataops_entries),
-                ("dataOpsExcluded", dataops_excluded),
-            ))
+        write_indexes(
+            staging, phase=phase, systems=runnable, verbs=verbs_entries, verbs_excluded=verbs_excluded,
+            campaigns=campaigns, macro_excluded=[*macro_excluded, *archive_excluded],
+            dataops=dataops_entries, dataops_excluded=dataops_excluded, archive=archive_runs,
         )
-        (staging / "macro-data.js").write_text(js((
-            ("macroSuite", macro_suite),
-            ("macroCampaigns", campaigns),
-            ("macroExcluded", [*macro_excluded, *archive_excluded]),
-            ("macroArchive", archive_runs),
-        )))
         records = raw_files(campaigns, macro_excluded, phase, verbs_entries, verbs_excluded, dataops_entries, dataops_excluded)
         records |= {item["source"] for item in archive_runs}
         if phase == "local":
@@ -317,9 +365,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--board", type=Path, default=BOARD,
                         help="board directory with the pages, the records and publish.json (default: leaderboard/); "
                              "a copy elsewhere rehearses a release without touching the official manifest")
+    parser.add_argument("--ui-only", type=Path, metavar="DIR",
+                        help="write only the UI files of the phase into the new directory DIR: no index and no record")
+    parser.add_argument("--revision", help="with --ui-only: the deployed git commit that stamps the script and stylesheet URLs")
     args = parser.parse_args(argv)
+    if bool(args.ui_only) != bool(args.revision):
+        parser.error("--ui-only and --revision go together")
     try:
         chosen = phase(args.phase)
+        if args.ui_only:
+            print(f"{write_ui(chosen, args.ui_only, args.revision, args.board)}: {chosen} UI files at {args.revision}")
+            return 0
         target = assemble(chosen, args.board)
     except SiteError as e:
         print(f"site: {e}", file=sys.stderr)

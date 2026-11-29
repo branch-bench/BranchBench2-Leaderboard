@@ -110,7 +110,7 @@ test('submission mode creates an engine scaffold without enabling local launch',
   await page.goto('/run.html');
   await page.locator('#mode-submit').check();
   await expect(page.locator('#custom-db-section')).toContainText(
-    'current automated AWS alpha workflow runs Quick (mini) smoke checks',
+    'The default Alpha phase runs Quick (mini) smoke checks',
   );
   await expect(page.locator('#custom-db-section')).toContainText(
     'Full configuration in both Native only and Simulation enabled modes',

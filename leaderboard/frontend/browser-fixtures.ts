@@ -795,6 +795,17 @@ export async function installVerbFixture(page: Page | BrowserContext) {
   });
 }
 
+/** Supplies the data-operation records alone, for a page that otherwise shows the checkout's own data.js. */
+export async function installDataOpsFixture(page: Page | BrowserContext) {
+  await page.route('**/data.js*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: `${await response.text()}\ndataOps.splice(0, dataOps.length, ...${JSON.stringify(dataOpsFixture)});`,
+    });
+  });
+}
+
 export async function installBenchmarkFixtures(page: Page | BrowserContext) {
   await installVerbFixture(page);
   await installMacroFixture(page);

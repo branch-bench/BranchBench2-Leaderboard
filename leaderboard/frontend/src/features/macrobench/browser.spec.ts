@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  installDataOpsFixture,
   installMacroFixture,
   macroArchiveFixture,
   macroFixture,
@@ -1088,6 +1089,8 @@ test('uses the production timetable and color scale for the local BB2 archive', 
 test('opening evidence keeps Figure 5 below the timetable, filtered Figure 5 stays accessible, and methodology nests data ops in one column', async ({
   page,
 }) => {
+  // The methodology page nests the data-operation panel only when a data-operation record exists.
+  await installDataOpsFixture(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#agent-workflows');
   await page.locator('#macro-table button.cell').first().click();
@@ -1181,4 +1184,56 @@ test('work-counter-flagged S5 attempt still ranks by Table 5 correctness while s
   await expect(page.locator('#workflow-results')).toContainText(
     'W = 1, incidents = 1, investigation_branches = 4',
   );
+});
+
+test('a newly published system is shown on load and the Runs selector reaches the earlier comparison', async ({
+  page,
+}) => {
+  await useFixture(page, (fixture) => {
+    const [first, second] = fixture.macroCampaigns;
+    if (!first || !second) throw new Error('the fixture needs two campaigns');
+    // Two campaigns from before run phases, and one current Alpha run of a new system on the same host.
+    const earlier = [first, second].map((campaign) => ({
+      ...campaign,
+      group: 'aaaaaaaaaaaa',
+    }));
+    const current = {
+      ...first,
+      system: 'NewDB',
+      folder: 'newdb',
+      campaign_id: 'feedf00d',
+      source: 'test-fixtures/newdb-8-campaign.json',
+      group: `macro-1.4/alpha/${first.preset}/simulation/${first.machine}`,
+      phase: 'alpha' as const,
+      started: '2026-12-01T10:00:00+00:00',
+    };
+    return { ...fixture, macroCampaigns: [current, ...earlier] };
+  });
+  await page.goto('/#agent-workflows');
+  const rows = page.locator('#macro-table tbody tr');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('NewDB');
+  const runs = page.getByRole('combobox', { name: 'Runs', exact: true });
+  await expect(runs).toContainText('Alpha · ');
+  await expect(runs).toContainText('NewDB');
+  expect(
+    (await new AxeBuilder({ page }).include('#macro-view').analyze())
+      .violations,
+  ).toEqual([]);
+
+  await runs.click();
+  await page.getByRole('option', { name: /Dolt/ }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator('#macro-table tbody')).not.toContainText('NewDB');
+  await expect(runs).not.toContainText('Alpha');
+  await expect(page).toHaveURL(/comparison=aaaaaaaaaaaa/);
+
+  // A copied link opens the same earlier comparison. Choosing the current runs again drops it from the link.
+  await page.reload();
+  await expect(rows).toHaveCount(2);
+  await runs.click();
+  await page.getByRole('option', { name: /NewDB/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('NewDB');
+  await expect(page).not.toHaveURL(/comparison=/);
 });

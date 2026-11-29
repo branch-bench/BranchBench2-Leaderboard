@@ -47,6 +47,7 @@ export function CampaignDetails({
   const provenance: readonly (readonly [string, unknown])[] = [
     ['Run ID', campaign.campaign_id],
     ['Comparison group', campaign.group],
+    ['Run phase', campaign.phase],
     ['Engine commit', macroEngineCommit(campaign)],
     ['Git commit', campaign.commit],
     ['Source SHA-256', campaign.source_sha256],

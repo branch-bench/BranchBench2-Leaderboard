@@ -1,7 +1,8 @@
 import type { MacroState } from '../../app/state';
 import type { Bootstrap } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
-import { hostKey, macroComparisonKey } from '../../domain/host';
+import { branchModeLabel, presetLabel } from '../../domain/format';
+import { hostKey, macroComparisonKey, phaseRank } from '../../domain/host';
 import { campaignSlots, groupsOf } from './domain';
 import type { MacroGroup, MacroRecord } from './types';
 
@@ -10,7 +11,12 @@ export interface MacroSelection {
   readonly slots: ReadonlyMap<string, readonly MacroRecord[]>;
   /** The run each system shows on the host: the newest, unless the reader chose an older one. */
   readonly onHost: readonly MacroRecord[];
-  /** The comparison shown: the chosen one when the host has it, otherwise the largest. */
+  /**
+   * Every comparison on the host, the default first: a Prod comparison before an Alpha one, both before runs
+   * without a phase, and the largest first within each.
+   */
+  readonly comparisons: readonly MacroGroup[];
+  /** The comparison shown: the chosen one when the host has it, otherwise the default. */
   readonly comparison: string;
   readonly defaultComparison: string;
   /** The runs of the shown comparison, before filters. */
@@ -38,12 +44,16 @@ export function macroSelection(
       : [];
   });
   const onHost = chosen.filter((campaign) => hostKey(campaign) === host);
-  const comparisons = groupsOf(
-    onHost.map((campaign) => ({
-      ...campaign,
-      group: macroComparisonKey(campaign),
-    })),
-  );
+  const groupRank = (group: MacroGroup) =>
+    Math.min(...group.rows.map(phaseRank));
+  const comparisons = [
+    ...groupsOf(
+      onHost.map((campaign) => ({
+        ...campaign,
+        group: macroComparisonKey(campaign),
+      })),
+    ),
+  ].sort((a, b) => groupRank(a) - groupRank(b));
   const defaultComparison = comparisons[0]?.group ?? '';
   const comparison = comparisons.some(
     (group) => group.group === macro.comparison,
@@ -56,6 +66,7 @@ export function macroSelection(
   return {
     slots,
     onHost,
+    comparisons,
     comparison,
     defaultComparison,
     selected,
@@ -67,4 +78,26 @@ export function macroSelection(
       nativeOnly: Boolean(selected[0]?.native_only),
     },
   };
+}
+
+/** What tells two comparisons of one host apart: the run phase when recorded, the workload, the mode, who ran, and when. */
+export function comparisonLabel(group: MacroGroup): string {
+  const first = group.rows[0];
+  if (!first) return '';
+  const phase =
+    first.phase === 'prod'
+      ? 'Prod · '
+      : first.phase === 'alpha'
+        ? 'Alpha · '
+        : '';
+  const names = [...new Set(group.rows.map((row) => row.system))].sort();
+  const systems =
+    names.length > 3
+      ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+      : names.join(', ');
+  const latest = group.rows
+    .map((row) => row.started.slice(0, 10))
+    .sort()
+    .at(-1);
+  return `${phase}${presetLabel(first.preset)} · ${branchModeLabel(first.native_only)} · ${systems} · ${latest}`;
 }

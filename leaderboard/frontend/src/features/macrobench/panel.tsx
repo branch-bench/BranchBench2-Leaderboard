@@ -352,8 +352,11 @@ function EvidencePanel({
       <p className="ev-prov">
         v{row.version}.{row.tags.length ? ` ${row.tags.join(', ')}.` : ''}{' '}
         {engineCommit ? `Engine ${engineCommit.slice(0, 7)}. ` : ''}
-        Leaderboard source {row.commit.slice(0, 7)}. Recorded{' '}
-        {row.started.slice(0, 10)}.
+        {/* A run made by the engine repository's own workflow has no separate leaderboard source. */}
+        {row.commit === engineCommit
+          ? ''
+          : `Leaderboard source ${row.commit.slice(0, 7)}. `}
+        Recorded {row.started.slice(0, 10)}.
       </p>
       <div className="record-details">
         <CampaignDetails

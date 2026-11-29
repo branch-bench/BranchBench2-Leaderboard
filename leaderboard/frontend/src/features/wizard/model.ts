@@ -92,7 +92,7 @@ export function launchStatus({
           : !script.ok
             ? script.error
             : submit
-              ? 'Open one engine pull request. After merge, the Prod workflow updates the pin and benchmarks changed self-hosted systems.'
+              ? 'Open one engine pull request. After merge, the BranchBench2 run-benchmarks workflow measures changed self-hosted systems and the leaderboard imports the results.'
               : remote?.kind === 'error'
                 ? remote.error
                 : prepared
@@ -238,12 +238,10 @@ export function submissionScaffold(
       'uv run --frozen python -m microbench.verbs --help',
       'uv run --frozen python -m pytest',
       '# The database maker opens only this engine PR.',
-      '# After merge, the Prod workflow updates the engine pin and lockfile.',
-      '# Changed self-hosted systems run automatically when the controller is online.',
+      '# After merge, the BranchBench2 run-benchmarks workflow measures changed self-hosted systems.',
+      '# The leaderboard imports each completed run and lists the system without another step.',
       '# Hosted services need a separately configured run.',
-      '# Maintainers can run the AWS command from the leaderboard checkout:',
-      `# AWS_PROFILE=daplab ./leaderboard/aws_alpha.sh run --daplab-project <project> --owner <uni> --daplab-account-id <account-id> --preset mini --systems ${cleanSlug}`,
-      '# GitHub serializes Prod workflow runs. Do not run the AWS command while it is active.',
+      '# A maintainer can repeat a run with the manual trigger of that workflow in the BranchBench2 repository.',
     ].join('\n'),
   };
 }

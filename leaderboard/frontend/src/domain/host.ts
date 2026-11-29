@@ -59,6 +59,31 @@ export function hostsFor(bootstrap: Bootstrap) {
     ([a], [b]) => Number(isUnrecordedHost(a)) - Number(isUnrecordedHost(b)),
   );
 }
+/** How a record ranks for the view shown on load: a Prod run first, then an Alpha run, then a record without a phase. */
+export const phaseRank = (record: Pick<PublishedRecord, 'phase'>) =>
+  record.phase === 'prod' ? 0 : record.phase === 'alpha' ? 1 : 2;
+/**
+ * The host shown on load: the first comparable host with a Prod run, otherwise with an Alpha run, otherwise the
+ * first host. A newly published system is then on the page without a choice by the reader.
+ */
+export function defaultHost(bootstrap: Bootstrap): string {
+  const best = new Map<string, number>();
+  for (const record of [
+    ...bootstrap.macroCampaigns,
+    ...bootstrap.verbs,
+    ...bootstrap.dataOps,
+  ]) {
+    const key = hostKey(record);
+    best.set(key, Math.min(best.get(key) ?? 2, phaseRank(record)));
+  }
+  const rank = (key: string) =>
+    isUnrecordedHost(key) ? 3 : (best.get(key) ?? 2);
+  return (
+    hostsFor(bootstrap)
+      .map(([key]) => key)
+      .sort((a, b) => rank(a) - rank(b))[0] ?? ''
+  );
+}
 export const macroComparisonKey = (record: {
   group: string;
   execution_profile: string;

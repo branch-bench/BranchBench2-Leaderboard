@@ -25,10 +25,21 @@ from leaderboard import aws_worker
 from leaderboard import runtime
 from leaderboard import run_macro
 from leaderboard.child import run_engine
-from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_catalog, system_dir
+from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_dir
 from leaderboard.runtime import RunError, scrub
 from leaderboard.validation import BOARD, MACHINE_RE, engine_problems, parse_day
-from leaderboard.validate_macro import ATTEMPT_RE as RUN_ID_RE, ExecutionProfile, EXECUTION_PROFILES, HEX, SECRET_KEY, SECRET_VALUE
+from leaderboard.validate_macro import (
+    ATTEMPT_RE as RUN_ID_RE,
+    ExecutionProfile,
+    EXECUTION_PROFILES,
+    HASHLESS_SOURCE,
+    HEX,
+    RUN_PHASES,
+    SECRET_KEY,
+    SECRET_VALUE,
+    catalog,
+    system_meta,
+)
 from microbench.verbs.grid import AXES, BASE, VERBS, points_for_run
 
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -553,8 +564,15 @@ def run(
         ) else 1
 
 
-def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
-    """Return every schema, provenance, cleanup, or completeness problem on a verbs record."""
+def hashless(data: dict) -> bool:
+    """Whether a verbs record is the digest-free one the BranchBench2 workflow writes:
+    it names its run phase and carries no digest and no outcome."""
+    return "phase" in data
+
+
+def validate_verbs(path: Path, board: Path = BOARD, systems: dict[str, dict] | None = None) -> list[str]:
+    """Return every schema, provenance, cleanup, or completeness problem on a verbs record.
+    ``systems`` replaces the installed engine's catalog as the source of system metadata."""
     problems: list[str] = []
     resolved_board = board.resolve()
     for part in [path, *path.parents]:
@@ -571,10 +589,10 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
     if not VERBS_RE.fullmatch(rel.as_posix()):
         return [f"{rel.as_posix()}: path must match <system>/verbs/<YYYYMMDD>/bb_<id>.json"]
     system_key, _, day_dir, filename = rel.parts
-    if system_key not in system_catalog():
+    if system_key not in catalog(systems):
         return [f"{rel.as_posix()}: unknown system {system_key!r}"]
     try:
-        meta = load_system(system_key)
+        meta = system_meta(system_key, systems)
         data = json.loads(resolved.read_text())
     except (OSError, ValueError) as exc:
         return [f"{rel.as_posix()}: unreadable JSON: {exc}"]
@@ -637,12 +655,25 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
     if not isinstance(server, dict) or server.get("stop") != expected_stop or server.get("started_here") is not (not is_hosted):
         problems.append(f"server lifecycle must have started_here={not is_hosted} and stop={expected_stop!r}")
     source = data.get("source")
-    if (
-        not isinstance(source, dict)
-        or not isinstance(source.get("commit"), str)
-        or not SHA40_RE.fullmatch(source["commit"])
-        or source.get("dirty") is not False
-        or source.get("changed_during_run") is not False
+    derived = hashless(data)
+    clean = (
+        isinstance(source, dict)
+        and isinstance(source.get("commit"), str)
+        and bool(SHA40_RE.fullmatch(source["commit"]))
+        and source.get("dirty") is False
+        and source.get("changed_during_run") is False
+    )
+    if derived:
+        if data["phase"] not in RUN_PHASES:
+            problems.append(f"phase must be one of {RUN_PHASES}")
+        if "outcome" in data or "lock_sha256" in data:
+            problems.append("a record with a phase carries no outcome and no lock_sha256")
+        if not clean or set(source) != set(HASHLESS_SOURCE):
+            problems.append("source must hold exactly a clean commit, dirty and changed_during_run")
+        elif isinstance(data.get("engine"), dict) and source["commit"] != data["engine"].get("commit"):
+            problems.append("source.commit differs from engine.commit; the engine repository is the producer")
+    elif (
+        not clean
         or not isinstance(source.get("source_sha256"), str)
         or not SHA64_RE.fullmatch(source["source_sha256"])
         or not isinstance(data.get("lock_sha256"), str)
@@ -692,18 +723,21 @@ def validate_verbs(path: Path, board: Path = BOARD) -> list[str]:
         warmup=warmup if isinstance(warmup, int) and not isinstance(warmup, bool) else None,
     )
     outcome = data.get("outcome")
-    if not isinstance(outcome, dict) or outcome.get("status") != "verified" or check["status"] != "verified":
+    declared = derived or (isinstance(outcome, dict) and outcome.get("status") == "verified")
+    if not declared or check["status"] != "verified":
         problems.append("; ".join(check["reasons"] or ["outcome is not verified"]))
     return problems
 
 
-def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[dict], list[dict]]:
-    """Validate and select the newest verbs scaling record per comparable cohort."""
+def verbs_candidates(board: Path = BOARD, sources: set[str] | None = None,
+                     systems: dict[str, dict] | None = None) -> tuple[list[tuple[tuple, tuple, dict]], list[dict]]:
+    """Every valid verbs record of a board as (comparable slot, age order, page entry),
+    and the invalid records with their reasons."""
     board = board.resolve()
-    systems = system_catalog()
+    known = catalog(systems)
     candidates: list[Path] = []
     for sysdir in sorted(board.iterdir()):
-        if not sysdir.is_dir() or sysdir.is_symlink() or sysdir.name not in systems:
+        if not sysdir.is_dir() or sysdir.is_symlink() or sysdir.name not in known:
             continue
         verbs_dir = sysdir / "verbs"
         if not verbs_dir.is_dir() or verbs_dir.is_symlink():
@@ -716,11 +750,11 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
                 if sources is not None and rel not in sources:
                     continue
                 candidates.append(file)
-    by_slot: dict[tuple, list[tuple[tuple[str, str, int], str, Path]]] = {}
+    found: list[tuple[tuple, tuple, dict]] = []
     excluded: list[dict] = []
-    for order_idx, path in enumerate(candidates):
+    for path in candidates:
         rel = path.relative_to(board).as_posix()
-        problems = validate_verbs(path, board)
+        problems = validate_verbs(path, board, systems)
         if problems:
             excluded.append({"source": rel, "reason": "; ".join(problems)})
             continue
@@ -736,20 +770,18 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
             tuple(data.get("axes") or ()),
             int(data["reps"]),
             int(data["warmup"]),
+            str(data.get("phase") or ""),
         )
-        sort_key = (str(data.get("started") or data["date"]), str(data["date"]), order_idx)
-        by_slot.setdefault(slot, []).append((sort_key, rel, path))
-    entries: list[dict] = []
-    for slot in sorted(by_slot):
-        _, rel, path = sorted(by_slot[slot], key=lambda item: item[0])[-1]
-        data = json.loads(path.read_text())
+        # Candidates are read in path order, so the path breaks a tie the way the read order did.
+        sort_key = (str(data.get("started") or data["date"]), str(data["date"]), rel)
         stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
         setup = stats.get("setup") if isinstance(stats.get("setup"), dict) else {}
         scope = _normalize_storage_scope(data.get("storage_scope"))
         if scope is None:
             scope = _normalize_storage_scope(stats.get("storage_scope"))
-        meta = load_system(path.parts[-4])
-        entries.append({
+        meta = system_meta(path.parts[-4], systems)
+        derived = hashless(data)
+        found.append((slot, sort_key, {
             "source": rel,
             "run_id": data["run_id"],
             "system": data["system"],
@@ -764,19 +796,36 @@ def build_verbs(board: Path = BOARD, sources: set[str] | None = None) -> tuple[l
             "machine": data["machine"],
             "execution_profile": str(data.get("execution_profile") or "local_single_host"),
             "commit": data["source"]["commit"],
-            "lock_sha256": data["lock_sha256"],
+            **({"phase": data["phase"]} if derived else {"lock_sha256": data["lock_sha256"]}),
             "python": data["python"],
             "engine_commit": data["engine"]["commit"],
             "date": data["date"],
             "started": data.get("started"),
             "version": data["version"],
             "native_only": data["native_only"],
-            "outcome": data["outcome"],
+            # validate_verbs accepts a record only when its stats classify as verified.
+            "outcome": {"status": "verified", "reasons": []} if derived else data["outcome"],
             "setup_storage_bytes": setup.get("storage_bytes"),
             "storage_scope": scope,
             "points": [pt for pt in stats.get("points", []) if _is_paper_point(pt)],
-        })
-    return entries, excluded
+        }))
+    return found, excluded
+
+
+def newest_per_slot(candidates: list[tuple[tuple, tuple, dict]]) -> list[dict]:
+    """The newest page entry of each comparable slot, in slot order."""
+    newest: dict[tuple, tuple[tuple, dict]] = {}
+    for slot, sort_key, entry in candidates:
+        if slot not in newest or sort_key > newest[slot][0]:
+            newest[slot] = (sort_key, entry)
+    return [newest[slot][1] for slot in sorted(newest)]
+
+
+def build_verbs(board: Path = BOARD, sources: set[str] | None = None,
+                systems: dict[str, dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """Validate and select the newest verbs scaling record per comparable cohort."""
+    candidates, excluded = verbs_candidates(board, sources, systems)
+    return newest_per_slot(candidates), excluded
 
 
 def main(argv: list[str] | None = None) -> int:

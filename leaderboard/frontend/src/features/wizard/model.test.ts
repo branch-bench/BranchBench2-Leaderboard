@@ -124,15 +124,14 @@ describe('wizard scripts', () => {
     expect(script).toContain('"credentials": []');
     expect(script).toContain('uv run --frozen python -m pytest');
     expect(script).toContain(
-      'GitHub serializes Prod workflow runs. Do not run the AWS command while it is active.',
+      'The leaderboard imports each completed run and lists the system without another step.',
     );
     expect(script.indexOf('adapter.py')).toBeLessThan(
-      script.indexOf('Prod workflow updates the engine pin'),
+      script.indexOf('run-benchmarks workflow measures changed'),
     );
     expect(script).not.toContain('leaderboard/systems/');
-    expect(script).toMatch(
-      /^# AWS_PROFILE=daplab .+ --preset mini --systems acmedb$/m,
-    );
+    // The benchmark runs in the engine repository now, so the scaffold names no leaderboard AWS command.
+    expect(script).not.toMatch(/AWS_PROFILE|aws_alpha/);
   });
 
   it('keeps hosted contributions separate from automatic benchmark launch', () => {

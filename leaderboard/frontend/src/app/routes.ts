@@ -6,7 +6,7 @@ import {
   type FilterKey,
   type RecordFilters,
 } from '../domain/filter';
-import { hostsFor } from '../domain/host';
+import { defaultHost as defaultHostOf, hostsFor } from '../domain/host';
 import { archiveOptions } from '../features/macrobench/archive-model';
 import { workflowKeys } from '../features/macrobench/definitions';
 import { macroSelection } from '../features/macrobench/selection';
@@ -194,7 +194,7 @@ export function boardHash(
   };
   const { macro } = state,
     shown = state[state.suite];
-  const defaultHost = hostsFor(bootstrap)[0]?.[0];
+  const defaultHost = defaultHostOf(bootstrap);
   const defaultArchive = archiveOptions(bootstrap)[0]?.value;
   if (state.suite === 'macro') {
     if (
@@ -270,7 +270,7 @@ export function routeHash(state: AppState, bootstrap: Bootstrap, hash: string) {
           ? `&comparison=${encodeURIComponent(macro.comparison)}`
           : '',
       host =
-        !macro.archive && state.host !== hostsFor(bootstrap)[0]?.[0]
+        !macro.archive && state.host !== defaultHostOf(bootstrap)
           ? `&host=${encodeURIComponent(state.host)}`
           : '';
     return `#workflows?workflow=${macro.workflow}${source}${host}${comparison}`;

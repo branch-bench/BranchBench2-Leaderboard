@@ -5,6 +5,7 @@ import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
 import { Icon } from '../../components/icon';
 import { Ramp } from '../../components/marks';
+import { Select } from '../../components/select';
 import { OutcomeChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
 import {
@@ -27,6 +28,7 @@ import { useCatalog, useMacroSelection } from './hooks';
 import { PairedPanel } from './panel';
 import { RankChart } from './rankchart';
 import { useResult } from './result';
+import { comparisonLabel } from './selection';
 import { Timetable } from './timetable';
 import type { ArchiveRun, TimetableRow, WorkflowKey } from './types';
 
@@ -211,6 +213,22 @@ function MacroBoard() {
                 ? 'Recorded wall-clock elapsed time in seconds from one archived run per system and scenario. Only correct (✓) runs receive a time.'
                 : 'Wall-clock elapsed time in seconds. One run per system and scenario, from the latest matching campaign by default. Only correct (✓) runs receive a time.'}
             </p>
+            {!preview && selection.comparisons.length > 1 && (
+              <Select
+                id="macro-comparison"
+                className="host"
+                label="Runs"
+                options={selection.comparisons.map((comparison) => ({
+                  value: comparison.group,
+                  label: comparisonLabel(comparison),
+                }))}
+                value={selection.comparison}
+                onChange={(comparison) => {
+                  result.dismiss();
+                  dispatch({ type: 'comparison', comparison });
+                }}
+              />
+            )}
             <BoardControls showFilters={!preview} />
           </div>
           {rows.length > 0 && (

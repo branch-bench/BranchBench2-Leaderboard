@@ -1,6 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   installBenchmarkFixtures,
   installVerbFixture,
@@ -9,11 +12,48 @@ import {
 test('classic bundles render directly from generated files', async ({
   page,
 }) => {
+  // A board with the pages and no record: the generated site is the same on every machine, whatever runs the
+  // checkout holds.
+  const board = mkdtempSync(join(tmpdir(), 'branchbench-empty-board-'));
+  try {
+    for (const name of [
+      'index.html',
+      'run.html',
+      'architecture.html',
+      'styles.css',
+      'vendor-LICENSE.txt',
+      'js',
+      'fonts',
+    ])
+      cpSync(resolve('leaderboard', name), join(board, name), {
+        recursive: true,
+      });
+    execFileSync(
+      'uv',
+      [
+        'run',
+        '--frozen',
+        'python',
+        '-m',
+        'leaderboard.site',
+        '--phase',
+        'local',
+        '--board',
+        board,
+      ],
+      { stdio: 'pipe' },
+    );
+    await renderGeneratedFiles(page, join(board, '.site', 'local'));
+  } finally {
+    rmSync(board, { recursive: true, force: true });
+  }
+});
+
+async function renderGeneratedFiles(page: Page, site: string) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(
-    pathToFileURL(resolve('leaderboard/.site/local/index.html')).href +
-      '#agent-workflows',
+    pathToFileURL(join(site, 'index.html')).href + '#agent-workflows',
   );
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(1);
   await expect(page.locator('#macro-table tbody')).toContainText(
@@ -24,12 +64,10 @@ test('classic bundles render directly from generated files', async ({
   await expect(page.locator('#micro-view').getByRole('status')).toContainText(
     'No verified engine results.',
   );
-  await page.goto(
-    pathToFileURL(resolve('leaderboard/.site/local/run.html')).href,
-  );
+  await page.goto(pathToFileURL(join(site, 'run.html')).href);
   await expect(page.locator('#run-form')).toBeVisible();
   expect(errors).toEqual([]);
-});
+}
 
 test('explorer navigation preserves copied host links and heading focus', async ({
   page,

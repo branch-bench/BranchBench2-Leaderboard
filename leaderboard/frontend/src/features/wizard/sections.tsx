@@ -225,13 +225,13 @@ export function SubmissionSection({ settings, onChange }: SectionProps) {
       <h2 id="custom-db-title">Your database metadata</h2>
       <p className="wizard-description">
         Submit the adapter, connector, metadata, lifecycle scripts, and tests in
-        one engine pull request. The scheduled AWS workflow checks engine main
-        every five minutes and benchmarks changed self-hosted systems when the
-        controller is online. The current automated AWS alpha workflow runs
-        Quick (mini) smoke checks; the target Prod publication path requires the
-        full Micro grid and all six Macro scenarios at Full configuration in
-        both Native only and Simulation enabled modes. Hosted services need a
-        separately configured run. Do not submit local timing records.
+        one engine pull request. After the merge, the BranchBench2
+        run-benchmarks workflow measures a changed self-hosted system on AWS,
+        and the leaderboard imports the completed results. The default Alpha
+        phase runs Quick (mini) smoke checks; the Prod phase runs the full Micro
+        grid and all six Macro scenarios at Full configuration in both Native
+        only and Simulation enabled modes. Hosted services need a separately
+        configured run. Do not submit local timing records.
       </p>
       <div className="wizard-fields">
         <label htmlFor="custom-name">

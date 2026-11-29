@@ -134,7 +134,7 @@ describe('architecture and hardware documentation', () => {
       '--daplab-account-id &lt;account&gt;',
       '{project}-{owner}-{purpose}',
       'On-Demand t3a.xlarge',
-      'Manual calls to the AWS CLI wrapper are not serialized with the workflow.',
+      'GitHub runs one import at a time.',
     ])
       expect(architecture).toContain(text);
     for (const text of [
@@ -151,8 +151,8 @@ describe('architecture and hardware documentation', () => {
       'PreparedTarget',
       'SuiteRequest',
       'Adapters, connectors, metadata',
-      'Prod workflow',
-      'Pin commit to main',
+      'run-benchmarks',
+      'import-results',
       'Controller runner',
       'Fresh EC2 worker',
       'Private S3 bucket',
@@ -168,7 +168,7 @@ describe('architecture and hardware documentation', () => {
       /path-alpha|AWS Alpha|m7a\.2xlarge|publish\.json/,
     );
     expect(architecture).toContain(
-      'Opening an engine pull request does not start Prod.',
+      'Opening an engine pull request starts no benchmark and no publication.',
     );
     expect(architecture).toContain('There is no separate promotion step.');
     expect(architecture).toContain('three warm-ups and ten timed repetitions');

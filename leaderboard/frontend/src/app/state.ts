@@ -1,6 +1,6 @@
 import type { Bootstrap } from '../data/types';
 import { filtersFor, type RecordFilters } from '../domain/filter';
-import { hostsFor } from '../domain/host';
+import { defaultHost } from '../domain/host';
 import { archiveOptions } from '../features/macrobench/archive-model';
 import { workflowKeys } from '../features/macrobench/definitions';
 import type { WorkflowKey } from '../features/macrobench/types';
@@ -46,7 +46,7 @@ export function initialState(bootstrap: Bootstrap): AppState {
   const workflow = workflowKeys(bootstrap.macroSuite.scenarios)[0];
   const archive = archiveOptions(bootstrap)[0]?.value ?? '';
   return {
-    host: hostsFor(bootstrap)[0]?.[0] ?? '',
+    host: defaultHost(bootstrap),
     suite: archive || bootstrap.macroCampaigns.length ? 'macro' : 'micro',
     macro: {
       archive,
@@ -77,6 +77,8 @@ export type AppAction =
   | { readonly type: 'suite'; readonly suite: SuiteName }
   /** Another host starts from its own default comparison, newest runs and first pages. */
   | { readonly type: 'host'; readonly host: string }
+  /** Another comparison of the same host, such as the runs made before the current phase. */
+  | { readonly type: 'comparison'; readonly comparison: string }
   | { readonly type: 'archive'; readonly archive: string }
   | {
       readonly type: 'search';
@@ -134,6 +136,8 @@ export const appReducer =
           host: action.host,
           macro: { ...state.macro, comparison: '', campaign: new Set() },
         };
+      case 'comparison':
+        return macro({ comparison: action.comparison });
       case 'archive':
         return macro({ archive: action.archive });
       case 'search':
