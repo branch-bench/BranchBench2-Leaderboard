@@ -144,7 +144,7 @@ describe('architecture and hardware documentation', () => {
       'Macrobenchmark lane',
       'Stage 4',
       'Stage 5',
-      'aws_alpha.sh',
+      'aws_runner.sh',
       'aws_worker.sh',
       'site.py',
       'BranchBench2-Leaderboard',
@@ -161,9 +161,11 @@ describe('architecture and hardware documentation', () => {
       expect(architecture).toContain(text);
   });
 
-  it('documents the same two phases and default workload as the specification', () => {
-    expect(read('../PRODUCT.md')).toContain('There are two phases: **Local**');
-    expect(architecture).toContain('5 stages in 2 phases');
+  it('distinguishes three run phases from two site deployments and documents the default workload', () => {
+    const product = read('../PRODUCT.md');
+    expect(product).toContain('There are three run phases.');
+    expect(product).toContain('Alpha and Prod publish to the same AWS site.');
+    expect(architecture).toContain('5 stages across 2 site deployments');
     expect(architecture).not.toMatch(
       /path-alpha|AWS Alpha|m7a\.2xlarge|publish\.json/,
     );
