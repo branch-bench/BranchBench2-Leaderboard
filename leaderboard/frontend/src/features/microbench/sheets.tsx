@@ -4,12 +4,15 @@ import { collectLegendEntries } from './figure-data';
 import {
   ConcurrentDeletePlot,
   LatencyStoragePlot,
-  MiniConcurrentDeletePlot,
-  MiniTradeoffPlot,
   SeriesLegend,
 } from './figures';
 import { count } from './format';
 import { resolvePaperAxis, type Measurement } from './model';
+import {
+  OperationDagGlyph,
+  OperationDagKey,
+  OperationDiagram,
+} from './operation-diagrams';
 import {
   axisKey,
   BRANCH_OPERATIONS,
@@ -148,10 +151,6 @@ export function OverviewSheet({
     return {
       op,
       shownMeta,
-      panel:
-        shownMeta.kind === 'single-client'
-          ? (sweeps.panels.get(shownMeta.key) ?? null)
-          : null,
       sweepCount: operationAxesMeta(op).length,
     };
   });
@@ -171,7 +170,7 @@ export function OverviewSheet({
           Select one of the eight branch operations to inspect its conditions
           and measurements below.
         </p>
-        <SeriesLegend entries={legend} showSizeKey={legend.length > 0} />
+        <OperationDagKey />
       </div>
 
       <div
@@ -180,7 +179,7 @@ export function OverviewSheet({
         role="group"
         aria-label="Branch operations overview"
       >
-        {stripItems.map(({ op, shownMeta, panel, sweepCount }) => {
+        {stripItems.map(({ op, shownMeta, sweepCount }) => {
           const isSelected = op === activeOp;
           return (
             <figure
@@ -201,14 +200,7 @@ export function OverviewSheet({
                   {OPERATION_GLOSSES[op]}
                 </span>
                 <span className="micro-mini-plot">
-                  {shownMeta.kind === 'concurrent' ? (
-                    <MiniConcurrentDeletePlot data={sweeps.concurrent} />
-                  ) : panel ? (
-                    <MiniTradeoffPlot
-                      data={panel}
-                      sharedLatencyValues={sweeps.sharedLatencyValues}
-                    />
-                  ) : null}
+                  <OperationDagGlyph operation={op} />
                 </span>
                 <span className="micro-mini-cond">{shownMeta.titleLabel}</span>
               </button>
@@ -248,6 +240,10 @@ export function OverviewSheet({
               All {count(opAxes.length, 'plot')} side by side
             </button>
           </div>
+          <SeriesLegend
+            entries={legend}
+            showSizeKey={!activeIsBatch && legend.length > 0}
+          />
         </div>
 
         <div className="micro-atlas-stage">
@@ -434,15 +430,16 @@ export function OperationSheet({
     axis = resolvePaperAxis(active.key, sweeps.grid);
   return (
     <div className="micro-op-sheet" id={`micro-sheet-${operation}`}>
-      <div className="micro-sheet-head">
-        <div>
+      <div className="micro-sheet-head has-diagram">
+        <div className="micro-sheet-head-copy">
           <h2>{operation}</h2>
           <p className="micro-op-desc">{OPERATION_DESCRIPTIONS[operation]}</p>
+          <SeriesLegend
+            entries={legend}
+            showSizeKey={panels.some((panel) => panel.series.length > 0)}
+          />
         </div>
-        <SeriesLegend
-          entries={legend}
-          showSizeKey={panels.some((panel) => panel.series.length > 0)}
-        />
+        <OperationDiagram operation={operation} />
       </div>
 
       <div className={clsx('micro-plate-grid', `is-cols-${metas.length}`)}>

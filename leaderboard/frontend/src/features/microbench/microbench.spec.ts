@@ -66,6 +66,9 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
   ).toContainText('Creates a new branch from a target state');
   const grid = view.locator('#micro-tradeoff-grid');
   await expect(grid.locator('figure.micro-mini-plate')).toHaveCount(8);
+  await expect(grid.locator('svg.micro-dag-glyph')).toHaveCount(8);
+  await expect(overview.locator('.micro-op-diagram')).toHaveCount(0);
+  await expect(overview.locator('.micro-dag-key')).toContainText('Side branch');
   await expect(grid.locator('figure.micro-mini-plate').nth(0)).toHaveClass(
     /\bis-active\b/,
   );
@@ -178,6 +181,16 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await expect(sheet.locator('.micro-op-desc')).toContainText(
     'Persists uncommitted writes on a branch as an immutable commit snapshot.',
   );
+  const commitDiagram = sheet.locator('figure.micro-op-diagram');
+  await expect(commitDiagram).toHaveAttribute('data-operation', 'commit');
+  await expect(commitDiagram).toContainText(
+    'Appends one commit snapshot to head',
+  );
+  await expect(
+    commitDiagram.getByRole('img', { name: 'commit operation diagram' }),
+  ).toBeVisible();
+  await commitDiagram.getByRole('button', { name: 'Replay' }).click();
+  await expect(commitDiagram).toHaveClass(/\bplay\b/);
 
   // Condition plots show only the paper condition name, never repeating "commit".
   const plateBtns = sheet.locator('.micro-plate-btn');
@@ -217,6 +230,10 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   // Delete tab excludes non-paper delete:live and shows Branches deleted at once batch axis.
   await tablist.getByRole('tab', { name: 'delete', exact: true }).click();
   const deleteSheet = view.locator('#micro-sheet-delete');
+  await expect(deleteSheet.locator('figure.micro-op-diagram')).toHaveAttribute(
+    'data-operation',
+    'delete',
+  );
   await expect(deleteSheet.locator('.micro-plate-btn')).toHaveCount(4);
   await expect(deleteSheet).not.toContainText('Live branches');
   await deleteSheet

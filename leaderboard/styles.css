@@ -1567,6 +1567,9 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 }
 
 .micro-sheet-head { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-3); margin-bottom: var(--s-5); }
+.micro-sheet-head.has-diagram { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-5) var(--s-6); }
+.micro-sheet-head-copy { flex: 1 1 26rem; min-width: 0; display: flex; flex-direction: column; gap: var(--s-3); }
+.micro-sheet-head-copy .micro-op-desc { margin-top: 0; }
 .micro-sheet-head-live { min-width: 0; }
 .micro-sheet-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-3) var(--s-6); }
 .micro-sheet-copy { min-width: 0; flex: 1 1 28rem; }
@@ -1680,15 +1683,50 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .micro-mini-gloss { font: 400 0.75rem/1.3 var(--font-ui); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .micro-mini-plot { display: block; margin-block: var(--s-1); }
 .micro-mini-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.micro-mini-rule { stroke: var(--rule); stroke-width: 0.75; }
-.micro-mini-zero { stroke: var(--field); stroke-width: 0.75; stroke-dasharray: 2 2; }
-.micro-mini-empty-line { stroke: var(--rule-2); stroke-width: 1; stroke-dasharray: 3 3; }
-.micro-mini-path { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .micro-mini-cond { margin-top: auto; font: 500 0.75rem/1.3 var(--font-ui); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .micro-mini-plate.is-active .micro-mini-cond { color: var(--accent); font-weight: 600; }
 
+/* Commit-DAG silhouettes (Overview strip) and animated single-operation diagrams (operation tabs). */
+.micro-dag-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: 0; padding: 0; list-style: none; font-size: var(--text-xs); color: var(--muted); }
+.micro-dag-key-item { display: inline-flex; align-items: center; gap: var(--s-2); }
+.micro-dag-key-item svg { display: block; flex: none; overflow: visible; }
+.micro-op-diagram { flex: 0 1 23.5rem; min-width: 17rem; margin: 0; padding: var(--s-3) var(--s-4) var(--s-2); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); }
+.micro-op-diagram-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-1); }
+.micro-op-diagram-tag { font-size: 0.75rem; font-weight: 500; color: var(--muted); line-height: 1.3; }
+.micro-op-replay { flex: none; min-block-size: 28px; height: auto; margin: 0; padding: var(--s-1) var(--s-2); }
+.micro-op-diagram-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.micro-dag-seg { fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.micro-dag-seg.is-main { stroke: var(--ink); }
+.micro-dag-seg.is-branch { stroke: var(--branch); }
+.micro-dag-seg.is-op { stroke: var(--muted); }
+.micro-dag-seg.is-dash { stroke-dasharray: 4.5 3.5; }
+.micro-dag-seg.is-dot { stroke-dasharray: 1.5 3.5; }
+.micro-dag-seg.is-faint { opacity: 0.35; }
+.micro-dag-dot { stroke-width: 1.5; }
+.micro-dag-dot.is-start { fill: var(--rule-2); stroke: var(--ink); }
+.micro-dag-dot.is-main { fill: var(--ink); stroke: var(--ink); }
+.micro-dag-dot.is-branch { fill: var(--paper); stroke: var(--branch); }
+.micro-dag-dot.is-accent { fill: var(--paper); stroke: var(--accent); }
+.micro-dag-del { fill: none; stroke: var(--bad); stroke-width: 1.8; stroke-linecap: round; }
+.micro-dag-halo { fill: none; stroke: var(--accent); stroke-width: 1.25; opacity: 0.45; }
+.micro-dag-arrow, .micro-dag-marker-op { fill: var(--muted); }
+.micro-dag-marker-b { fill: var(--branch); }
+.micro-dag-note { font: 500 10px/1 var(--font-ui); fill: var(--muted); }
+.micro-dag-note.is-branch { fill: var(--branch); }
+.micro-dag-note.is-ink { fill: var(--ink); }
+.micro-dag-note.is-bad { fill: var(--bad); }
+.micro-dag-seg.is-dim, .micro-dag-dot.is-dim, .micro-dag-fade { opacity: 0.24; }
+@media (prefers-reduced-motion: no-preference) {
+    .micro-op-diagram.play .micro-dag-draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw var(--t) var(--ease-out) var(--d) forwards; }
+    .micro-op-diagram.play .micro-dag-appear { opacity: 0; animation: appear var(--dur-short) var(--ease-out) var(--d) forwards; }
+    .micro-op-diagram.play .micro-dag-land { opacity: 0; transform-box: fill-box; transform-origin: center; animation: land var(--dur-move) var(--ease-out) var(--d) forwards; }
+    .micro-op-diagram.play .micro-dag-fade { opacity: 1; animation: micro-dag-fade var(--dur-move) var(--ease-out) var(--d) forwards; }
+}
+@keyframes micro-dag-fade { to { opacity: 0.24; } }
+
 .micro-atlas-focus { margin-top: var(--s-6); padding-top: var(--s-6); border-top: 1px solid var(--rule); }
 .micro-atlas-op-head { margin-bottom: var(--s-5); }
+.micro-atlas-op-head .micro-fig-legend { margin-top: var(--s-3); }
 .micro-atlas-op-head h2 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.02em; color: var(--ink); }
 .micro-atlas-stage { display: grid; grid-template-columns: minmax(20rem, 38%) minmax(0, 1fr); gap: var(--s-6); align-items: stretch; }
 .micro-atlas-graph-col { display: flex; flex-direction: column; min-width: 0; }
@@ -1801,6 +1839,11 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .micro-atlas-stage { grid-template-columns: minmax(0, 1fr); }
     .micro-atlas-plot-body .micro-fig-svg { max-width: 34rem; }
 }
+@container micro-stage (max-width: 780px) {
+    .micro-sheet-head.has-diagram { flex-direction: column; align-items: stretch; gap: var(--s-4); }
+    .micro-sheet-head-copy { flex: none; }
+    .micro-op-diagram { flex: none; min-width: 0; max-width: 24rem; }
+}
 @container micro-stage (max-width: 680px) {
     .micro-plate-grid.is-overview, .micro-plate-grid.is-cols-2, .micro-plate-grid.is-cols-3, .micro-plate-grid.is-cols-4 { grid-template-columns: minmax(0, 1fr); }
     .micro-mini-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1827,6 +1870,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .micro-cond-card { min-height: 44px; }
     .dataops-bar-btn { min-height: 44px; }
     .micro-inline-btn { min-height: 44px; display: inline-flex; align-items: center; }
+    .micro-op-replay { min-block-size: 44px; }
     .micro-info-btn::after { content: ""; position: absolute; inset: -12px; }
 }
 @media (prefers-reduced-motion: reduce) {
