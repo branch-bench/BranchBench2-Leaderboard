@@ -89,10 +89,18 @@ export function TipProvider({ children }: { children: ReactNode }) {
       if (!document.activeElement?.closest('dialog[open]'))
         event.preventDefault();
     };
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (tip.contains(target) || shown.anchor.contains(target)))
+        return;
+      hide();
+    };
     position();
     addEventListener('scroll', position, true);
     addEventListener('resize', position);
     addEventListener('keydown', escape, true);
+    addEventListener('pointerdown', outside, true);
+    addEventListener('hashchange', hide);
     // Removing a focused or hovered mark does not dispatch blur or pointerleave.
     const observer = new MutationObserver(() => {
       if (!shown.anchor.isConnected) hide();
@@ -103,6 +111,8 @@ export function TipProvider({ children }: { children: ReactNode }) {
       removeEventListener('scroll', position, true);
       removeEventListener('resize', position);
       removeEventListener('keydown', escape, true);
+      removeEventListener('pointerdown', outside, true);
+      removeEventListener('hashchange', hide);
       keep();
     };
   }, [shown, hide, keep]);

@@ -162,14 +162,16 @@ export function MacroMethodology() {
           )}
         </div>
       </details>
-      <div id="macro-excluded">
-        <ExcludedRuns
-          id="macro-excluded-panel"
-          summary="Runs not on the board"
-          entries={excluded}
-          linked={bootstrap.phase === 'local'}
-        />
-      </div>
+      {excluded.length > 0 && (
+        <div id="macro-excluded">
+          <ExcludedRuns
+            id="macro-excluded-panel"
+            summary="Runs not on the board"
+            entries={excluded}
+            linked={bootstrap.phase === 'local'}
+          />
+        </div>
+      )}
     </div>
   );
 }

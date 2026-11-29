@@ -358,7 +358,7 @@ export function BranchDiagram({
         )}
         <div className="diagram-controls">
           {stepwise && progressTimes.length > 0 && (
-            <span className="diagram-progress" aria-live="polite">
+            <span className="diagram-progress" aria-hidden="true">
               Frame {Math.max(1, progress)} of {progressTimes.length}
             </span>
           )}

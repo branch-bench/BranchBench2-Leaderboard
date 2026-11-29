@@ -1,6 +1,7 @@
 import { clsx } from 'clsx';
 import type { ReactNode } from 'react';
 import { Heatmap, type HeatmapColumn } from '../../components/heatmap';
+import { Icon } from '../../components/icon';
 import { SystemName } from '../../components/marks';
 import { OutcomeChip } from '../../components/status';
 import { useTip } from '../../components/tip';
@@ -75,17 +76,28 @@ export function Timetable<Row extends TimetableRow>({
             <span key={line} className="hd-line">
               {index > 0 && ' '}
               {line}
-              {index === spec.head.length - 1 && ' (s)'}
+              {index === spec.head.length - 1 && (
+                <>
+                  {' (s)'}
+                  {on && (
+                    <span
+                      className={clsx(
+                        'head-order',
+                        descending ? 'is-desc' : 'is-asc',
+                      )}
+                      data-order={descending ? 'desc' : 'asc'}
+                      aria-hidden="true"
+                    >
+                      <Icon
+                        kind={descending ? 'sortDesc' : 'sortAsc'}
+                        className="icon head-order-icon"
+                      />
+                    </span>
+                  )}
+                </>
+              )}
             </span>
           ))}
-          {on && (
-            <>
-              {' '}
-              <span className="head-order" aria-hidden="true">
-                {order}
-              </span>
-            </>
-          )}
         </>
       ),
     };

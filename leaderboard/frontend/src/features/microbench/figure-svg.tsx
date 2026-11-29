@@ -309,7 +309,7 @@ export function SeriesMarks({
               className="micro-fig-hit"
               cx={mark.x}
               cy={mark.y}
-              r={Math.max(mark.r + 5, 10)}
+              r={Math.max(mark.r + 6, 15)}
             />
             <MarkerGraphic
               shape={style.shape}

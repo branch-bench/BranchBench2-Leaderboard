@@ -49,11 +49,7 @@ export function SimulationCheckbox({
   );
   const hoverTarget = tip.target(tipContent);
   return (
-    <div
-      className="micro-sim-control"
-      onPointerEnter={hoverTarget.onPointerEnter}
-      onPointerLeave={hoverTarget.onPointerLeave}
-    >
+    <div className="micro-sim-control">
       <label className="micro-sim-label" htmlFor={id}>
         <input
           id={id}
@@ -61,7 +57,10 @@ export function SimulationCheckbox({
           className="micro-sim-check"
           checked={checked}
           aria-describedby={helpId}
-          onChange={(event) => onChange(event.target.checked)}
+          onChange={(event) => {
+            tip.hide();
+            onChange(event.target.checked);
+          }}
         />
         <span>Simulation</span>
       </label>
@@ -70,6 +69,8 @@ export function SimulationCheckbox({
         className="micro-info-btn"
         aria-label="About simulation mode"
         aria-describedby={helpId}
+        onPointerEnter={hoverTarget.onPointerEnter}
+        onPointerLeave={hoverTarget.onPointerLeave}
         onFocus={hoverTarget.onFocus}
         onBlur={hoverTarget.onBlur}
         onClick={(event) => {
@@ -95,12 +96,22 @@ export function OperationTabBar({
   active: MicroTab;
   onSelect: (tab: MicroTab) => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Map<MicroTab, HTMLButtonElement>>(new Map());
 
   useEffect(() => {
+    const container = listRef.current;
     const el = tabRefs.current.get(active);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!container || !el || container.scrollWidth <= container.clientWidth)
+      return;
+    const targetLeft = el.offsetLeft;
+    const targetRight = targetLeft + el.offsetWidth;
+    if (targetLeft < container.scrollLeft) {
+      container.scrollTo({ left: Math.max(0, targetLeft - 16) });
+    } else if (targetRight > container.scrollLeft + container.clientWidth) {
+      container.scrollTo({
+        left: targetRight - container.clientWidth + 16,
+      });
     }
   }, [active]);
 
@@ -124,6 +135,7 @@ export function OperationTabBar({
   return (
     <div className="micro-op-bar">
       <div
+        ref={listRef}
         className="micro-op-tabs"
         role="tablist"
         aria-label="Branch operations"

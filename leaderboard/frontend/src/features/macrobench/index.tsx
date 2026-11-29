@@ -3,6 +3,7 @@ import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
+import { Icon } from '../../components/icon';
 import { Ramp } from '../../components/marks';
 import { OutcomeChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
@@ -177,12 +178,13 @@ function MacroBoard() {
             <span id="macro-shown">
               {search.trim() ? `${matching.length} of ` : ''}
               {plural(records.length, 'system')}
+              {search.trim() ? ' match the search' : ''}
               {preview
                 ? ` · ${preview.mode}${unrecordedModeNote ? ` · ${unrecordedModeNote}` : ''}`
                 : filtered
                   ? ' after filters'
                   : ''}
-              {search.trim() ? ' match the search' : ''}.
+              .
             </span>{' '}
             {!preview && (
               <>
@@ -280,8 +282,11 @@ function MacroBoard() {
               </p>
               <p>
                 <span className="plate-chip" aria-hidden="true" />
-                The blue column is sorted. Select a column title to sort by it.
-                Select it again to reverse the order.
+                The blue column is sorted (
+                <Icon kind="sortAsc" className="icon key-sort-icon" /> fastest
+                first, <Icon kind="sortDesc" className="icon key-sort-icon" />{' '}
+                slowest first). Select a column title to sort by it. Select it
+                again to reverse the order.
               </p>
               {sample !== null &&
                 slowest !== undefined &&

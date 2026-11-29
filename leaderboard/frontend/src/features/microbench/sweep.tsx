@@ -81,6 +81,7 @@ export function SweepHeatmap({
   statistic,
   selected,
   showOperationInHead = false,
+  showNote = true,
   hoverValue = null,
   onHoverValue,
   onOpen,
@@ -92,6 +93,7 @@ export function SweepHeatmap({
   statistic: Statistic;
   selected: Measurement | null;
   showOperationInHead?: boolean;
+  showNote?: boolean;
   hoverValue?: number | null;
   onHoverValue?: (value: number | null) => void;
   onOpen: (measurement: Measurement, opener: HTMLButtonElement) => void;
@@ -143,7 +145,9 @@ export function SweepHeatmap({
           </MatrixCell>
         )}
       />
-      {axisNote(axis) && <p className="micro-sweep-note">{axisNote(axis)}</p>}
+      {showNote && axisNote(axis) && (
+        <p className="micro-sweep-note">{axisNote(axis)}</p>
+      )}
     </div>
   );
 }

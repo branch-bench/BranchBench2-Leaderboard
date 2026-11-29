@@ -254,23 +254,23 @@ export function Figure5Chart<Row extends TimetableRow>({
                         <button
                           type="button"
                           className="fig5-sys-btn"
-                          aria-label={
-                            ordering.mode === 'branch_live' && ms !== null
-                              ? `Highlight ${row.system} (${formatLiveMs(ms)}) in ${metricRow.label}`
-                              : `Highlight ${row.system} in ${metricRow.label}`
-                          }
                           aria-pressed={pin === id}
                           onPointerEnter={() => onHover(id)}
                           onFocus={() => onHover(id)}
                           onBlur={() => onHover(null)}
                           onClick={() => togglePin(id)}
                         >
+                          <span className="sr-only">Highlight </span>
                           <span className="fig5-sys-name">{row.system}</span>
                           {ordering.mode === 'branch_live' && (
-                            <span className="fig5-sys-ms">
-                              {ms !== null ? formatLiveMs(ms) : '—'}
+                            <span
+                              className="fig5-sys-ms"
+                              aria-hidden={ms === null || undefined}
+                            >
+                              {ms !== null ? ` ${formatLiveMs(ms)}` : '—'}
                             </span>
                           )}
+                          <span className="sr-only"> in {metricRow.label}</span>
                         </button>
                       </li>
                     );

@@ -252,7 +252,7 @@ export function ConcurrentDeletePlot({
     );
   }
 
-  const frame = plotFrame(compact ? 330 : 520, compact ? 186 : 214, 60);
+  const frame = plotFrame(compact ? 330 : 380, compact ? 186 : 214, 60);
   const xScale = buildParallelKScale(data.kValues, [frame.left, frame.right]);
   const yScale = buildLatencyScale(
     allPoints.map((point) => point.latencySec),

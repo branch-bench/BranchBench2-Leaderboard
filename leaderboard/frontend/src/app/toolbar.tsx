@@ -166,7 +166,7 @@ export function Toolbar({ view }: { view: ViewName }) {
   if (view === 'workflows')
     return (
       <div className="tools tools-host-only">
-        <HardwareControls />
+        <HardwareControls archiveAllowed />
       </div>
     );
   if (view !== 'leaderboard') return null;

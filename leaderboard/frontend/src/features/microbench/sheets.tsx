@@ -15,6 +15,7 @@ import {
 } from './operation-diagrams';
 import {
   axisKey,
+  axisNote,
   BRANCH_OPERATIONS,
   OPERATION_DESCRIPTIONS,
   OPERATION_GLOSSES,
@@ -330,6 +331,7 @@ export function OverviewSheet({
                 <SweepHeatmap
                   {...heatmap}
                   axis={activeAxis}
+                  showNote={false}
                   hoverValue={hoverValue}
                   onHoverValue={onHoverValue}
                   scrollKey={`overview-${activeMeta.key}`}
@@ -339,6 +341,9 @@ export function OverviewSheet({
           </div>
         </div>
 
+        {activeAxis && axisNote(activeAxis) && (
+          <p className="micro-sweep-note">{axisNote(activeAxis)}</p>
+        )}
         <HeatmapKey sharedProtocol={sweeps.sharedProtocol} />
       </section>
     </div>

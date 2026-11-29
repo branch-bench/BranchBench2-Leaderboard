@@ -24,8 +24,8 @@ export function MicroMethodology() {
   const { bootstrap } = useApp();
   const localPhase = bootstrap.phase === 'local';
   return (
-    <>
-      <section className="paper-micro" id="micro-methodology">
+    <div id="micro-methodology">
+      <section className="paper-micro">
         <h2>Microbenchmark</h2>
         <dl className="rule-list">
           <div>
@@ -186,6 +186,6 @@ export function MicroMethodology() {
           />
         </section>
       )}
-    </>
+    </div>
   );
 }

@@ -595,7 +595,7 @@ export function RankChart<Row extends TimetableRow>({
       <div className="key">
         <p>
           <span className="dot-key" aria-hidden="true" />
-          Each dot takes the colour of its cell in the table
+          Each dot takes the color of its cell in the table
         </p>
         <p>Select a system name or line to keep that system highlighted.</p>
         <p>

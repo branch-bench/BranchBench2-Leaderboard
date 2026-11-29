@@ -1,12 +1,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { Disclosure } from '../../components/disclosure';
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
-import {
-  presetName,
-  systemDisplaySlug,
-  type Settings,
-  type SystemInfo,
-} from './model';
+import { presetName, type Settings, type SystemInfo } from './model';
 
 /** Every settings section reads the settings and reports a change as a patch. */
 interface SectionProps {
@@ -99,6 +94,7 @@ export function Intro({ settings }: { settings: Settings }) {
         <a className="text-link" href="architecture.html">
           Local and Prod architecture
         </a>
+        .
       </p>
     </header>
   );
@@ -199,12 +195,6 @@ export function DatabaseSection({
               checked={settings.database === id}
               onChange={() => onChange({ database: id })}
             />
-            <span
-              className="system-icon"
-              data-system={systemDisplaySlug(system)}
-            >
-              {system.system[0]}
-            </span>
             <strong>{system.system}</strong>
             <span>
               {system.tags.find((tag) => tag.endsWith(' protocol')) ??
@@ -461,7 +451,7 @@ export function ReviewSection({
       <div className="wizard-section">
         <h2 id="script-title">Review &amp; run</h2>
         <p className="wizard-description">
-          The script updates as you change the settings. Nothing runs until you
+          The script updates as you change the settings. Nothing runs until you{' '}
           {macro
             ? 'choose Run in Terminal.'
             : 'copy the script to your terminal.'}

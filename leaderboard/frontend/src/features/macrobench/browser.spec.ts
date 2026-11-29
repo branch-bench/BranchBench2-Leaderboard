@@ -825,7 +825,11 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
   await expect(head).toHaveAccessibleName('Sort by Operations agent (s)');
   await head.click();
   await expect(plate).toContainText('Operations agent');
-  await expect(head.locator('.head-order')).toHaveText('Fastest first');
+  await expect(head.locator('.head-order')).toHaveAttribute(
+    'data-order',
+    'asc',
+  );
+  await expect(head.locator('.head-order svg.head-order-icon')).toBeVisible();
   await expect(plate).toHaveAttribute('aria-sort', 'ascending');
   await expect(head).toHaveAccessibleName(
     'Operations agent (s) fastest first. Reverse the order',
@@ -847,7 +851,11 @@ test('picking a workflow head sorts by it and picking it again reverses the orde
   ]);
   await head.click();
   await expect(plate).toHaveAttribute('aria-sort', 'descending');
-  await expect(head.locator('.head-order')).toHaveText('Slowest first');
+  await expect(head.locator('.head-order')).toHaveAttribute(
+    'data-order',
+    'desc',
+  );
+  await expect(head.locator('.head-order svg.head-order-icon')).toBeVisible();
   await expect(head).toHaveAccessibleName(
     'Operations agent (s) slowest first. Reverse the order',
   );
@@ -1050,6 +1058,9 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   await expect(page).toHaveURL(
     /#workflows\?.*source=macro_20261110%2Fsimulated/,
   );
+  await expect(
+    page.locator('#hardware-controls [role="combobox"]'),
+  ).toContainText('BB2 archive');
   await page.locator('#workflow-ops_agent').click();
   await expect(page.locator('#workflow-results')).toContainText('550.250s');
   await expect(page.locator('#workflow-results')).toContainText('310.250s');
@@ -1072,6 +1083,37 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     (await new AxeBuilder({ page }).include('#macro-view').analyze())
       .violations,
   ).toEqual([]);
+});
+
+test('opening evidence keeps Figure 5 below the timetable, filtered Figure 5 stays accessible, and methodology nests data ops in one column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/#agent-workflows');
+  await page.locator('#macro-table button.cell').first().click();
+  await expect(page.locator('.pair.ev')).toBeVisible();
+  const tableBox = (await page.locator('#macro-table').boundingBox())!,
+    fig5Box = (await page.locator('#macro-view .fig5').boundingBox())!;
+  expect(tableBox.y).toBeLessThan(fig5Box.y);
+  await page.keyboard.press('Escape');
+
+  await page.locator('#matrix-search').fill('Dolt');
+  await expect(
+    page.locator('#macro-view .fig5 .fig5-sys-item.out').first(),
+  ).toBeVisible();
+  expect(
+    (await new AxeBuilder({ page }).include('#macro-view').analyze())
+      .violations,
+  ).toEqual([]);
+
+  await page.goto('/#methodology');
+  const microPanel = page.locator('#methodology-view > #micro-methodology');
+  const dataopsPanel = microPanel.locator('> #dataops-methodology');
+  await expect(dataopsPanel).toBeVisible();
+  const microBox = (await microPanel.boundingBox())!,
+    dataopsBox = (await dataopsPanel.boundingBox())!;
+  expect(dataopsBox.x).toBeGreaterThanOrEqual(microBox.x);
+  expect(dataopsBox.width).toBeGreaterThan(600);
 });
 
 test('work-counter-flagged S5 attempt still ranks by Table 5 correctness while surfacing runner audit', async ({
