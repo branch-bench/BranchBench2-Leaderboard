@@ -57,7 +57,7 @@ export function sweepColumnHeads(
       meta: [
         `v${record.version}`,
         showMachine ? record.machine : null,
-        sharedProtocol === null ? `${record.reps} runs` : null,
+        sharedProtocol === null ? count(record.reps, 'run') : null,
       ]
         .filter(Boolean)
         .join(' · '),

@@ -9,9 +9,16 @@ that system's records and then writes one completed marker, last:
     runs/<run>/<attempt>/<system>/<relative-file>     one object per name in the marker
     completed/<run>/<attempt>/<system>.json           {phase, system, meta, engine_sha, files}
 
-<run>/<attempt> is a GitHub run id and run attempt, or "legacy" and a campaign id for
-the records that were published before this importer existed. A relative file is
-<system>/macro/<YYYYMMDD>/{campaign,bb}_<id>.json or <system>/verbs/<YYYYMMDD>/bb_<id>.json.
+<run>/<attempt> is one of three things:
+
+    <GitHub run id>/<run attempt>   a run of the run-benchmarks workflow
+    legacy/<campaign id>            the records that were published before this importer existed
+    manual/<batch>                  a benchmark that an operator ran on EC2 and submitted from the Mac
+
+A batch is the 32 lowercase hexadecimal digits of a random UUID (uuid.uuid4().hex). The operator
+uploads the same objects in the same order as the workflow: the records first, the marker last.
+A relative file is <system>/macro/<YYYYMMDD>/{campaign,bb}_<id>.json or
+<system>/verbs/<YYYYMMDD>/bb_<id>.json.
 
 One import does three things:
 
@@ -25,7 +32,8 @@ One import does three things:
    catalog starts from the installed engine's runnable systems, which keeps the systems
    that have no measurement yet, and each measured system's marker metadata replaces or
    adds its entry. For one GitHub run and system the highest completed attempt replaces
-   the lower ones.
+   the lower ones. A legacy campaign and a manual batch replace nothing and are replaced
+   by nothing.
 3. Compare. Write data.js and macro-data.js into --out and compare them with the files
    the site serves. When they differ, --out also receives the record files the site
    does not link yet, and the caller publishes the directory.
@@ -58,9 +66,13 @@ from leaderboard.validate_macro import HEX, RUN_PHASES
 
 COMPLETED = "completed/"
 LEGACY = "legacy"
+MANUAL = "manual"
 SYSTEM_KEY = r"[a-z][a-z0-9_]*"
+# uuid.uuid4().hex: the digit at index 12 is the version, 4, and the digit at index 16 is the variant.
+BATCH = r"[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}"
 MARKER_KEY_RE = re.compile(
-    rf"completed/(?:(?P<run>[1-9]\d*)/(?P<attempt>[1-9]\d*)|{LEGACY}/(?P<campaign>[0-9a-f]{{8}}))/(?P<system>{SYSTEM_KEY})\.json"
+    rf"completed/(?:(?P<run>[1-9]\d*)/(?P<attempt>[1-9]\d*)|{LEGACY}/(?P<campaign>[0-9a-f]{{8}})|{MANUAL}/(?P<batch>{BATCH}))"
+    rf"/(?P<system>{SYSTEM_KEY})\.json"
 )
 FILE_RE = re.compile(
     rf"(?P<system>{SYSTEM_KEY})/(?:macro/\d{{8}}/(?:campaign|bb)_[0-9a-f]{{8}}|verbs/\d{{8}}/bb_[0-9a-f]{{8}})\.json"
@@ -90,8 +102,8 @@ class MarkerRejected(ValueError):
 class MarkerId:
     """Where one completed marker and its files sit in the bucket."""
 
-    run: str  # a GitHub run id, or "legacy"
-    attempt: str  # a GitHub run attempt, or a legacy campaign id
+    run: str  # a GitHub run id, "legacy" or "manual"
+    attempt: str  # a GitHub run attempt, a legacy campaign id or a manual batch
     system: str
 
     @property
@@ -103,11 +115,16 @@ class MarkerId:
         return f"runs/{self.run}/{self.attempt}/{self.system}/"
 
     @property
-    def order(self) -> tuple[int, int, str, str]:
-        """Legacy markers first, then GitHub runs in run and attempt order."""
-        if self.run == LEGACY:
-            return (0, 0, self.attempt, self.system)
-        return (int(self.run), int(self.attempt), "", self.system)
+    def github(self) -> bool:
+        """Whether a GitHub workflow run wrote this marker."""
+        return self.run not in (LEGACY, MANUAL)
+
+    @property
+    def order(self) -> tuple[int, int, int, str, str]:
+        """Legacy markers first, then GitHub runs in run and attempt order, then manual batches."""
+        if self.github:
+            return (1, int(self.run), int(self.attempt), "", self.system)
+        return (0 if self.run == LEGACY else 2, 0, 0, self.attempt, self.system)
 
 
 @dataclass(frozen=True)
@@ -216,6 +233,8 @@ def marker_id(key: str) -> MarkerId | None:
         return None
     if match["campaign"]:
         return MarkerId(LEGACY, match["campaign"], match["system"])
+    if match["batch"]:
+        return MarkerId(MANUAL, match["batch"], match["system"])
     return MarkerId(match["run"], match["attempt"], match["system"])
 
 
@@ -307,10 +326,11 @@ def receipts(state: State) -> list[tuple[MarkerId, dict]]:
 
 def active(markers: list[Marker]) -> list[Marker]:
     """The runs that count. A re-run of a GitHub job measures again, so for one run id and
-    system only the highest completed attempt stays. Legacy markers each stand alone."""
+    system only the highest completed attempt stays. A legacy marker and a manual batch each
+    stand alone: two batches are two measurements, and "manual" is not a run that they share."""
     latest: dict[tuple[str, str, str], Marker] = {}
     for marker in markers:
-        slot = (marker.id.run, marker.id.attempt if marker.id.run == LEGACY else "", marker.id.system)
+        slot = (marker.id.run, "" if marker.id.github else marker.id.attempt, marker.id.system)
         if slot not in latest or marker.id.order > latest[slot].id.order:
             latest[slot] = marker
     return sorted(latest.values(), key=lambda marker: marker.id.order)

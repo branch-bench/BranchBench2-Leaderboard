@@ -27,7 +27,9 @@ import {
   failedRuns,
   isTimedRep,
   pointKind,
+  recordedSettings,
   type Measurement,
+  type VerbAxis,
 } from './model';
 import { isBatchAxis } from './operations';
 import { statisticOf, type Statistic } from './stats';
@@ -68,10 +70,13 @@ function TimedRuns({
 /** The evidence of one branch-operation condition: its latency, how it was timed, its runs and the raw record. */
 export function BranchEvidencePanel({
   measurement,
+  grid,
   statistic,
   onClose,
 }: {
   measurement: Measurement;
+  /** The branch axes, which name the other conditions of the operation. */
+  grid: readonly VerbAxis[];
   statistic: Statistic;
   onClose: () => void;
 }) {
@@ -117,6 +122,7 @@ export function BranchEvidencePanel({
         className="facts"
         items={[
           ['Condition', conditionText(measurement)],
+          ['Recorded settings', recordedSettings(measurement, grid)],
           ['Median latency', latencyText(summary.median)],
           ['Mean latency', latencyText(summary.mean)],
           [batch ? 'Timed batches' : 'Timed runs', summary.count],

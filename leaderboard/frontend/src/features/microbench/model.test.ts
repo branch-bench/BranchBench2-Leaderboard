@@ -31,6 +31,7 @@ import {
   measurementsFor,
   paperAxes,
   pointKind,
+  recordedSettings,
   type Measurement,
   type VerbAxis,
 } from './model';
@@ -257,6 +258,52 @@ describe('engine-backed microbenchmark measurements', () => {
     const measurements = measurementsFor([record(), latest], grid);
     expect(measurements).toHaveLength(1);
     expect(measurements[0].record.source).toBe('latest.json');
+  });
+
+  it('shows the settings that a record ran with and names a row count of a data size sweep only as the default', () => {
+    const rebaseGrid: readonly VerbAxis[] = [
+      { verb: 'rebase', name: 'rows', label: 'rows changed', values: [1, 100] },
+      { verb: 'rebase', name: 'commits', label: 'commits', values: [1, 2] },
+      { verb: 'rebase', name: 'scale', label: 'data size', values: [1, 2] },
+      { verb: 'commit', name: 'rows', label: 'rows changed', values: [1, 100] },
+    ];
+    const ran = (params?: Readonly<Record<string, number>>) =>
+      measurementsFor(
+        [
+          record({
+            points: [
+              {
+                id: 'rebase:scale=1',
+                verb: 'rebase',
+                status: 'ok',
+                latency: { n: 1, p50: 0.004 },
+                params,
+              },
+            ],
+          }),
+        ],
+        rebaseGrid,
+      )[0]!;
+    expect(
+      recordedSettings(
+        ran({ scale: 1, rows: 1, commits: 1, upstream: 1 }),
+        rebaseGrid,
+      ),
+    ).toBe('rows changed: 1; commits: 1');
+    expect(
+      recordedSettings(ran({ scale: 1, rows: 100, commits: 1 }), rebaseGrid),
+    ).toBe('rows changed: 100; commits: 1');
+    expect(recordedSettings(ran(), rebaseGrid)).toBeNull();
+
+    const sweeps = PAPER_SINGLE_CLIENT_AXES.filter(
+      (axis) => axis.name === 'scale' && axis.verb !== 'branch',
+    );
+    expect(sweeps).toHaveLength(7);
+    // No number comes before the sentence that names it as the default.
+    for (const axis of sweeps)
+      expect(`${axis.shortDescription} ${axis.description}`).toMatch(
+        /^\D*The default is [^.]*\d[^.]*\. The evidence shows the recorded settings\.$/,
+      );
   });
 
   it('does not collide when two operations use the same axis name and value', () => {

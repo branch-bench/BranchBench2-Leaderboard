@@ -1,4 +1,5 @@
 import { branchModeLabel } from '../../domain/format';
+import { count } from './format';
 import {
   branchLatency,
   branchStorageMedian,
@@ -175,7 +176,7 @@ export function seriesLabel(
   const parts: string[] = [];
   if (mixedModes) parts.push(branchModeLabel(record.native_only));
   if (sameModeSystem.length > 1) {
-    parts.push(record.machine, `${record.reps} runs`);
+    parts.push(record.machine, count(record.reps, 'run'));
   }
   return parts.length
     ? `${record.system} (${parts.join(', ')})`

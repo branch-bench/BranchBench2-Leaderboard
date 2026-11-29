@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { VerbPoint, VerbRecord } from '../macrobench/types';
 import { dataOpsLanes, type DataOpsRecord } from './dataops-model';
-import { columnsFor, measurementsFor, type VerbAxis } from './model';
+import {
+  branchLatency,
+  columnsFor,
+  measurementsFor,
+  type VerbAxis,
+} from './model';
 import {
   sharedProtocolSummary,
   sweepColumnHeads,
@@ -126,6 +131,46 @@ describe('branch sweep table', () => {
       level: undefined,
       fastest: false,
     });
+  });
+
+  it('keeps a one-sample smoke beside the full run of the same system and machine, whichever is newer', () => {
+    const smoke = (started: string) =>
+      record(
+        'Alpha',
+        [
+          {
+            id: 'commit:rows=1',
+            verb: 'commit',
+            status: 'ok',
+            failed: 0,
+            latency: { n: 1, p50: 0.5 },
+            reps: [{ status: 'OK', latency: 0.5 }],
+          },
+        ],
+        { reps: 1, warmup: 0, started, source: `smoke-${started}.json` },
+      );
+    for (const started of [
+      '2026-11-24T10:00:00+00:00',
+      '2026-11-26T10:00:00+00:00',
+    ]) {
+      const { columns, rows } = sweep([
+        record('Alpha', [ok(1, 0.01)]),
+        smoke(started),
+      ]);
+      expect(sweepColumnHeads(columns).map((head) => head.meta)).toEqual([
+        'v1.0 · bench-01 · 10 runs',
+        'v1.0 · bench-01 · 1 run',
+      ]);
+      // Neither column is colored or marked fastest against the other protocol.
+      expect(rows[0]!.cells).toMatchObject([
+        { kind: 'value', level: undefined, fastest: false },
+        { kind: 'value', level: undefined, fastest: false },
+      ]);
+      const [, single] = rows[0]!.cells;
+      expect(
+        single!.kind === 'value' && branchLatency(single.subject.point),
+      ).toEqual({ samples: [0.5], count: 1, median: 0.5, mean: 0.5 });
+    }
   });
 
   it('names what tells one column from another only where the columns differ', () => {

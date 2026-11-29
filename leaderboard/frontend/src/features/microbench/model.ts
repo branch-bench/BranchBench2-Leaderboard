@@ -13,6 +13,7 @@ import {
   type BranchOperation,
   type StorageScope,
 } from './operations';
+import { conditionValue } from './format';
 import { latencySummary, type LatencySummary } from './stats';
 
 export type VerbAxis = Bootstrap['verbsGrid'][number];
@@ -207,6 +208,32 @@ export function branchStorageScope(
   const recordScope = (record as VerbRecordWithStorage).storage_scope;
   if (isStorageScope(recordScope)) return recordScope;
   return null;
+}
+
+/**
+ * The other conditions of the operation at the values that this record ran with, such as the rows a commit carried
+ * in a data size sweep. They are the parameters that the engine recorded for the point, never a default. The data
+ * size has its own fact.
+ */
+export function recordedSettings(
+  { point, operation, axis }: Measurement,
+  grid: readonly VerbAxis[],
+): string | null {
+  const params = point.params ?? {};
+  return (
+    paperAxes(grid)
+      .filter(
+        (held) =>
+          held.verb === operation &&
+          held.name !== axis.name &&
+          held.name !== 'scale' &&
+          typeof params[held.name] === 'number',
+      )
+      .map(
+        (held) => `${held.label}: ${conditionValue(held, params[held.name]!)}`,
+      )
+      .join('; ') || null
+  );
 }
 
 /** Timed repetitions that did not succeed. */

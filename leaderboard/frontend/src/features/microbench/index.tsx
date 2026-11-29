@@ -262,6 +262,7 @@ export function MicrobenchView() {
       {selected?.lane === 'branch' && (
         <BranchEvidencePanel
           measurement={selected.measurement}
+          grid={sweeps.grid}
           statistic={statistic}
           onClose={evidence.close}
         />

@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 import unittest.mock
+import uuid
 from dataclasses import dataclass, field
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from leaderboard import build_macro, import_results, verbs
 from leaderboard.connector import system_catalog, system_identity
-from leaderboard.import_results import DirectoryBucket, ImportFailed, S3Bucket, State
+from leaderboard.import_results import MANUAL, DirectoryBucket, ImportFailed, MarkerId, S3Bucket, State
 from leaderboard.test_macro import CAMPAIGN, attempt_payload, campaign_record
 from leaderboard.validate_macro import SCENARIOS, validate, validate_campaign
 from microbench.verbs.grid import BASE, VERBS, points_for_run
@@ -29,6 +30,8 @@ NEW_DB = {"system": "NewDB", "proprietary": "no", "hosted": "no", "tuned": "no",
           "requirements": "The NewDB server binary.", "credentials": []}
 OTHER_DB = {**NEW_DB, "system": "OtherDB"}
 MACHINE = "aws-alpha-t3a.xlarge-us-east-1"
+# Two manual batches. The first id sorts before the second.
+BATCH_A, BATCH_B = uuid.UUID(int=1, version=4).hex, uuid.UUID(int=(0xF << 124) | 1, version=4).hex
 
 
 def campaign_head(campaign_id: str, started: str = "2026-12-01T10:00:00+00:00", **changes) -> dict:
@@ -83,6 +86,21 @@ def hashless_verbs(meta: dict, run_id: str, *, scale: int = 1, started: str = "2
         "environment": {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30},
         **changes,
     }
+
+
+def smoke_verbs(meta: dict, run_id: str, **changes) -> dict:
+    """The one record of a manual Alpha smoke: the eight scale points at W=1, each timed once
+    with no warm-up, on one row where the standard base has 100."""
+    base = {**BASE, "rows": 1, "written": 1, "distance": 1, "upstream": 1}
+    points = points_for_run(1, None, ["scale"])
+    sample = 0.004
+    stats = {"status": "completed", "scale": 1, "reps": 1, "warmup": 0, "native_only": False,
+             "points": [{"id": point.id, "verb": point.axis.verb, "params": {**base, "scale": 1}, "status": "ok", "failed": 0,
+                         "reps": [{"timed": True, "status": "OK", "latency": sample}],
+                         "latency": {"n": 1, "p50": sample, "p10": sample, "p90": sample, "min": sample, "max": sample}}
+                        for point in points]}
+    return hashless_verbs(meta, run_id, axes=["scale"], reps=1, warmup=0, base=base,
+                          expected_points=[point.id for point in points], stats=stats, **changes)
 
 
 def relative_name(system: str, record: dict) -> str:
@@ -421,6 +439,81 @@ class Importer(unittest.TestCase):
             self.run_import()
         outcome, out = self.run_import(republish=True)
         self.assertEqual(sorted(outcome.sent), sorted(names))
+
+    def test_a_manual_batch_is_imported_from_its_own_keys_once_it_is_complete(self) -> None:
+        records = [*hashless_campaign(NEW_DB, campaign_head("1a2b3c4d")), hashless_verbs(NEW_DB, "bb_0a0a0a0a")]
+        marker = MarkerId(MANUAL, BATCH_A, "newdb")
+        self.assertEqual(import_results.marker_id(f"completed/manual/{BATCH_A}/newdb.json"), marker)
+        self.put(MANUAL, BATCH_A, "newdb", NEW_DB, records, marker=False)
+        outcome, _ = self.run_import()
+        self.assertEqual((outcome.built.campaigns, self.bucket.downloads), ([], []), "no marker, nothing is read")
+
+        missing = relative_name("newdb", records[3])
+        (self.store / marker.prefix / missing).unlink()
+        self.put(MANUAL, BATCH_A, "newdb", NEW_DB, records, withhold=(missing,))
+        outcome, _ = self.run_import()
+        self.assertEqual((outcome.built.campaigns, len(outcome.warnings)), ([], 1))
+        self.assertFalse(self.state.receipt(marker).exists(), "no receipt, so it is retried")
+
+        self.bucket.downloads.clear()
+        names = self.put(MANUAL, BATCH_A, "newdb", NEW_DB, records)
+        outcome, out = self.run_import()
+        self.assertEqual(sorted(self.bucket.downloads), sorted([marker.key, *(f"runs/manual/{BATCH_A}/newdb/{name}" for name in names)]))
+        self.assertEqual((len(outcome.built.campaigns), len(outcome.built.verbs), outcome.warnings), (1, 1, []))
+        self.assertEqual(sorted(outcome.sent), sorted(names), "the site paths are the workflow's: no batch id in them")
+        self.publish(out)
+
+        self.bucket.downloads.clear()
+        outcome, _ = self.run_import()
+        self.assertEqual((outcome.changed, self.bucket.downloads, outcome.sent), (False, [], []))
+
+    def test_manual_batches_stand_alone_beside_a_replayed_workflow_run(self) -> None:
+        """Both keys say "manual". That is where the batches are stored, not a run that a later batch repeats."""
+        self.put("9001", "1", "newdb", NEW_DB, hashless_campaign(NEW_DB, campaign_head("11111111", "2026-12-01T10:00:00+00:00")))
+        self.put("9001", "2", "newdb", NEW_DB, hashless_campaign(NEW_DB, campaign_head("22222222", "2026-12-02T10:00:00+00:00")))
+        # The batch with the higher id holds the older measurements.
+        self.put(MANUAL, BATCH_B, "newdb", NEW_DB, [*hashless_campaign(NEW_DB, campaign_head("33333333", "2026-12-03T10:00:00+00:00")),
+                                                    smoke_verbs(NEW_DB, "bb_0a0a0a03", started="2026-12-03T12:00:00+00:00")])
+        self.put(MANUAL, BATCH_A, "newdb", NEW_DB, [*hashless_campaign(NEW_DB, campaign_head("44444444", "2026-12-04T10:00:00+00:00")),
+                                                    smoke_verbs(NEW_DB, "bb_0a0a0a04", started="2026-12-04T12:00:00+00:00")])
+        outcome, _ = self.run_import()
+        self.assertEqual([campaign["campaign_id"] for campaign in outcome.built.campaigns], ["44444444", "33333333", "22222222"],
+                         "attempt 2 replaces attempt 1 of run 9001; both batches keep their campaign")
+        self.assertEqual([record["run_id"] for record in outcome.built.verbs], ["bb_0a0a0a04"],
+                         "Microbench shows the newest record of a slot by its time, not by its batch id")
+        self.assertEqual(outcome.built.macro_excluded + outcome.built.verbs_excluded, [])
+
+    def test_a_manual_key_names_a_random_uuid_as_32_lowercase_hex_digits(self) -> None:
+        for batch in (BATCH_B.upper(), str(uuid.UUID(BATCH_A)), BATCH_A[:-1], BATCH_A[:12] + "1" + BATCH_A[13:], "1"):
+            path = self.store / "completed" / "manual" / batch / "newdb.json"
+            path.parent.mkdir(parents=True)
+            path.write_text("{}")
+        outcome, _ = self.run_import()
+        self.assertEqual((len(outcome.warnings), self.bucket.downloads), (5, []))
+
+    def test_a_manual_alpha_smoke_keeps_its_own_micro_row_beside_the_full_runs(self) -> None:
+        """The smoke is one timed sample without a warm-up. It is another protocol than a full run, so it
+        neither replaces a full row nor is replaced by one, whichever of them is newer."""
+        # newdb: the smoke is the oldest record. otherdb: the smoke is the newest record.
+        for system, meta, tag, smoke_day in (("newdb", NEW_DB, "a", "01"), ("otherdb", OTHER_DB, "b", "09")):
+            # The same machine label and hardware as the smoke, with the standard 10 timed repetitions after 3 warm-ups.
+            self.put("9001", "1", system, meta, [hashless_verbs(meta, f"bb_0000000{tag}", started="2026-12-03T12:00:00+00:00")])
+            self.put(MANUAL, BATCH_B, system, meta, [hashless_verbs(meta, f"bb_1111111{tag}", started="2026-12-04T12:00:00+00:00", phase="prod")],
+                     phase="prod")
+            self.put(MANUAL, BATCH_A, system, meta, [smoke_verbs(meta, f"bb_2222222{tag}", started=f"2026-12-{smoke_day}T12:00:00+00:00")])
+        outcome, out = self.run_import()
+        self.assertEqual(outcome.built.verbs_excluded + outcome.built.macro_excluded, [],
+                         "the validator of every verbs record accepts one repetition and no warm-up")
+        self.assertEqual(outcome.built.campaigns, [], "the smoke adds no campaign and needs none")
+        rows = {(record["system"], record["phase"], record["reps"], record["warmup"]): record["run_id"] for record in outcome.built.verbs}
+        self.assertEqual(rows, {(meta["system"], *protocol): f"bb_{digit * 7}{tag}" for meta, tag in ((NEW_DB, "a"), (OTHER_DB, "b"))
+                                for digit, protocol in (("0", ("alpha", 10, 3)), ("1", ("prod", 10, 3)), ("2", ("alpha", 1, 0)))})
+        for record in outcome.built.verbs:
+            if record["reps"] == 1:
+                self.assertEqual([point["id"] for point in record["points"]], [f"{verb}:scale=1" for verb in VERBS])
+                self.assertTrue(all((point["latency"]["n"], len(point["reps"]), point["params"]["rows"]) == (1, 1, 1) for point in record["points"]),
+                                "the page keeps the one sample and the recorded one-row setting of every point")
+                self.assertTrue((out / record["source"]).is_file())
 
     def test_the_output_directory_must_be_new_or_empty(self) -> None:
         out = self.root / "busy"

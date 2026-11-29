@@ -96,6 +96,12 @@ const CONFLICTS = [0, 0.1, 0.25, 0.5, 1] as const;
 export const PARALLEL_DELETE_KS = [1, 2, 4, 8, 16, 32] as const;
 
 /**
+ * Ends the description of a data size sweep. Such a sweep holds its row counts at a default that a record can
+ * replace, so the description names the default and never states it as what every column ran.
+ */
+const RECORDED_SETTINGS = 'The evidence shows the recorded settings.';
+
+/**
  * The 20 single-client operation–condition sweeps in benchmark order.
  */
 export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
@@ -162,9 +168,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: '100 updated rows as warehouse scale W grows.',
-    description:
-      'Commits 100 uncommitted row updates as database size grows across CH-benCHmark warehouses W.',
+    shortDescription: 'Commits row updates as warehouse scale W grows.',
+    description: `Commits uncommitted row updates as database size grows across CH-benCHmark warehouses W. The default is 100 rows. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,
@@ -191,9 +196,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: '100 changed rows as warehouse scale W grows.',
-    description:
-      'Computes the row-level diff for 100 changed rows as CH-benCHmark warehouse scale W grows.',
+    shortDescription: 'Diffs changed rows as warehouse scale W grows.',
+    description: `Computes the row-level diff of changed rows as CH-benCHmark warehouse scale W grows. The default is 100 rows. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,
@@ -219,9 +223,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: '100 disjoint rows/side as warehouse scale W grows.',
-    description:
-      'Merges two diverged branches (100 disjoint rows per side) as warehouse scale W grows.',
+    shortDescription: 'Disjoint rows per side as warehouse scale W grows.',
+    description: `Merges two diverged branches with disjoint changed rows as warehouse scale W grows. The default is 100 rows per side. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,
@@ -275,9 +278,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: '100 changed rows as warehouse scale W grows.',
-    description:
-      'Replays a 1-commit branch (100 changed rows) onto an updated base as warehouse scale W grows.',
+    shortDescription: 'Replays a branch as warehouse scale W grows.',
+    description: `Replays the changed rows of a branch onto an updated base as warehouse scale W grows. The default is 1 commit of 100 rows. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,
@@ -304,9 +306,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: 'Rewinds 100 rows as warehouse scale W grows.',
-    description:
-      'Rewinds a branch head past 100 written rows as CH-benCHmark warehouse scale W grows.',
+    shortDescription: 'Rewinds written rows as warehouse scale W grows.',
+    description: `Rewinds a branch head past written rows as CH-benCHmark warehouse scale W grows. The default is 100 rows. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,
@@ -332,9 +333,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: 'Undoes 100 rows as warehouse scale W grows.',
-    description:
-      'Applies an inverse commit to undo a 100-row commit as CH-benCHmark warehouse scale W grows.',
+    shortDescription: 'Undoes a commit as warehouse scale W grows.',
+    description: `Applies an inverse commit to undo an earlier commit as CH-benCHmark warehouse scale W grows. The default is a 100-row commit. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,
@@ -346,9 +346,8 @@ export const PAPER_SINGLE_CLIENT_AXES: readonly PaperAxisMeta[] = [
     name: 'scale',
     conditionLabel: 'warehouses',
     titleLabel: 'Warehouses',
-    shortDescription: '1 commit and 100 rows as scale W grows.',
-    description:
-      'Deletes a branch holding 1 commit and 100 written rows as CH-benCHmark warehouse scale W grows.',
+    shortDescription: 'Deletes a written branch as scale W grows.',
+    description: `Deletes a branch that holds commits and written rows as CH-benCHmark warehouse scale W grows. The default is 1 commit and 100 rows. ${RECORDED_SETTINGS}`,
     family: 'scale',
     kind: 'single-client',
     defaultValues: SCALES,

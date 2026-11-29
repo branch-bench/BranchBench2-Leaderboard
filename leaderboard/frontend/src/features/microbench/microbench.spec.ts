@@ -220,7 +220,7 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await plateBtns.nth(1).click();
   await expect(page).toHaveURL(/op=commit&cond=scale/);
   await expect(sheet.locator('.micro-sweep-desc')).toContainText(
-    'Warehouses. Commits 100 uncommitted row updates',
+    'Warehouses. Commits uncommitted row updates as database size grows across CH-benCHmark warehouses W. The default is 100 rows.',
   );
   await expect(headers.nth(0)).toHaveText('Warehouses');
   await expect(table).toContainText('W = 1');
