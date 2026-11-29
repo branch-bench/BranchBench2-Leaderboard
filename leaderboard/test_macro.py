@@ -1080,9 +1080,9 @@ class ChildProcess(unittest.TestCase):
             ev_exh, _ = run_macro.read_evidence(outdir, run_id)
             self.assertEqual(ev_exh["failed_verbs"]["unexpected"], {"BRANCH": 2})
 
-            # 7. S4 schema-conflict rebases resolved by merge, S5 deploy failure under drop schema fault,
-            #    and S6 completed batch work units after same-step reset are all classified as verified;
-            #    unrecovered or mismatched Parquet sequences remain failed.
+            # 7. S4 schema-conflict rebases resolved by merge and S6 completed batch work units
+            #    after same-step reset are classified as verified; unrecovered or mismatched
+            #    Parquet sequences remain failed. OpsAgentBridge covers S5.
             c_s4 = ResultCollector(run_id=run_id, output_dir=str(outdir))
             c_s4.set_context(table_name="macrobench", table_schema="dev_agent", initial_db_size=0, seed=42)
             for b_idx, branch_ref in enumerate(("dev_1", "dev_2")):
@@ -1169,49 +1169,6 @@ class ChildProcess(unittest.TestCase):
             ev_s4_bad, _ = run_macro.read_evidence(outdir, run_id)
             self.assertEqual(ev_s4_bad["failed_verbs"]["unexpected"], {"REBASE": 4})
             self.assertEqual(validate_macro.classify(ev_s4_bad, CHILD)[0], "failed")
-
-            c_s5 = ResultCollector(run_id=run_id, output_dir=str(outdir))
-            c_s5.set_context(table_name="macrobench", table_schema="ops_agent", initial_db_size=0, seed=42)
-            c_s5.emit(
-                rslt.OpType.EXEC,
-                status=rslt.OpStatus.FAILED,
-                latency=0.01,
-                label="deploy",
-                error_message="OperationalError: (1054, \"Unknown column 'approved_by' in 'deploy_log'\")",
-                start_time=1.0,
-                end_time=1.01,
-            )
-            c_s5.emit(rslt.OpType.RESET, status=rslt.OpStatus.OK, latency=0.02, label="pitr_reset", start_time=1.1, end_time=1.12)
-            c_s5.write_to_parquet(append=False)
-            e2e_s5 = dict(e2e)
-            e2e_s5["scenario"] = "ops_agent"
-            e2e_s5["metrics"] = {"schema_fault_applied": "table,column,retype,drop", "reset_status": "OK"}
-            e2e_s5.update(c_s5.support_summary())
-            (outdir / f"{run_id}_e2e_stats.json").write_text(json.dumps(e2e_s5))
-            ev_s5, _ = run_macro.read_evidence(outdir, run_id)
-            self.assertEqual(ev_s5["failed_verbs"]["expected"], {"schema_fault_deploy": 1})
-            self.assertEqual(ev_s5["failed_verbs"]["unexpected"], {})
-            self.assertEqual(validate_macro.classify(ev_s5, CHILD), ("verified", []))
-
-            # S5 negative: unrecovered retryable connection error mentioning approved_by is not swallowed
-            c_s5_bad = ResultCollector(run_id=run_id, output_dir=str(outdir))
-            c_s5_bad.set_context(table_name="macrobench", table_schema="ops_agent", initial_db_size=0, seed=42)
-            c_s5_bad.emit(
-                rslt.OpType.EXEC,
-                status=rslt.OpStatus.FAILED,
-                latency=0.01,
-                label="deploy",
-                error_message="OperationalError: server closed the connection unexpectedly while reading unknown column approved_by",
-                start_time=1.0,
-                end_time=1.01,
-            )
-            c_s5_bad.write_to_parquet(append=False)
-            e2e_s5_bad = dict(e2e_s5)
-            e2e_s5_bad.update(c_s5_bad.support_summary())
-            (outdir / f"{run_id}_e2e_stats.json").write_text(json.dumps(e2e_s5_bad))
-            ev_s5_bad, _ = run_macro.read_evidence(outdir, run_id)
-            self.assertEqual(ev_s5_bad["failed_verbs"]["unexpected"], {"deploy": 1})
-            self.assertEqual(validate_macro.classify(ev_s5_bad, CHILD)[0], "failed")
 
             c_s6 = ResultCollector(run_id=run_id, output_dir=str(outdir))
             c_s6.set_context(table_name="macrobench", table_schema="data_agent", initial_db_size=0, seed=42)
@@ -1321,6 +1278,93 @@ class ChildProcess(unittest.TestCase):
         built, excluded = build_macro.build(board)
         self.assertEqual(excluded, [])
         self.assertEqual({c["campaign_id"] for c in built}, {"1111aaaa", "2222bbbb"})
+
+
+
+MISSING_COLUMN = "OperationalError: (1054, \"Unknown column 'approved_by' in 'deploy_log'\")"
+DROP_COLUMN = "ALTER TABLE deploy_log DROP COLUMN approved_by"
+
+
+class OpsAgentBridge(unittest.TestCase):
+    """S5 routine deploys that fail on the column the injected fault dropped: expected
+    inside the incident that dropped it, a failure everywhere else."""
+
+    def bridged(self, rows: list[dict]) -> dict:
+        """The evidence run_macro reads for an ops_agent attempt whose Parquet holds ``rows``."""
+        from dblib.result_collector import ResultCollector
+        import dblib.result_pb2 as rslt
+
+        run_id = "bb_0123abcd"
+        with tempfile.TemporaryDirectory() as folder:
+            collector = ResultCollector(run_id=run_id, output_dir=folder)
+            collector.set_context(table_name="macrobench", table_schema="ops_agent", initial_db_size=0, seed=42)
+            for index, row in enumerate(rows):
+                collector.emit(getattr(rslt.OpType, row["op"]), status=getattr(rslt.OpStatus, row.get("status", "OK")),
+                               latency=0.01, start_time=1.0 + index, end_time=1.01 + index, label=row["label"],
+                               sql_query=row.get("sql", ""), error_message=row.get("error", ""))
+            collector.write_to_parquet(append=False)
+            # The engine reports the drop as applied for the whole run, whichever rows failed.
+            raw = good_evidence(run_id=run_id, scenario="ops_agent",
+                                metrics={"schema_fault_applied": "table,column,retype,drop", "reset_status": "OK", "incidents": 1})
+            del raw["failed_verbs"]
+            raw.update(collector.support_summary())
+            (Path(folder) / f"{run_id}_e2e_stats.json").write_text(json.dumps(raw))
+            evidence, problems = run_macro.read_evidence(Path(folder), run_id)
+        self.assertEqual(problems, [])
+        return evidence
+
+    @staticmethod
+    def bad_deploy(drop_status: str = "OK") -> list[dict]:
+        return [{"op": "EXEC", "label": "bad_deploy"},
+                {"op": "EXEC", "label": "bad_deploy_ddl", "sql": "ALTER TABLE deploy_log ADD COLUMN rollout_pct INT"},
+                {"op": "EXEC", "label": "bad_deploy_ddl", "sql": DROP_COLUMN, "status": drop_status,
+                 "error": "" if drop_status == "OK" else "ProgrammingError: DROP COLUMN is not supported"}]
+
+    @staticmethod
+    def deploy(error: str | None = MISSING_COLUMN) -> dict:
+        return {"op": "EXEC", "label": "deploy"} if error is None else {"op": "EXEC", "label": "deploy", "status": "FAILED", "error": error}
+
+    RESET = {"op": "RESET", "label": "pitr_reset"}
+
+    def test_every_routine_deploy_between_the_dropped_column_and_the_reset_is_expected(self):
+        # The full preset schedules seven routine deploys after its bad deploy.
+        evidence = self.bridged([self.deploy(None), *self.bad_deploy(), *[self.deploy()] * 7, self.RESET, self.deploy(None)])
+        self.assertEqual(evidence["failed_verbs"], {"expected": {"schema_fault_deploy": 7}, "unexpected": {}})
+        self.assertEqual(classify(evidence, CHILD), ("verified", []))
+
+    def test_each_incident_opens_and_closes_its_own_window(self):
+        incident = [self.deploy(None), *self.bad_deploy(), self.deploy(), self.deploy(), self.RESET]
+        evidence = self.bridged(incident * 2)
+        self.assertEqual(evidence["failed_verbs"], {"expected": {"schema_fault_deploy": 4}, "unexpected": {}})
+
+    def test_the_same_error_outside_the_incident_window_is_a_failure(self):
+        cases = {
+            "before the bad deploy": [self.deploy(), *self.bad_deploy(), self.RESET],
+            "after the reset restored the schema": [*self.bad_deploy(), self.RESET, self.deploy()],
+            "after a reset that failed": [*self.bad_deploy(), {**self.RESET, "status": "FAILED", "error": "reset refused"}, self.deploy()],
+            "when the drop was never applied": [*self.bad_deploy(drop_status="FAILED"), self.deploy(), self.RESET],
+            "with no bad deploy at all": [self.deploy()],
+        }
+        for name, rows in cases.items():
+            with self.subTest(name):
+                evidence = self.bridged(rows)
+                self.assertEqual(evidence["failed_verbs"]["unexpected"].get("deploy"), 1)
+                self.assertNotIn("schema_fault_deploy", evidence["failed_verbs"]["expected"])
+                self.assertEqual(classify(evidence, CHILD)[0], "failed")
+
+    def test_an_unrelated_deploy_failure_inside_the_window_is_a_failure(self):
+        unrelated = {
+            "another column": "OperationalError: (1054, \"Unknown column 'note' in 'deploy_log'\")",
+            "a duplicate key": "IntegrityError: (1062, \"Duplicate entry '465' for key 'PRIMARY'\") approved_by",
+            "a dropped connection": "OperationalError: server closed the connection unexpectedly while reading unknown column approved_by",
+        }
+        for name, error in unrelated.items():
+            with self.subTest(name):
+                evidence = self.bridged([*self.bad_deploy(), self.deploy(), self.deploy(error), self.RESET])
+                self.assertEqual(evidence["failed_verbs"], {"expected": {"schema_fault_deploy": 1}, "unexpected": {"deploy": 1}})
+                status, reasons = classify(evidence, CHILD)
+                self.assertEqual(status, "failed")
+                self.assertIn("unexplained failed operations: deploy ×1", reasons)
 
 
 if __name__ == "__main__":

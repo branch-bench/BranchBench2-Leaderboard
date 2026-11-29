@@ -183,9 +183,10 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
         and int(metrics.get("schema_conflict_rebases", resolved_schema_conflicts) or 0) == resolved_schema_conflicts
         and int(metrics.get("rebase_failed", 0) or 0) <= resolved_schema_conflicts
     )
-    schema_fault_drop = scenario_key == "ops_agent" and (
-        "drop" in str(metrics.get("schema_fault_applied") or "").split(",")
-    )
+    # S5: the bad deploy drops deploy_log.approved_by, so every routine deploy of
+    # the same incident fails on that column until the reset. The window opens at
+    # the row that applied the drop and closes at the incident's reset.
+    schema_fault_open = False
 
     ok_latency: dict[str, float] = {}
     pq_counts: dict[str, dict[str, int]] = {}
@@ -224,6 +225,7 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
                     "latency",
                     "error_message",
                     "commit_ref_fallback",
+                    "sql_query",
                 )
                 if c in avail
             ]
@@ -239,6 +241,7 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
                     lat_col = cols.get("latency") or [0.0] * n_rows
                     err_col = cols.get("error_message") or [""] * n_rows
                     fb_col = cols.get("commit_ref_fallback") or [False] * n_rows
+                    sql_col = cols.get("sql_query") or [""] * n_rows
                     for i in range(n_rows):
                         total_pq_rows += 1
                         tid = int(t_col[i]) if t_col[i] is not None else 0
@@ -267,6 +270,17 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
 
                         if fb:
                             fallback_count += 1
+
+                        if scenario_key == "ops_agent":
+                            if (
+                                op == "EXEC"
+                                and lbl == "bad_deploy_ddl"
+                                and st == "OK"
+                                and "drop column approved_by" in str(sql_col[i] or "").lower()
+                            ):
+                                schema_fault_open = True
+                            elif op == "RESET" and lbl == "pitr_reset":
+                                schema_fault_open = False
 
                         if lbl in ("spine", "spine_update") and op == "EXEC":
                             pq_spine_attempted += 1
@@ -369,8 +383,7 @@ def enrich_e2e_stats(raw: dict, outdir: Path, run_id: str) -> dict:
                             if (
                                 op == "EXEC"
                                 and lbl == "deploy"
-                                and schema_fault_drop
-                                and expected_failed.get("schema_fault_deploy", 0) == 0
+                                and schema_fault_open
                                 and "approved_by" in err.lower()
                                 and any(
                                     tok in err.lower()
