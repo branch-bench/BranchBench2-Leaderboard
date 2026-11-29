@@ -1,4 +1,4 @@
-name: Prod benchmark
+name: Benchmark
 
 on:
   schedule:
@@ -103,7 +103,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: prod-benchmark
+  group: benchmark
   cancel-in-progress: false
 
 jobs:

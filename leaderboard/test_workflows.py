@@ -25,8 +25,8 @@ class Workflows(unittest.TestCase):
         engine = next(package for package in lock["package"] if package["name"] == "db-fork")
         self.assertEqual(engine["source"]["git"], f"{url}?rev={revision}#{revision}")
 
-    def test_prod_benchmark_follows_engine_main_on_the_controller(self) -> None:
-        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "prod-benchmark.yml").read_text()
+    def test_benchmark_follows_engine_main_on_the_controller(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "benchmark.yml").read_text()
         self.assertIn("schedule:", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("pull_request:", workflow)
@@ -51,8 +51,8 @@ class Workflows(unittest.TestCase):
         self.assertIn("if-no-files-found: error", workflow)
         self.assertNotIn("pull_request_target:", workflow)
 
-    def test_a_manual_prod_run_selects_tier_scale_condition_mode_and_deadline(self) -> None:
-        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "prod-benchmark.yml").read_text()
+    def test_a_manual_benchmark_run_selects_tier_scale_condition_mode_and_deadline(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "benchmark.yml").read_text()
         inputs = workflow.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
         for name in (
             "tier",
@@ -183,8 +183,8 @@ class Workflows(unittest.TestCase):
             )
             self.assertNotEqual(bad_res.returncode, 0)
 
-    def test_prod_benchmark_runs_an_engine_pr_only_on_a_maintainer_request(self) -> None:
-        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "prod-benchmark.yml").read_text()
+    def test_benchmark_runs_an_engine_pr_only_on_a_maintainer_request(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "benchmark.yml").read_text()
         step = workflow.split("        id: pr\n", 1)[1].split("      - name:", 1)[0]
         self.assertTrue(step.startswith("        if: inputs.engine_pr != ''\n"),
                         "a scheduled poll never runs unreviewed PR code")
@@ -196,12 +196,12 @@ class Workflows(unittest.TestCase):
             text = path.read_text().lower()
             for word in ("bitwarden", "bw-", "bwsecret", "dots-bin", "keychain"):
                 self.assertNotIn(word, text, f"{path.name} depends on one maintainer's secret store")
-        benchmark = (directory / "prod-benchmark.yml").read_text()
+        benchmark = (directory / "benchmark.yml").read_text()
         self.assertEqual(benchmark.count("ENGINE_GITHUB_TOKEN: ${{ secrets.ENGINE_GITHUB_TOKEN }}"), 2,
                          "the steps that select a PR and report its status")
 
-    def test_prod_benchmark_publishes_data_through_the_frontend_runner(self) -> None:
-        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "prod-benchmark.yml").read_text()
+    def test_benchmark_publishes_data_through_the_frontend_runner(self) -> None:
+        workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "benchmark.yml").read_text()
         handoff, publish = workflow.split("\n  publish:\n", 1)
         self.assertIn("if: always() && steps.benchmark.outcome != 'skipped' && steps.pr.outputs.sha == ''", handoff,
                       "engine PR measurements never reach the published prod site")
