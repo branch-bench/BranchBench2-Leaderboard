@@ -2316,7 +2316,7 @@ class AwsAlphaLifecycle(Board):
                 "PublicIpAddress": "198.51.100.80",
                 "SecurityGroups": [{"GroupId": "sg-frontend"}],
                 "Tags": [
-                    {"Key": "Name", "Value": "ai-forking-ik2619-alpha-frontend"},
+                    {"Key": "Name", "Value": "ai-forking-ik2619-prod-frontend"},
                     {"Key": "project", "Value": "ai-forking"},
                     {"Key": "billing-tag1", "Value": "ik2619"},
                 ],
@@ -2366,7 +2366,7 @@ class AwsAlphaLifecycle(Board):
                 "PublicIpAddress": "198.51.100.80",
                 "SecurityGroups": [{"GroupId": "sg-frontend"}],
                 "Tags": [
-                    {"Key": "Name", "Value": "ai-forking-ik2619-alpha-frontend"},
+                    {"Key": "Name", "Value": "ai-forking-ik2619-prod-frontend"},
                     {"Key": "project", "Value": "ai-forking"},
                     {"Key": "billing-tag1", "Value": "ik2619"},
                 ],

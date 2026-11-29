@@ -1687,7 +1687,7 @@ def publish_alpha_frontend(
     if missing:
         raise AlphaError(f"alpha site is not assembled: missing {', '.join(map(str, missing))}")
 
-    frontend_name = identity.resource_name("alpha-frontend")
+    frontend_name = identity.resource_name("prod-frontend")
     response = aws.call_json([
         "ec2", "describe-instances", "--filters",
         f"Name=tag:Name,Values={frontend_name}",
@@ -1739,9 +1739,9 @@ def publish_alpha_frontend(
                 "--tag-specifications",
                 tag_spec(
                     "security-group-rule",
-                    "branchbench-alpha-frontend",
+                    "branchbench-prod-frontend",
                     identity,
-                    identity.resource_name("alpha-frontend-ssh"),
+                    identity.resource_name("prod-frontend-ssh"),
                 ),
             ])
             created_rules = created.get("SecurityGroupRules") or []
@@ -1750,7 +1750,7 @@ def publish_alpha_frontend(
                 raise AlphaError("AWS did not return the temporary frontend SSH rule ID")
 
         runs_dir.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(prefix="alpha-frontend-files-", dir=runs_dir)
+        fd, temp_name = tempfile.mkstemp(prefix="prod-frontend-files-", dir=runs_dir)
         filelist_path = Path(temp_name)
         with os.fdopen(fd, "w", encoding="utf-8") as filelist:
             for path in relative_paths:

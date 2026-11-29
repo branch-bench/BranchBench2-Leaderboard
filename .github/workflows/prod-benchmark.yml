@@ -1,10 +1,18 @@
-name: Alpha benchmark
+name: Prod benchmark
 
 on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
+      tier:
+        description: Hardware and workload tier (alpha = cheap t3a.xlarge mini smoke; prod = c8i.4xlarge 500 GiB full). Scheduled PR merges read repo var BENCHMARK_TIER.
+        required: true
+        default: alpha
+        type: choice
+        options:
+          - alpha
+          - prod
       systems:
         description: Comma-separated systems to rerun at the current pin. Empty follows engine main.
         required: false
@@ -23,7 +31,7 @@ on:
         required: false
         type: string
       scales:
-        description: Comma-separated warehouse scales of the micro lane. Empty runs 1, 2, 4 and 8.
+        description: Comma-separated warehouse scales of the micro lane. Empty follows the tier default (1 for alpha; 1,2,4,8 for prod).
         required: false
         type: string
       verbs:
@@ -31,32 +39,34 @@ on:
         required: false
         type: string
       axes:
-        description: Comma-separated condition axes of the micro lane. Empty runs every axis.
+        description: Comma-separated condition axes of the micro lane. Empty follows the tier default (scale for alpha; all axes for prod).
         required: false
         type: string
       macro_mode:
-        description: Macro campaigns for manual system runs.
+        description: Macro campaigns for manual runs (auto follows tier default; simulation for alpha, both for prod).
         required: true
-        default: simulation
+        default: auto
         type: choice
         options:
+          - auto
           - simulation
           - native-only
           - both
       preset:
-        description: Macrobench preset for manual system runs (mini for smoke, full for ranked Prod).
+        description: Macrobench preset (auto follows tier default; mini for alpha, full for prod).
         required: true
-        default: mini
+        default: auto
         type: choice
         options:
+          - auto
           - mini
           - full
       instance_type:
-        description: EC2 worker instance type for manual runs (empty keeps t3a.xlarge; use c8i.4xlarge for Prod).
+        description: Optional EC2 worker instance type override (empty follows tier default).
         required: false
         type: string
       max_parallel:
-        description: Maximum concurrent EC2 workers when multiple systems are selected (empty keeps 1).
+        description: Maximum concurrent isolated EC2 workers (empty follows tier default of 6).
         required: false
         type: string
       root_gb:
@@ -64,15 +74,15 @@ on:
         required: false
         type: string
       data_gb:
-        description: Dedicated gp3 XFS data volume size in GiB at /mnt/nvme (empty keeps 500; 0 uses root loopback).
+        description: Dedicated gp3 XFS data volume size in GiB at /mnt/nvme (empty follows tier default; 64 for alpha, 500 for prod).
         required: false
         type: string
       ami_id:
-        description: Explicit Ubuntu 24.04 x86_64 AMI ID for manual runs (empty resolves via SSM).
+        description: Explicit Ubuntu 24.04 x86_64 AMI ID for manual runs (empty resolves via EC2/SSM).
         required: false
         type: string
       batch_deadline_min:
-        description: Batch wall-clock deadline in minutes for manual runs (empty keeps 300).
+        description: Batch wall-clock deadline in minutes (empty follows tier default; 300 for alpha, 600 for prod).
         required: false
         type: string
       micro_deadline_min:
@@ -80,7 +90,7 @@ on:
         required: false
         type: string
       macro_deadline_min:
-        description: Deadline in minutes of one macro workflow. Empty keeps the preset default.
+        description: Deadline in minutes of one macro workflow (empty follows tier default; 120 for prod).
         required: false
         type: string
       resume:
@@ -93,11 +103,11 @@ permissions:
   contents: write
 
 concurrency:
-  group: alpha-benchmark
+  group: prod-benchmark
   cancel-in-progress: false
 
 jobs:
-  alpha:
+  benchmark:
     runs-on: [self-hosted, branchbench-controller]
     timeout-minutes: 720
     env:
@@ -161,55 +171,103 @@ jobs:
           fi
           echo "systems=$SYSTEMS" >> "$GITHUB_OUTPUT"
 
-      - name: Run the selected lanes on a fresh alpha worker
+      - name: Run the selected lanes on isolated AWS worker(s)
         id: benchmark
         if: steps.pr.outputs.systems != '' || steps.select.outputs.systems != ''
         env:
+          # Manual dispatch picks inputs.tier; scheduled PR-merge runs read repository variable BENCHMARK_TIER (default alpha).
+          BENCHMARK_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || vars.BENCHMARK_TIER || 'alpha' }}
           BENCHMARK_LANE: ${{ steps.pr.outputs.number != '' && 'all' || inputs.lane || 'all' }}
           BENCHMARK_SYSTEMS: ${{ steps.pr.outputs.systems || steps.select.outputs.systems }}
           ENGINE_COMMIT: ${{ steps.pr.outputs.sha }}
           BENCHMARK_MACHINE: ${{ steps.pr.outputs.machine }}
-          # A selection applies to a manual system run. A scheduled or engine PR run keeps every default.
-          BENCHMARK_PRESET: ${{ steps.pr.outputs.number == '' && inputs.preset || 'mini' }}
+          # Manual overrides apply to non-PR runs; scheduled and engine PR runs follow BENCHMARK_TIER defaults.
+          BENCHMARK_PRESET: ${{ steps.pr.outputs.number == '' && inputs.preset || 'auto' }}
+          BENCHMARK_MACRO_MODE: ${{ steps.pr.outputs.number == '' && inputs.macro_mode || 'auto' }}
           BENCHMARK_INSTANCE_TYPE: ${{ steps.pr.outputs.number == '' && inputs.instance_type || '' }}
           BENCHMARK_MAX_PARALLEL: ${{ steps.pr.outputs.number == '' && inputs.max_parallel || '' }}
           BENCHMARK_ROOT_GB: ${{ steps.pr.outputs.number == '' && inputs.root_gb || '' }}
           BENCHMARK_DATA_GB: ${{ steps.pr.outputs.number == '' && inputs.data_gb || '' }}
           BENCHMARK_AMI_ID: ${{ steps.pr.outputs.number == '' && inputs.ami_id || '' }}
-          BENCHMARK_BATCH_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.batch_deadline_min || '300' }}
+          BENCHMARK_BATCH_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.batch_deadline_min || '' }}
           BENCHMARK_SCALES: ${{ steps.pr.outputs.number == '' && inputs.scales || '' }}
           BENCHMARK_VERBS: ${{ steps.pr.outputs.number == '' && inputs.verbs || '' }}
           BENCHMARK_AXES: ${{ steps.pr.outputs.number == '' && inputs.axes || '' }}
-          BENCHMARK_MACRO_MODE: ${{ steps.pr.outputs.number == '' && inputs.macro_mode || 'simulation' }}
           BENCHMARK_MICRO_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.micro_deadline_min || '' }}
           BENCHMARK_MACRO_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.macro_deadline_min || '' }}
           BENCHMARK_RESUME: ${{ steps.pr.outputs.number == '' && inputs.resume && 'true' || 'false' }}
         run: |
           uv sync --frozen
-          selection=(--macro-mode "$BENCHMARK_MACRO_MODE")
-          [ -z "$BENCHMARK_INSTANCE_TYPE" ] || selection+=(--instance-type "$BENCHMARK_INSTANCE_TYPE")
-          [ -z "$BENCHMARK_MAX_PARALLEL" ] || selection+=(--max-parallel "$BENCHMARK_MAX_PARALLEL")
+          case "$BENCHMARK_TIER" in
+            alpha)
+              default_instance="t3a.xlarge"
+              default_preset="mini"
+              default_macro_mode="simulation"
+              default_data_gb="64"
+              default_scales="1"
+              default_axes="scale"
+              default_macro_deadline=""
+              default_batch_deadline="300"
+              default_max_parallel="6"
+              ;;
+            prod)
+              default_instance="c8i.4xlarge"
+              default_preset="full"
+              default_macro_mode="both"
+              default_data_gb="500"
+              default_scales=""
+              default_axes=""
+              default_macro_deadline="120"
+              default_batch_deadline="600"
+              default_max_parallel="6"
+              ;;
+            *)
+              echo "BENCHMARK_TIER must be 'alpha' or 'prod', got '$BENCHMARK_TIER'" >&2
+              exit 1
+              ;;
+          esac
+          preset="$BENCHMARK_PRESET"
+          [ "$preset" != "auto" ] && [ -n "$preset" ] || preset="$default_preset"
+          macro_mode="$BENCHMARK_MACRO_MODE"
+          [ "$macro_mode" != "auto" ] && [ -n "$macro_mode" ] || macro_mode="$default_macro_mode"
+          instance_type="${BENCHMARK_INSTANCE_TYPE:-$default_instance}"
+          data_gb="${BENCHMARK_DATA_GB:-$default_data_gb}"
+          max_parallel="${BENCHMARK_MAX_PARALLEL:-$default_max_parallel}"
+          batch_deadline="${BENCHMARK_BATCH_DEADLINE:-$default_batch_deadline}"
+          macro_deadline="${BENCHMARK_MACRO_DEADLINE:-$default_macro_deadline}"
+          if [ -n "$BENCHMARK_SCALES" ] || [ -n "$BENCHMARK_VERBS" ] || [ -n "$BENCHMARK_AXES" ]; then
+            scales="$BENCHMARK_SCALES"
+            axes="$BENCHMARK_AXES"
+          else
+            scales="$default_scales"
+            axes="$default_axes"
+          fi
+          selection=(
+            --instance-type "$instance_type"
+            --data-gb "$data_gb"
+            --max-parallel "$max_parallel"
+            --macro-mode "$macro_mode"
+          )
           [ -z "$BENCHMARK_ROOT_GB" ] || selection+=(--root-gb "$BENCHMARK_ROOT_GB")
-          [ -z "$BENCHMARK_DATA_GB" ] || selection+=(--data-gb "$BENCHMARK_DATA_GB")
           [ -z "$BENCHMARK_AMI_ID" ] || selection+=(--ami-id "$BENCHMARK_AMI_ID")
-          [ -z "$BENCHMARK_SCALES" ] || selection+=(--scales "$BENCHMARK_SCALES")
+          [ -z "$scales" ] || selection+=(--scales "$scales")
           [ -z "$BENCHMARK_VERBS" ] || selection+=(--verbs "$BENCHMARK_VERBS")
-          [ -z "$BENCHMARK_AXES" ] || selection+=(--axes "$BENCHMARK_AXES")
+          [ -z "$axes" ] || selection+=(--axes "$axes")
           [ -z "$BENCHMARK_MICRO_DEADLINE" ] || selection+=(--micro-deadline-min "$BENCHMARK_MICRO_DEADLINE")
-          [ -z "$BENCHMARK_MACRO_DEADLINE" ] || selection+=(--macro-deadline-min "$BENCHMARK_MACRO_DEADLINE")
+          [ -z "$macro_deadline" ] || selection+=(--macro-deadline-min "$macro_deadline")
           [ "$BENCHMARK_RESUME" != true ] || selection+=(--resume)
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
-            --systems "$BENCHMARK_SYSTEMS" --preset "$BENCHMARK_PRESET" --lane "$BENCHMARK_LANE" --batch-deadline-min "$BENCHMARK_BATCH_DEADLINE" \
+            --systems "$BENCHMARK_SYSTEMS" --preset "$preset" --lane "$BENCHMARK_LANE" --batch-deadline-min "$batch_deadline" \
             --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE" "${selection[@]}"
 
-      - name: Hand the generated alpha data to the frontend runner
+      - name: Hand the generated leaderboard data to the prod frontend runner
         id: data
         if: always() && steps.benchmark.outcome != 'skipped' && steps.pr.outputs.sha == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: alpha-data
+          name: prod-data
           path: |
             leaderboard/.site/alpha/data.js
             leaderboard/.site/alpha/macro-data.js
@@ -246,21 +304,21 @@ jobs:
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" --keep-bucket --keep-local-site
 
   publish:
-    needs: alpha
-    if: always() && needs.alpha.outputs.data == 'success'
-    runs-on: [self-hosted, branchbench-alpha-frontend]
+    needs: benchmark
+    if: always() && needs.benchmark.outputs.data == 'success'
+    runs-on: [self-hosted, branchbench-prod-frontend]
     timeout-minutes: 10
     permissions: {}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: alpha-data
-          path: ${{ runner.temp }}/alpha-data
+          name: prod-data
+          path: ${{ runner.temp }}/prod-data
 
       - name: Publish the generated data to nginx
         env:
-          ALPHA_DATA: ${{ runner.temp }}/alpha-data
+          PROD_DATA: ${{ runner.temp }}/prod-data
         run: |
-          test -f "$ALPHA_DATA/data.js"
-          cp -a "$ALPHA_DATA/." /var/www/html/
+          test -f "$PROD_DATA/data.js"
+          cp -a "$PROD_DATA/." /var/www/html/
           curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1/data.js
