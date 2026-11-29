@@ -393,8 +393,8 @@ def run(
         missing_keys = [key for key in meta["credentials"] if not os.environ.get(key)]
         if missing_keys:
             raise RunError(f"{system} requires {', '.join(missing_keys)} in the environment")
-    if server.needs_psql and shutil.which("psql") is None:
-        raise RunError("psql is not on PATH")
+        if server.needs_psql and shutil.which("psql") is None:
+            raise RunError("psql is not on PATH")
     snapshot = runtime.source_snapshot(run_macro.CODE_PATHS)
     if snapshot["status"].strip():
         raise RunError("the working tree has uncommitted changes; commit them first")
@@ -429,6 +429,8 @@ def run(
                         runtime.start_server(sysdir, child_env)
                     finally:
                         started_here = run_macro.pid_file(system).exists()
+                    if server.needs_psql and shutil.which("psql") is None:
+                        raise RunError("psql is not on PATH")
                 version = server.version()
                 if (leftover := run_macro.verified_cleanup(system, server))["status"] != "verified":
                     raise RunError(f"cannot delete what an earlier run left behind: {leftover['detail']}")

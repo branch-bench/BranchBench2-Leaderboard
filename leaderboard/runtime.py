@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.metadata
 import json
 import os
@@ -39,6 +40,7 @@ CODE_PATHS = [
 ENGINE = "db-fork"
 SCRIPT_TIMEOUT = 900
 VENDOR_TIMEOUT = 1200
+READY_TIMEOUT = 180
 STOP_TIMEOUT = 60
 
 
@@ -157,12 +159,15 @@ def lifecycle(sysdir: Path, step: str, env: dict[str, str]) -> bool:
 
 
 def start_server(sysdir: Path, env: dict[str, str]) -> None:
-    if not (lifecycle(sysdir, "install", env) and lifecycle(sysdir, "start", env)):
+    if not lifecycle(sysdir, "install", env):
         raise RunError(f"{sysdir.name}: install or start failed")
-    deadline = time.monotonic() + 60
+    importlib.invalidate_caches()
+    if not lifecycle(sysdir, "start", env):
+        raise RunError(f"{sysdir.name}: install or start failed")
+    deadline = time.monotonic() + READY_TIMEOUT
     while not lifecycle(sysdir, "check", env):
         if time.monotonic() > deadline:
-            raise RunError(f"{sysdir.name}: server failed its check for 60 s")
+            raise RunError(f"{sysdir.name}: server failed its check for {READY_TIMEOUT} s")
         time.sleep(0.5)
 
 

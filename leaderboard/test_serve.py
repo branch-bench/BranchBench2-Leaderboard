@@ -149,6 +149,7 @@ class Launcher(unittest.TestCase):
                 self.assertEqual(request(f"/{board.smoke}")[0], 200 if non_prod else 404, "a smoke campaign is never served by production")
                 self.assertEqual(request(f"/{board.smoke_attempt}")[0], 200 if non_prod else 404)
                 self.assertEqual(request(f"/{board.unpublished}")[0], 200 if non_prod else 404, "a valid result the manifest does not name is not downloadable in production")
+                self.assertEqual(request(f"/{board.local_only}")[0], 200 if local else 404, "a local single-host record stays in local development and never enters alpha or prod")
                 self.assertEqual(request(f"/{board.published}")[0], 200, "the published record is downloadable in all phases")
                 self.assertEqual(request(f"/{board.published_campaign}")[0], 200)
                 self.assertEqual(request(f"/{board.published_attempt}")[0], 200)
@@ -174,13 +175,15 @@ def scratch_board() -> Board:
     """A board with selected and unselected BranchBench2 records."""
     b = Board()
     b.setUp()
-    b.write(b.payload())
+    b.write(b.payload(execution_profile="economic_single_vm"))
     b.published = "dolt/verbs/20260930/bb_0123abcd.json"
-    b.write(b.payload(system="dolt_mysql"), system="dolt_mysql")
+    b.write(b.payload(system="dolt_mysql", execution_profile="economic_single_vm"), system="dolt_mysql")
     b.unpublished = "dolt_mysql/verbs/20260930/bb_0123abcd.json"
-    b.published_campaign = b.write_campaign(dict(FULL))
+    b.write(b.payload(run_id="bb_10ca1001", date="2026-10-01", machine="mac-dev", execution_profile="local_single_host"), day_dir="20261001")
+    b.local_only = "dolt/verbs/20261001/bb_10ca1001.json"
+    b.published_campaign = b.write_campaign(dict(FULL), execution_profile="economic_single_vm")
     b.published_attempt = "dolt_mysql/macro/20261011/bb_10000000.json"
-    b.smoke = b.write_campaign({**FULL, "preset": "mini", "id": "0000a1ff", "started": "2026-10-12T10:00:00+00:00"}, "2")
+    b.smoke = b.write_campaign({**FULL, "preset": "mini", "id": "0000a1ff", "started": "2026-10-12T10:00:00+00:00"}, "2", execution_profile="economic_single_vm")
     b.smoke_attempt = "dolt_mysql/macro/20261012/bb_20000000.json"
     b.publish({"verbs": [b.published], "macro": [b.published_campaign]})
     return b

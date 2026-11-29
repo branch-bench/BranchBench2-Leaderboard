@@ -691,8 +691,8 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
         missing_keys = [key for key in meta["credentials"] if not os.environ.get(key)]
         if missing_keys:
             raise RunError(f"{system} requires {', '.join(missing_keys)} in the environment")
-    if server.needs_psql and shutil.which("psql") is None:
-        raise RunError("psql is not on PATH")
+        if server.needs_psql and shutil.which("psql") is None:
+            raise RunError("psql is not on PATH")
     for key in keys:
         if not config_path(key, preset).is_file():
             raise RunError(f"no {preset} preset for {key}")
@@ -734,6 +734,8 @@ def run(system: str, preset: str, keys: list[str], machine: str, out: Path, dead
                     runtime.start_server(sysdir, child_env)
                 finally:  # start may have launched the server and then failed its check
                     record["server"]["started_here"] = pid_file(system).exists()
+                if server.needs_psql and shutil.which("psql") is None:
+                    raise RunError("psql is not on PATH")
             record["version"] = server.version()
             for key in keys:
                 _, payload = attempt(system, server, key, campaign, snapshot, env, deadline_min, out, identity,

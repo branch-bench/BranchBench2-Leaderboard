@@ -63,6 +63,18 @@ on:
         description: Root EBS volume size in GiB for manual runs (empty keeps 64).
         required: false
         type: string
+      data_gb:
+        description: Dedicated gp3 XFS data volume size in GiB at /mnt/nvme (empty keeps 500; 0 uses root loopback).
+        required: false
+        type: string
+      ami_id:
+        description: Explicit Ubuntu 24.04 x86_64 AMI ID for manual runs (empty resolves via SSM).
+        required: false
+        type: string
+      batch_deadline_min:
+        description: Batch wall-clock deadline in minutes for manual runs (empty keeps 300).
+        required: false
+        type: string
       micro_deadline_min:
         description: Deadline in minutes of one micro run. Empty keeps 180.
         required: false
@@ -87,7 +99,7 @@ concurrency:
 jobs:
   alpha:
     runs-on: [self-hosted, branchbench-controller]
-    timeout-minutes: 360
+    timeout-minutes: 720
     env:
       AWS_PROFILE: daplab
       AWS_REGION: us-east-1
@@ -162,6 +174,9 @@ jobs:
           BENCHMARK_INSTANCE_TYPE: ${{ steps.pr.outputs.number == '' && inputs.instance_type || '' }}
           BENCHMARK_MAX_PARALLEL: ${{ steps.pr.outputs.number == '' && inputs.max_parallel || '' }}
           BENCHMARK_ROOT_GB: ${{ steps.pr.outputs.number == '' && inputs.root_gb || '' }}
+          BENCHMARK_DATA_GB: ${{ steps.pr.outputs.number == '' && inputs.data_gb || '' }}
+          BENCHMARK_AMI_ID: ${{ steps.pr.outputs.number == '' && inputs.ami_id || '' }}
+          BENCHMARK_BATCH_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.batch_deadline_min || '300' }}
           BENCHMARK_SCALES: ${{ steps.pr.outputs.number == '' && inputs.scales || '' }}
           BENCHMARK_VERBS: ${{ steps.pr.outputs.number == '' && inputs.verbs || '' }}
           BENCHMARK_AXES: ${{ steps.pr.outputs.number == '' && inputs.axes || '' }}
@@ -175,6 +190,8 @@ jobs:
           [ -z "$BENCHMARK_INSTANCE_TYPE" ] || selection+=(--instance-type "$BENCHMARK_INSTANCE_TYPE")
           [ -z "$BENCHMARK_MAX_PARALLEL" ] || selection+=(--max-parallel "$BENCHMARK_MAX_PARALLEL")
           [ -z "$BENCHMARK_ROOT_GB" ] || selection+=(--root-gb "$BENCHMARK_ROOT_GB")
+          [ -z "$BENCHMARK_DATA_GB" ] || selection+=(--data-gb "$BENCHMARK_DATA_GB")
+          [ -z "$BENCHMARK_AMI_ID" ] || selection+=(--ami-id "$BENCHMARK_AMI_ID")
           [ -z "$BENCHMARK_SCALES" ] || selection+=(--scales "$BENCHMARK_SCALES")
           [ -z "$BENCHMARK_VERBS" ] || selection+=(--verbs "$BENCHMARK_VERBS")
           [ -z "$BENCHMARK_AXES" ] || selection+=(--axes "$BENCHMARK_AXES")
@@ -184,7 +201,7 @@ jobs:
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
-            --systems "$BENCHMARK_SYSTEMS" --preset "$BENCHMARK_PRESET" --lane "$BENCHMARK_LANE" --batch-deadline-min 300 \
+            --systems "$BENCHMARK_SYSTEMS" --preset "$BENCHMARK_PRESET" --lane "$BENCHMARK_LANE" --batch-deadline-min "$BENCHMARK_BATCH_DEADLINE" \
             --engine-commit "$ENGINE_COMMIT" --machine "$BENCHMARK_MACHINE" "${selection[@]}"
 
       - name: Hand the generated alpha data to the frontend runner

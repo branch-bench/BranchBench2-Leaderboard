@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 import datetime as dt
 from dataclasses import dataclass
 import ipaddress
@@ -40,7 +41,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from leaderboard import aws_worker, site
+from leaderboard import aws_worker, runtime, site
 from leaderboard.connector import system_catalog
 from leaderboard.validation import BOARD, MACHINE_RE
 
@@ -50,6 +51,7 @@ DEFAULT_STACK = "branchbench-alpha"
 DEFAULT_REGION = "us-east-1"
 DEFAULT_INSTANCE_TYPE = "t3a.xlarge"
 DEFAULT_ROOT_GB = 64
+DEFAULT_DATA_GB = 500
 STACK_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,46}$")
 INSTANCE_TYPE_RE = re.compile(r"^[a-z][a-z0-9-]*\.[a-z0-9]+$")
 TAG_VALUE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
@@ -58,15 +60,14 @@ BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 SSM_UBUNTU_2404_AMD64 = (
     "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 )
-INSTALL_ENV_KEYS = {
-    "matrixone": "MO_ARCHIVE_URL",
-    "seekdb": "SEEKDB_ARCHIVE_URL",
-    "chronos": "CHRONOS_PIP_SPEC",
-}
 
 
 class AlphaError(RuntimeError):
     """Actionable error during AWS alpha phase lifecycle operations."""
+
+
+class PullFailedError(AlphaError):
+    """Result pull failed; the worker and state were retained for recovery."""
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,12 @@ def validate_instance_type(instance_type: str) -> str:
             f"invalid --instance-type {instance_type!r}: expected an EC2 type such as 'c8i.4xlarge' or 't3a.xlarge'"
         )
     return value
+
+
+def validate_data_gb(data_gb: int) -> int:
+    if isinstance(data_gb, bool) or not isinstance(data_gb, int) or (data_gb != 0 and data_gb < 64):
+        raise AlphaError(f"--data-gb must be 0 or at least 64 GiB, got {data_gb!r}")
+    return data_gb
 
 
 def resolve_target_systems(systems: str, client_location: str = "", engine_commit: str = "") -> list[str]:
@@ -308,7 +315,7 @@ def _default_http_get(url: str) -> str:
 
 
 def bootstrap_user_data() -> str:
-    """Cloud-init script for Ubuntu 24.04 x86_64 worker VM."""
+    """Cloud-init script for a database-agnostic Ubuntu 24.04 x86_64 worker VM."""
     return """#!/bin/bash
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -318,28 +325,15 @@ ubuntu ALL=(root) NOPASSWD: /sbin/shutdown, /usr/sbin/shutdown
 EOF
 chmod 0440 /etc/sudoers.d/branchbench-shutdown
 
-# Arm dead-man auto-poweroff timer (6 hours) before network/package operations
-/sbin/shutdown -P +360 >/dev/null 2>&1
+# Arm dead-man auto-poweroff timer (13 hours) before network/package operations
+/sbin/shutdown -P +780 >/dev/null 2>&1
 
 systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
 
 apt-get update -y
 apt-get install -y --no-install-recommends \\
   ca-certificates curl git jq rsync build-essential pkg-config gnupg lsb-release \\
-  xfsprogs nvme-cli docker.io \\
-  mysql-client
-
-install -d /usr/share/postgresql-common/pgdg
-curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-codename="$(lsb_release -cs)"
-echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \\
-  >/etc/apt/sources.list.d/pgdg.list
-apt-get update -y
-apt-get install -y --no-install-recommends postgresql-18 postgresql-client-18
-
-for unit in postgresql mysql mariadb; do
-  systemctl disable --now "$unit" >/dev/null 2>&1 || true
-done
+  xfsprogs nvme-cli docker.io postgresql-client
 
 usermod -aG docker ubuntu || true
 systemctl enable --now docker
@@ -358,7 +352,7 @@ if [ -n "$NVME_DEV" ]; then
   mkfs.xfs -f -m crc=1,reflink=1 "$NVME_DEV"
   mount -o noatime "$NVME_DEV" /mnt/nvme
 else
-  # Fallback for non-NVMe instance types (e.g. c6i.2xlarge): loopback XFS with reflink=1
+  # Fallback when no dedicated data volume or local NVMe disk is attached: loopback XFS with reflink=1
   fallocate -l 40G /var/lib/branchbench-xfs.img
   mkfs.xfs -f -m crc=1,reflink=1 /var/lib/branchbench-xfs.img
   mount -o loop,noatime /var/lib/branchbench-xfs.img /mnt/nvme
@@ -1174,6 +1168,7 @@ def up_alpha(
     subnet_id: str = "",
     spot: bool = False,
     root_gb: int = DEFAULT_ROOT_GB,
+    data_gb: int = DEFAULT_DATA_GB,
     bucket: str = "",
     no_bucket: bool = False,
     public_site: bool = False,
@@ -1192,6 +1187,7 @@ def up_alpha(
         raise AlphaError(f"invalid --machine {machine_label!r}")
     if root_gb < 64:
         raise AlphaError("--root-gb must be at least 64 GiB")
+    validate_data_gb(data_gb)
 
     cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
     if aws.dry_run:
@@ -1207,6 +1203,7 @@ def up_alpha(
             "instance_type": resolved_type,
             "spot": spot,
             "root_gb": root_gb,
+            "data_gb": data_gb,
             "ssh_cidr": cidr,
             "machine": machine_label,
             "resource_name_prefix": identity.resource_name(stack),
@@ -1232,6 +1229,16 @@ def up_alpha(
     prev = load_state(runs_dir, stack)
     verify_state_identity(prev, identity)
     verify_state_target(prev, region=aws.region)
+    active_children = [
+        str(child)
+        for child in (prev.get("parallel_stacks") or [])
+        if isinstance(child, str) and child and child != stack
+    ]
+    if active_children:
+        raise AlphaError(
+            f"stack {stack!r} has active parallel child stack(s) {', '.join(active_children)}; "
+            "run status or collapse first"
+        )
     discovered = discover_stack_resources(aws, stack, prev, identity)
     if discovered["wrong_region_buckets"]:
         raise AlphaError(
@@ -1270,6 +1277,8 @@ def up_alpha(
         "instance_type": resolved_type,
         "ami_id": resolved_ami,
         "spot": spot,
+        "root_gb": root_gb,
+        "data_gb": data_gb,
         "public_ip": "",
         "ssh_cidr": cidr,
         "security_group_id": "",
@@ -1323,19 +1332,30 @@ def up_alpha(
     ud_path = runs_dir / f"{stack}-userdata.sh"
     ud_path.write_text(bootstrap_user_data(), encoding="utf-8")
     try:
-        bdm = json.dumps(
-            [
+        block_devices = [
+            {
+                "DeviceName": "/dev/sda1",
+                "Ebs": {
+                    "VolumeSize": root_gb,
+                    "VolumeType": "gp3",
+                    "DeleteOnTermination": True,
+                    "Encrypted": True,
+                },
+            }
+        ]
+        if data_gb > 0:
+            block_devices.append(
                 {
-                    "DeviceName": "/dev/sda1",
+                    "DeviceName": "/dev/sdf",
                     "Ebs": {
-                        "VolumeSize": root_gb,
+                        "VolumeSize": data_gb,
                         "VolumeType": "gp3",
                         "DeleteOnTermination": True,
                         "Encrypted": True,
                     },
                 }
-            ]
-        )
+            )
+        bdm = json.dumps(block_devices)
         launch_tags = [
             tag_spec(
                 "instance",
@@ -1865,25 +1885,6 @@ def build_activate_sync_script(sync_dir: str = "~/BranchBench2-Leaderboard.sync"
     )
 
 
-def _is_linux_x86_64_elf(path: Path) -> bool:
-    """Return True iff path is a regular file with a 64-bit little-endian x86_64 ELF header."""
-    try:
-        if not path.is_file() or path.is_symlink():
-            return False
-        with path.open("rb") as fh:
-            header = fh.read(20)
-    except OSError:
-        return False
-    if len(header) < 20:
-        return False
-    return (
-        header[:4] == b"\x7fELF"
-        and header[4] == 2  # ELFCLASS64
-        and header[5] == 1  # ELFDATA2LSB
-        and int.from_bytes(header[18:20], "little") == 0x3E  # EM_X86_64
-    )
-
-
 def validate_engine_override(engine_commit: str, systems: str, client_location: str) -> None:
     if not engine_commit:
         return
@@ -2052,6 +2053,10 @@ def run_alpha_benchmarks(
         "StrictHostKeyChecking=accept-new",
         "-o",
         "ConnectTimeout=15",
+        "-o",
+        "ServerAliveInterval=30",
+        "-o",
+        "ServerAliveCountMax=6",
     ]
     ssh_target = f"ubuntu@{public_ip}"
     ssh_rsh = f"ssh {' '.join(shlex.quote(o) for o in ssh_opts)}"
@@ -2103,7 +2108,6 @@ def run_alpha_benchmarks(
         finally:
             filelist_path.unlink(missing_ok=True)
 
-        # 2b. If local ~/mo/matrixone or ~/seekdb has a Linux x86_64 ELF binary on the operator machine, sync binaries only (never data/log dirs)
         catalog = system_catalog()
         selected_tokens = (
             set(systems.replace(",", " ").split())
@@ -2113,46 +2117,8 @@ def run_alpha_benchmarks(
         unknown = selected_tokens - catalog.keys()
         if unknown and not engine_commit:
             raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
-        mo_local = Path.home() / "mo" / "matrixone"
-        if not engine_commit and "matrixone" in selected_tokens and _is_linux_x86_64_elf(mo_local / "mo-service"):
-            mo_sync = [
-                "rsync",
-                "-az",
-                "--exclude=mo-data",
-                "--exclude=mo-data/**",
-                "--exclude=store",
-                "--exclude=store/**",
-                "--exclude=log",
-                "--exclude=log/**",
-                "--exclude=*.log",
-                "--exclude=*.pid",
-                "-e",
-                ssh_rsh,
-                f"{mo_local}/",
-                f"{ssh_target}:~/mo/matrixone/",
-            ]
-            if cmd_runner(mo_sync).returncode != 0:
-                raise AlphaError(f"failed to rsync MatrixOne binary from {mo_local} to {ssh_target}")
-        seekdb_local = Path.home() / "seekdb"
-        if not engine_commit and "seekdb" in selected_tokens and _is_linux_x86_64_elf(seekdb_local / "bin" / "seekdb"):
-            seekdb_sync = [
-                "rsync",
-                "-az",
-                "--exclude=store",
-                "--exclude=store/**",
-                "--exclude=log",
-                "--exclude=log/**",
-                "--exclude=*.log",
-                "--exclude=*.pid",
-                "-e",
-                ssh_rsh,
-                f"{seekdb_local}/",
-                f"{ssh_target}:~/seekdb/",
-            ]
-            if cmd_runner(seekdb_sync).returncode != 0:
-                raise AlphaError(f"failed to rsync SeekDB binary from {seekdb_local} to {ssh_target}")
 
-        # 2c. For a resumed batch, give the worker the records this controller already holds for the selected
+        # 2b. For a resumed batch, give the worker the records this controller already holds for the selected
         # systems, so the worker skips their steps and runs only the missing ones.
         if resume:
             resume_up = [
@@ -2174,7 +2140,6 @@ def run_alpha_benchmarks(
             f"export {k}={shlex.quote(os.environ[k])}\n"
             for k in sorted(
                 {key for name in selected_tokens for key in catalog[name].get("credentials", [])}
-                | {INSTALL_ENV_KEYS[name] for name in selected_tokens if name in INSTALL_ENV_KEYS}
             )
             for val in (os.environ.get(k),)
             if val
@@ -2188,7 +2153,7 @@ def run_alpha_benchmarks(
             *(["eval \"$(cat)\""] if env_stdin else []),
             activate_sync,
             "cd ~/BranchBench2-Leaderboard",
-            "(uv sync --frozen --extra chronos || uv sync --frozen)",
+            "uv sync --frozen",
             shlex.join(worker_cmd),
         ]
         remote_script = " && ".join(remote_steps)
@@ -2220,7 +2185,7 @@ def run_alpha_benchmarks(
             f"{board}/",
         ]
         if cmd_runner(pull_cmd).returncode != 0:
-            raise AlphaError(
+            raise PullFailedError(
                 f"failed to pull results from {ssh_target}; the worker and state were "
                 "retained, but the dead-man shutdown remains armed, so retry recovery promptly"
             )
@@ -2267,6 +2232,7 @@ def run_alpha_parallel(
     subnet_id: str = "",
     spot: bool = False,
     root_gb: int = DEFAULT_ROOT_GB,
+    data_gb: int = DEFAULT_DATA_GB,
     bucket: str = "",
     no_bucket: bool = False,
     public_site: bool = False,
@@ -2298,6 +2264,7 @@ def run_alpha_parallel(
     validate_stack(stack)
     verify_alpha_region(aws)
     resolved_type = validate_instance_type(instance_type)
+    validate_data_gb(data_gb)
     validate_engine_override(engine_commit, systems, client_location)
     validate_selection(scales, verbs, axes, macro_mode, micro_deadline_min,
                        macro_deadline_min, batch_deadline_min, resume, engine_commit)
@@ -2325,6 +2292,7 @@ def run_alpha_parallel(
             subnet_id=subnet_id,
             spot=spot,
             root_gb=root_gb,
+            data_gb=data_gb,
             bucket=bucket,
             no_bucket=no_bucket,
             public_site=public_site,
@@ -2386,6 +2354,7 @@ def run_alpha_parallel(
             "instance_type": resolved_type,
             "spot": spot,
             "root_gb": root_gb,
+            "data_gb": data_gb,
             "ssh_cidr": cidr,
             "machine": machine_label,
             "preset": preset,
@@ -2457,6 +2426,7 @@ def run_alpha_parallel(
                 subnet_id=subnet_id,
                 spot=spot,
                 root_gb=root_gb,
+                data_gb=data_gb,
                 no_bucket=True,
                 machine=machine_label,
                 runs_dir=runs_dir,
@@ -2493,6 +2463,9 @@ def run_alpha_parallel(
             )
             collapsed = not state_file_path(runs_dir, cstack).exists()
             return (system_name, rc, "", collapsed)
+        except PullFailedError as exc:
+            # Worker and state were retained so unpulled results can be recovered.
+            return (system_name, 1, str(exc), False)
         except (AlphaError, OSError, subprocess.SubprocessError) as exc:
             collapsed = True
             if state_file_path(runs_dir, cstack).exists():
@@ -2513,13 +2486,57 @@ def run_alpha_parallel(
             return (system_name, 1, str(exc), collapsed)
 
     results: dict[str, tuple[int, str, bool]] = {}
-    with ThreadPoolExecutor(max_workers=worker_count) as pool:
-        futures = {pool.submit(_run_one, name): name for name in selected}
-        for future in as_completed(futures):
-            sys_name, rc, err, collapsed = future.result()
-            results[sys_name] = (rc, err, collapsed)
-            status_text = "ok" if rc == 0 else f"failed (exit {rc}{': ' + err if err else ''})"
-            print(f"[parallel {sys_name}] {status_text}", flush=True)
+    signal_guard = (
+        runtime.catch_sigterm()
+        if threading.current_thread() is threading.main_thread()
+        else nullcontext()
+    )
+    with signal_guard:
+        pool = ThreadPoolExecutor(max_workers=worker_count)
+        interrupted = False
+        try:
+            futures = {pool.submit(_run_one, name): name for name in selected}
+            for future in as_completed(futures):
+                sys_name, rc, err, collapsed = future.result()
+                results[sys_name] = (rc, err, collapsed)
+                status_text = "ok" if rc == 0 else f"failed (exit {rc}{': ' + err if err else ''})"
+                print(f"[parallel {sys_name}] {status_text}", flush=True)
+        except KeyboardInterrupt:
+            interrupted = True
+            pool.shutdown(wait=True, cancel_futures=True)
+            remaining_after_interrupt: list[str] = []
+            for name in selected:
+                cstack = child_stacks[name]
+                if not state_file_path(runs_dir, cstack).exists():
+                    continue
+                try:
+                    col = collapse_alpha(
+                        aws=aws,
+                        identity=identity,
+                        stack=cstack,
+                        keep_bucket=True,
+                        keep_local_site=True,
+                        board=board,
+                        runs_dir=runs_dir,
+                        _recurse_children=False,
+                    )
+                    if not col.get("collapsed", True):
+                        remaining_after_interrupt.append(cstack)
+                except (AlphaError, OSError, subprocess.SubprocessError):
+                    remaining_after_interrupt.append(cstack)
+            if remaining_after_interrupt:
+                parent_state["parallel_stacks"] = remaining_after_interrupt
+                save_state(parent_state, runs_dir, stack)
+            else:
+                parent_state.pop("parallel_stacks", None)
+                if parent_state.get("bucket"):
+                    save_state(parent_state, runs_dir, stack)
+                else:
+                    state_file_path(runs_dir, stack).unlink(missing_ok=True)
+            raise
+        finally:
+            if not interrupted:
+                pool.shutdown(wait=True)
 
     remaining_children = [
         child_stacks[name] for name in selected if not results[name][2]
@@ -2562,6 +2579,11 @@ def status_alpha(
     verify_state_identity(state, identity)
     verify_state_target(state, region=aws.region)
     alpha_site = board / ".site" / "alpha"
+    child_stacks = [
+        str(c)
+        for c in (state.get("parallel_stacks") or [])
+        if isinstance(c, str) and c and c != stack
+    ]
     if aws.dry_run:
         info = {
             "phase": "alpha",
@@ -2572,6 +2594,7 @@ def status_alpha(
             "dry_run": True,
             "state_file_exists": state_file_path(runs_dir, stack).is_file(),
             "local_alpha_site_exists": alpha_site.is_dir(),
+            "recorded_parallel_stacks": child_stacks,
             "recorded_state": state,
         }
         print(json.dumps(info, indent=2))
@@ -2580,16 +2603,57 @@ def status_alpha(
     require_caller_owner(aws, identity)
     verify_state_target(state, region=aws.region)
     discovered = discover_stack_resources(aws, stack, state, identity)
-    candidate_buckets = discovered.get("buckets") or ([discovered["bucket"]] if discovered.get("bucket") else [])
+    instances = list(discovered["instances"])
+    volumes = list(discovered["volumes"])
+    security_groups = list(discovered["security_groups"])
+    key_pairs = list(discovered["key_pairs"])
+    unverified_resources = list(discovered.get("unverified_resources") or [])
+    candidate_buckets = list(discovered.get("buckets") or ([discovered["bucket"]] if discovered.get("bucket") else []))
+    unverified_buckets = list(discovered.get("unverified_buckets") or [])
+    wrong_region_buckets = list(discovered.get("wrong_region_buckets") or [])
+    bucket_discovery_error = str(discovered.get("bucket_discovery_error") or "")
+
+    seen_instances = {item["instance_id"] for item in instances}
+    seen_volumes = {item["volume_id"] for item in volumes}
+    for child in child_stacks:
+        child_state = load_state(runs_dir, child)
+        verify_state_identity(child_state, identity)
+        verify_state_target(child_state, region=aws.region)
+        child_discovered = discover_stack_resources(aws, child, child_state, identity)
+        for inst in child_discovered["instances"]:
+            if inst["instance_id"] not in seen_instances:
+                seen_instances.add(inst["instance_id"])
+                instances.append(inst)
+        for vol in child_discovered["volumes"]:
+            if vol["volume_id"] not in seen_volumes:
+                seen_volumes.add(vol["volume_id"])
+                volumes.append(vol)
+        for sg in child_discovered["security_groups"]:
+            if sg not in security_groups:
+                security_groups.append(sg)
+        for kp in child_discovered["key_pairs"]:
+            if kp not in key_pairs:
+                key_pairs.append(kp)
+        for unv in child_discovered.get("unverified_resources") or []:
+            if unv not in unverified_resources:
+                unverified_resources.append(unv)
+        for bkt in child_discovered.get("buckets") or []:
+            if bkt not in candidate_buckets:
+                candidate_buckets.append(bkt)
+        for ubkt in child_discovered.get("unverified_buckets") or []:
+            if ubkt not in unverified_buckets:
+                unverified_buckets.append(ubkt)
+        for wbkt in child_discovered.get("wrong_region_buckets") or []:
+            if wbkt not in wrong_region_buckets:
+                wrong_region_buckets.append(wbkt)
+        if not bucket_discovery_error and child_discovered.get("bucket_discovery_error"):
+            bucket_discovery_error = str(child_discovered["bucket_discovery_error"])
+
     existing_buckets = [
         bucket
         for bucket in candidate_buckets
         if _classify_head_bucket(aws, bucket, identity.account_id) == "exists"
     ]
-    unverified_buckets = list(discovered.get("unverified_buckets") or [])
-    unverified_resources = list(discovered.get("unverified_resources") or [])
-    wrong_region_buckets = list(discovered.get("wrong_region_buckets") or [])
-    bucket_discovery_error = str(discovered.get("bucket_discovery_error") or "")
     bucket_exists = bool(
         existing_buckets
         or unverified_buckets
@@ -2597,7 +2661,7 @@ def status_alpha(
         or bucket_discovery_error
     )
     active_compute = any(
-        i["state"] in ("pending", "running", "stopping", "stopped") for i in discovered["instances"]
+        i["state"] in ("pending", "running", "stopping", "stopped") for i in instances
     )
     report = {
         "phase": "alpha",
@@ -2606,10 +2670,11 @@ def status_alpha(
         "billing_tag1": identity.owner,
         "account_id": identity.account_id,
         "region": aws.region,
-        "instances": discovered["instances"],
-        "volumes": discovered["volumes"],
-        "security_groups": discovered["security_groups"],
-        "key_pairs": discovered["key_pairs"],
+        "parallel_stacks": child_stacks,
+        "instances": instances,
+        "volumes": volumes,
+        "security_groups": security_groups,
+        "key_pairs": key_pairs,
         "unverified_resources": unverified_resources,
         "bucket": existing_buckets[0] if existing_buckets else None,
         "buckets": existing_buckets,
@@ -2620,9 +2685,9 @@ def status_alpha(
         "state_file": str(state_file_path(runs_dir, stack)) if state_file_path(runs_dir, stack).is_file() else None,
         "collapsed": not (
             active_compute
-            or discovered["volumes"]
-            or discovered["security_groups"]
-            or discovered["key_pairs"]
+            or volumes
+            or security_groups
+            or key_pairs
             or unverified_resources
             or bucket_exists
         ),
@@ -2981,6 +3046,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Launch as a one-time Spot instance when interruption and rerun are acceptable",
     )
     run_p.add_argument("--root-gb", type=int, default=DEFAULT_ROOT_GB, help=f"Root gp3 EBS size in GiB (default: {DEFAULT_ROOT_GB})")
+    run_p.add_argument(
+        "--data-gb",
+        type=int,
+        default=DEFAULT_DATA_GB,
+        help=f"Dedicated gp3 XFS data volume size in GiB mounted at /mnt/nvme; 0 uses loopback fallback (default: {DEFAULT_DATA_GB})",
+    )
     run_p.add_argument("--bucket", default="", help="Explicit S3 bucket name for hosting .site/alpha")
     run_p.add_argument("--no-bucket", action="store_true", help="Do not create an S3 bucket (compute worker only)")
     run_p.add_argument("--public-site", action="store_true", help="Configure the alpha S3 bucket for public static website hosting")
@@ -3052,6 +3123,7 @@ def main(argv: list[str] | None = None) -> int:
                 subnet_id=args.subnet_id,
                 spot=args.spot,
                 root_gb=args.root_gb,
+                data_gb=args.data_gb,
                 bucket=args.bucket,
                 no_bucket=args.no_bucket,
                 public_site=args.public_site,

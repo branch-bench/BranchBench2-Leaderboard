@@ -146,10 +146,12 @@ class Board(unittest.TestCase):
         for i, key in enumerate(campaign["scenarios"]):
             attempt_id = f"bb_{ids}000000{i}"
             attempts[key] = attempt_id
-            changes = {}
+            changes = {"machine": campaign["machine"]}
+            if "execution_profile" in record:
+                changes["execution_profile"] = record["execution_profile"]
             if key in (broken or {}):
-                changes = {"outcome": outcome("failed", ["2 of 8 work units failed"], 3, 1.5),
-                           "evidence": evidence_summary(good_evidence(run_id=attempt_id, scenario=key, elapsed_sec=3, work={"expected": 8, "succeeded": 6, "failed": 2, "skipped": 0}))}
+                changes.update({"outcome": outcome("failed", ["2 of 8 work units failed"], 3, 1.5),
+                                "evidence": evidence_summary(good_evidence(run_id=attempt_id, scenario=key, elapsed_sec=3, work={"expected": 8, "succeeded": 6, "failed": 2, "skipped": 0}))})
             self.write_macro(attempt_payload(attempt_id=attempt_id, scenario=key, campaign=campaign, date=campaign["started"][:10], **changes), day=day)
         return self.write_macro(campaign_record(**campaign, attempts=attempts, **record), day=day)
 
@@ -173,17 +175,21 @@ class Board(unittest.TestCase):
 
 class Local(Board):
     def test_local_carries_everything_and_prod_carries_nothing_unpublished(self):
-        self.write(self.payload())
-        self.write_campaign(dict(CAMPAIGN))
+        self.write(self.payload(execution_profile="economic_single_vm"))
+        self.write(self.payload(run_id="bb_10ca1001", date="2026-10-01", machine="mac-dev", execution_profile="local_single_host"), day_dir="20261001")
+        self.write_campaign(dict(CAMPAIGN), execution_profile="economic_single_vm")
+        local_campaign = self.write_campaign({**CAMPAIGN, "id": "000010ca", "machine": "mac-dev", "started": "2026-10-12T10:00:00+00:00"}, "2", execution_profile="local_single_host")
         local = self.assemble("local")
         data = self.read(local)
         self.assertEqual(data["site"], {"phase": "local"})
         self.assertEqual(sorted(data["systems"]), connector_names())
-        self.assertEqual([(entry["system"], "source" in entry) for entry in data["verbs"]], [("Doltgres", True)])
-        self.assertEqual([c["preset"] for c in data["macroCampaigns"]], ["mini"], "a quick campaign is a result on the machine that ran it")
+        self.assertEqual([(entry["system"], "source" in entry) for entry in data["verbs"]], [("Doltgres", True), ("Doltgres", True)])
+        self.assertEqual([c["preset"] for c in data["macroCampaigns"]], ["mini", "mini"], "a quick campaign is a result on the machine that ran it")
         self.assertIn("run.html", self.files(local)); self.assertIn("js/wizard.js", self.files(local)); self.assertNotIn("README.md", self.files(local), "Markdown is repository documentation, not a page")
         self.assertIn("dolt/verbs/20260930/bb_0123abcd.json", self.files(local))
+        self.assertIn("dolt/verbs/20261001/bb_10ca1001.json", self.files(local))
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(local))
+        self.assertIn(local_campaign, self.files(local))
         prod = self.assemble("prod")
         data = self.read(prod)
         self.assertEqual(data["site"], {"phase": "prod"})
@@ -194,13 +200,15 @@ class Local(Board):
         alpha = self.assemble("alpha")
         alpha_data = self.read(alpha)
         self.assertEqual(alpha_data["site"], {"phase": "alpha"})
-        self.assertEqual([(entry["system"], "source" in entry) for entry in alpha_data["verbs"]], [("Doltgres", True)])
-        self.assertEqual([c["preset"] for c in alpha_data["macroCampaigns"]], ["mini"], "alpha carries validated mini and full campaigns without requiring publish.json")
+        self.assertEqual([(entry["system"], entry["execution_profile"]) for entry in alpha_data["verbs"]], [("Doltgres", "economic_single_vm")])
+        self.assertEqual([(c["preset"], c["execution_profile"]) for c in alpha_data["macroCampaigns"]], [("mini", "economic_single_vm")], "alpha carries validated non-local mini and full campaigns without local Mac runs")
         self.assertNotIn("run.html", self.files(alpha), "alpha omits the macOS-only Terminal launcher")
         self.assertNotIn("js/wizard.js", self.files(alpha), "alpha omits the local wizard code")
         self.assertNotIn("architecture.html", self.files(alpha), "the architecture page is a local development page")
         self.assertIn("dolt/verbs/20260930/bb_0123abcd.json", self.files(alpha))
+        self.assertNotIn("dolt/verbs/20261001/bb_10ca1001.json", self.files(alpha), "local_single_host verb records never enter alpha")
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
+        self.assertNotIn(local_campaign, self.files(alpha), "local_single_host macro campaigns never enter alpha")
         self.assertEqual(sorted(p.name for p in self.site.iterdir()), ["alpha", "local", "prod"], "all three phases are isolated directories")
 
     def test_branch_operation_grid_comes_from_the_pinned_engine(self):
@@ -786,7 +794,11 @@ class Manifest(Board):
         self.assertIn("setup_sec", json.loads(attempt_path.read_text())["outcome"])
 
     def test_excluded_and_credential_rejected_raw_files_are_never_published(self):
-        valid_verb = self.write(self.payload()).relative_to(self.board).as_posix()
+        valid_verb = self.write(self.payload(execution_profile="economic_single_vm")).relative_to(self.board).as_posix()
+        local_verb = self.write(
+            self.payload(run_id="bb_10ca1002", date="2026-10-03", machine="mac-dev", execution_profile="local_single_host"),
+            day_dir="20261003",
+        ).relative_to(self.board).as_posix()
         bad_verb_secret = self.write(
             self.payload(run_id="bb_22222222", date="2026-10-01", version="postgresql://u:hunter2@h/db"),
             day_dir="20261001",
@@ -796,7 +808,7 @@ class Manifest(Board):
             day_dir="20261002",
         ).relative_to(self.board).as_posix()
 
-        valid_campaign = self.write_campaign(dict(FULL), "1")
+        valid_campaign = self.write_campaign(dict(FULL), "1", execution_profile="economic_single_vm")
         bad_macro_cred = self.write_macro(
             {"attempt_id": "bb_44444444", "password": "secret-macro-password"},
             day="20261012",
@@ -819,6 +831,7 @@ class Manifest(Board):
         alpha = self.assemble("alpha")
         alpha_files = self.files(alpha)
         self.assertIn(valid_verb, alpha_files)
+        self.assertNotIn(local_verb, alpha_files)
         self.assertIn(valid_campaign, alpha_files)
         for excluded_rel in (bad_verb_secret, bad_verb_plain, bad_macro_cred, bad_macro_plain, bad_archive_cred, bad_archive_plain):
             self.assertNotIn(excluded_rel, alpha_files, f"alpha must not copy excluded file {excluded_rel}")
@@ -831,6 +844,7 @@ class Manifest(Board):
         local = self.assemble("local")
         local_files = self.files(local)
         self.assertIn(valid_verb, local_files)
+        self.assertIn(local_verb, local_files)
         self.assertIn(valid_campaign, local_files)
         self.assertIn(bad_verb_plain, local_files)
         self.assertIn(bad_macro_plain, local_files)
@@ -2293,7 +2307,7 @@ class AwsAlphaLifecycle(Board):
     def test_publish_alpha_frontend_pushes_only_data_and_closes_ssh(self):
         import subprocess
 
-        result = self.write(self.payload())
+        result = self.write(self.payload(execution_profile="economic_single_vm"))
         self.aws_alpha.site.assemble("alpha", self.board)
         self.cloud["instances"].append(
             {
@@ -2382,12 +2396,12 @@ class AwsAlphaLifecycle(Board):
             runs_dir=self.runs,
             http_getter=lambda _url: "203.0.113.9",
         )
-        earlier = self.write(self.payload())
+        earlier = self.write(self.payload(execution_profile="economic_single_vm"))
         self.aws_alpha.deploy_alpha_site(
             aws=aws, identity=self.identity, board=self.board, runs_dir=self.runs,
         )
         earlier.unlink()
-        newer = self.write(self.payload(system="dolt_mysql"), system="dolt_mysql")
+        newer = self.write(self.payload(system="dolt_mysql", execution_profile="economic_single_vm"), system="dolt_mysql")
         self.aws_alpha.restore_alpha_records(aws, self.identity, "branchbench-alpha", self.board, self.runs)
         self.assertTrue(earlier.is_file())
         self.aws_alpha.deploy_alpha_site(
@@ -2729,13 +2743,24 @@ class AwsAlphaLifecycle(Board):
         )
         self.assertEqual(st.stdout.strip(), "")
 
-        # 2. _is_linux_x86_64_elf distinguishes Linux x86_64 ELF from macOS Mach-O
-        macho = self.board / "mo-macho"
-        macho.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 32)
-        self.assertFalse(self.aws_alpha._is_linux_x86_64_elf(macho))
-        elf_x64 = self.board / "mo-elf"
-        elf_x64.write_bytes(b"\x7fELF\x02\x01\x01" + b"\x00" * 9 + b"\x02\x00\x3e\x00" + b"\x00" * 16)
-        self.assertTrue(self.aws_alpha._is_linux_x86_64_elf(elf_x64))
+        # 2. aws_alpha.py stays database-agnostic (strict OCP: every DB setup lives in its engine PR)
+        aws_alpha_src = (BOARD / "aws_alpha.py").read_text(encoding="utf-8")
+        userdata = self.aws_alpha.bootstrap_user_data()
+        for forbidden in (
+            "matrixone",
+            "seekdb",
+            "chronos",
+            "postgresql-18",
+            "mysql-client",
+            "MO_ARCHIVE_URL",
+            "SEEKDB_ARCHIVE_URL",
+            "CHRONOS_PIP_SPEC",
+            "--extra chronos",
+        ):
+            self.assertNotIn(forbidden, aws_alpha_src, f"aws_alpha.py must not know about {forbidden!r}")
+            self.assertNotIn(forbidden, userdata, f"bootstrap_user_data must not know about {forbidden!r}")
+        self.assertIn("/sbin/shutdown -P +780", userdata)
+        self.assertIn("postgresql-client", userdata)
 
         # 3. A fresh worker accepts a staged checkout only when the target is absent.
         fake_home = self.board / "fake_home"
@@ -2940,6 +2965,192 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(col["collapsed_parallel_stacks"], ["branchbench-alpha-dolt"])
         self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
         self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
+
+    def test_up_alpha_attaches_dedicated_gp3_data_volume_and_validates_data_gb(self):
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        state = self.aws_alpha.up_alpha(
+            aws=aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            instance_type="c8i.4xlarge",
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        self.assertEqual(state["data_gb"], 500)
+        run_call = next(c for c in self.calls if "run-instances" in c)
+        bdm = json.loads(run_call[run_call.index("--block-device-mappings") + 1])
+        self.assertEqual([dev["DeviceName"] for dev in bdm], ["/dev/sda1", "/dev/sdf"])
+        self.assertEqual(bdm[1]["Ebs"]["VolumeSize"], 500)
+        self.assertEqual(bdm[1]["Ebs"]["VolumeType"], "gp3")
+        self.assertTrue(bdm[1]["Ebs"]["DeleteOnTermination"])
+        self.assertTrue(bdm[1]["Ebs"]["Encrypted"])
+
+        # data_gb=0 attaches only the root volume (loopback fallback).
+        self.calls.clear()
+        self.aws_alpha.up_alpha(
+            aws=aws,
+            identity=self.identity,
+            stack="branchbench-alpha-noda",
+            data_gb=0,
+            no_bucket=True,
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        run_call_0 = next(c for c in self.calls if "run-instances" in c)
+        bdm_0 = json.loads(run_call_0[run_call_0.index("--block-device-mappings") + 1])
+        self.assertEqual([dev["DeviceName"] for dev in bdm_0], ["/dev/sda1"])
+
+        for bad in (32, -1, True):
+            with self.assertRaisesRegex(self.aws_alpha.AlphaError, "--data-gb"):
+                self.aws_alpha.validate_data_gb(bad)
+
+    def test_status_alpha_aggregates_parallel_child_stacks_and_up_alpha_refuses_overwrite(self):
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_alpha.up_alpha(
+            aws=aws,
+            identity=self.identity,
+            stack="branchbench-alpha-dolt",
+            instance_type="c8i.4xlarge",
+            no_bucket=True,
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        self.aws_alpha.save_state(
+            {
+                "phase": "alpha",
+                "stack": "branchbench-alpha",
+                "daplab_project": self.identity.project,
+                "billing_tag1": self.identity.owner,
+                "region": "us-east-1",
+                "account_id": self.identity.account_id,
+                "parallel_stacks": ["branchbench-alpha-dolt"],
+            },
+            self.runs,
+            "branchbench-alpha",
+        )
+        report = self.aws_alpha.status_alpha(
+            aws=aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            board=self.board,
+            runs_dir=self.runs,
+        )
+        self.assertFalse(report["collapsed"])
+        self.assertEqual(report["parallel_stacks"], ["branchbench-alpha-dolt"])
+        self.assertEqual(len(report["instances"]), 1)
+        self.assertEqual(len(report["volumes"]), 1)
+        self.assertEqual(len(report["security_groups"]), 1)
+        self.assertEqual(len(report["key_pairs"]), 1)
+
+        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "active parallel child stack"):
+            self.aws_alpha.up_alpha(
+                aws=aws,
+                identity=self.identity,
+                stack="branchbench-alpha",
+                runs_dir=self.runs,
+                http_getter=lambda _url: "203.0.113.9",
+            )
+
+    def test_run_alpha_parallel_retains_worker_on_pull_failure_and_adds_ssh_keepalives(self):
+        import subprocess
+        import threading
+
+        lock = threading.Lock()
+        ssh_cmds: list[list[str]] = []
+
+        def thread_safe_aws(cmd: list[str], **kwargs):
+            with lock:
+                return self.fake_aws_runner(cmd, **kwargs)
+
+        def fake_cmd(cmd: list[str], **_kwargs):
+            if cmd[0] == "ssh":
+                with lock:
+                    ssh_cmds.append(cmd)
+            if (
+                cmd[0] == "rsync"
+                and any(arg.endswith(":~/BranchBench2-Leaderboard/leaderboard/") for arg in cmd)
+                and "--include=/dolt/verbs/***" in cmd
+            ):
+                return subprocess.CompletedProcess(cmd, 255, stdout="", stderr="connection dropped")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        live_aws = self.aws_alpha.AwsCli(region="us-east-1", runner=thread_safe_aws)
+        rc = self.aws_alpha.run_alpha_parallel(
+            aws=live_aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            instance_type="c8i.4xlarge",
+            preset="full",
+            systems="dolt_mysql,dolt",
+            max_parallel=2,
+            board=self.board,
+            runs_dir=self.runs,
+            cmd_runner=fake_cmd,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+        self.assertEqual(rc, 1)
+        self.assertTrue(ssh_cmds)
+        for cmd in ssh_cmds:
+            self.assertIn("ServerAliveInterval=30", cmd)
+            self.assertIn("ServerAliveCountMax=6", cmd)
+        # dolt_mysql succeeded and collapsed; dolt pull failed and its worker was retained for recovery.
+        self.assertFalse(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt-mysql").exists())
+        self.assertTrue(self.aws_alpha.state_file_path(self.runs, "branchbench-alpha-dolt").exists())
+        parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
+        self.assertEqual(parent_state.get("parallel_stacks"), ["branchbench-alpha-dolt"])
+        running = [i for i in self.cloud["instances"] if i["State"]["Name"] == "running"]
+        self.assertEqual(len(running), 1)
+        status = self.aws_alpha.status_alpha(
+            aws=live_aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            board=self.board,
+            runs_dir=self.runs,
+        )
+        self.assertEqual(len(status["instances"]), 1)
+        self.assertFalse(status["collapsed"])
+
+    def test_run_alpha_parallel_collapses_child_stacks_on_keyboard_interrupt(self):
+        import subprocess
+        import threading
+
+        lock = threading.Lock()
+        started = threading.Event()
+
+        def thread_safe_aws(cmd: list[str], **kwargs):
+            with lock:
+                return self.fake_aws_runner(cmd, **kwargs)
+
+        def fake_cmd(cmd: list[str], **_kwargs):
+            if cmd[0] == "ssh" and "aws_worker.sh" in cmd[-1]:
+                started.set()
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        def interrupting_as_completed(futures):
+            started.wait(timeout=5.0)
+            raise KeyboardInterrupt
+
+        live_aws = self.aws_alpha.AwsCli(region="us-east-1", runner=thread_safe_aws)
+        with mock.patch.object(self.aws_alpha, "as_completed", side_effect=interrupting_as_completed):
+            with self.assertRaises(KeyboardInterrupt):
+                self.aws_alpha.run_alpha_parallel(
+                    aws=live_aws,
+                    identity=self.identity,
+                    stack="branchbench-alpha",
+                    instance_type="c8i.4xlarge",
+                    preset="mini",
+                    systems="dolt_mysql,dolt",
+                    max_parallel=2,
+                    board=self.board,
+                    runs_dir=self.runs,
+                    cmd_runner=fake_cmd,
+                    http_getter=lambda _url: "203.0.113.9",
+                )
+        self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
+        self.assertEqual(self.cloud["sgs"], [])
+        self.assertEqual(self.cloud["keys"], [])
+        parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
+        self.assertNotIn("parallel_stacks", parent_state)
 
 
 if __name__ == "__main__":

@@ -325,6 +325,35 @@ class RunLifecycle(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(gpid, 0)
 
+    def test_self_hosted_needs_psql_runs_after_start_server_install(self):
+        from leaderboard import verbs
+
+        self.server.needs_psql = True
+        self.server.version.return_value = "v1.0"
+        self.server.exists.return_value = False
+        psql_available = {"ready": False}
+
+        def install_then_start(*_):
+            psql_available["ready"] = True
+            runner.RUNS.mkdir(parents=True, exist_ok=True)
+            (runner.RUNS / "dolt.pid").write_text(str(os.getpid()))
+
+        self.start_server.side_effect = install_then_start
+        with (
+            mock.patch.object(verbs, "ROOT", self.root),
+            mock.patch.object(verbs.run_macro, "ROOT", self.root),
+            mock.patch.object(verbs, "BOARD", self.board),
+            mock.patch.object(verbs, "VERB_RUNS", self.board / ".runs" / "verbs"),
+            mock.patch.object(verbs, "load_connector", return_value=self.server),
+            mock.patch.object(verbs.run_macro, "port_answers", return_value=False),
+            mock.patch.object(verbs.run_macro, "pid_alive", return_value=False),
+            mock.patch.object(verbs.shutil, "which", side_effect=lambda name: "/usr/bin/psql" if name == "psql" and psql_available["ready"] else None),
+            mock.patch.object(verbs, "launch_verbs_child", return_value=subprocess.CompletedProcess([], 1, stdout="")),
+        ):
+            verbs.run("dolt", 1, "box", self.board, verbs=["branch"])
+        self.start_server.assert_called_once()
+        self.assertTrue(psql_available["ready"])
+
 
 class Deadlines(unittest.TestCase):
     def test_deadline_interrupts_real_libpq_wait_and_restores_state(self):
@@ -351,6 +380,21 @@ class Deadlines(unittest.TestCase):
                 finally:
                     read.recv(1)
             self.assertLess(time.monotonic() - start, 2)
+
+    def test_start_server_uses_180s_ready_timeout_and_invalidates_import_caches(self):
+        self.assertEqual(runner.READY_TIMEOUT, 180)
+        events: list[str] = []
+
+        def fake_lifecycle(_sysdir, step, _env):
+            events.append(step)
+            return True
+
+        with (
+            mock.patch.object(runner, "lifecycle", side_effect=fake_lifecycle),
+            mock.patch.object(runner.importlib, "invalidate_caches", side_effect=lambda: events.append("invalidate")),
+        ):
+            runner.start_server(system_dir("dolt"), {})
+        self.assertEqual(events, ["install", "invalidate", "start", "check"])
 
 
 if __name__ == "__main__":

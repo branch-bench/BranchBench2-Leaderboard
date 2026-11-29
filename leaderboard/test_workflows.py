@@ -44,8 +44,9 @@ class Workflows(unittest.TestCase):
         self.assertNotIn("AWS_CONFIG_FILE", workflow)
         self.assertIn("leaderboard.engine_pr", workflow)
         self.assertIn('--engine-commit "$ENGINE_COMMIT"', workflow)
-        self.assertIn("timeout-minutes: 360", workflow)
-        self.assertIn("--batch-deadline-min 300", workflow)
+        self.assertIn("timeout-minutes: 720", workflow)
+        self.assertIn('--batch-deadline-min "$BENCHMARK_BATCH_DEADLINE"', workflow)
+        self.assertIn("BENCHMARK_BATCH_DEADLINE: ${{ steps.pr.outputs.number == '' && inputs.batch_deadline_min || '300' }}", workflow)
         self.assertIn("leaderboard/.runs/pr-results/${{ steps.pr.outputs.sha }}", workflow)
         self.assertIn("steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success'", workflow)
         self.assertIn("if-no-files-found: error", workflow)
@@ -59,6 +60,9 @@ class Workflows(unittest.TestCase):
             "instance_type",
             "max_parallel",
             "root_gb",
+            "data_gb",
+            "ami_id",
+            "batch_deadline_min",
             "scales",
             "verbs",
             "axes",
@@ -76,6 +80,8 @@ class Workflows(unittest.TestCase):
         for flag, variable in (("--instance-type", "BENCHMARK_INSTANCE_TYPE"),
                                ("--max-parallel", "BENCHMARK_MAX_PARALLEL"),
                                ("--root-gb", "BENCHMARK_ROOT_GB"),
+                               ("--data-gb", "BENCHMARK_DATA_GB"),
+                               ("--ami-id", "BENCHMARK_AMI_ID"),
                                ("--scales", "BENCHMARK_SCALES"), ("--verbs", "BENCHMARK_VERBS"), ("--axes", "BENCHMARK_AXES"),
                                ("--micro-deadline-min", "BENCHMARK_MICRO_DEADLINE"),
                                ("--macro-deadline-min", "BENCHMARK_MACRO_DEADLINE")):

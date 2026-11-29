@@ -357,8 +357,6 @@ def run(system: str, machine: str, out: Path, *, operations: list[str] | None = 
     server, sysdir, meta = load_connector(system), system_dir(system), load_system(system)
     if meta["hosted"] == "yes":
         raise RunError("data operations run only on self-hosted systems")
-    if server.needs_psql and shutil.which("psql") is None:
-        raise RunError("psql is not on PATH")
     snapshot = runtime.source_snapshot(runtime.CODE_PATHS)
     if snapshot["status"].strip():
         raise RunError("the working tree has uncommitted changes; commit them first")
@@ -382,6 +380,8 @@ def run(system: str, machine: str, out: Path, *, operations: list[str] | None = 
                 runtime.start_server(sysdir, child_env)
             finally:
                 started_here = run_macro.pid_file(system).exists()
+            if server.needs_psql and shutil.which("psql") is None:
+                raise RunError("psql is not on PATH")
             version = server.version()
             if (leftover := run_macro.verified_cleanup(system, server))["status"] != "verified":
                 raise RunError(f"cannot delete what an earlier run left behind: {leftover['detail']}")

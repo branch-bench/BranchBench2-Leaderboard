@@ -12,8 +12,9 @@ records the generated site carries, and nothing a browser sends can change it.
 
 prod carries only the paper microbenchmark records and Full campaigns named in
      publish.json. It contains no generated examples or local launcher.
-alpha carries every validated paper microbenchmark record and macro campaign on
-      disk, including mini smoke campaigns.
+alpha carries every validated non-local (AWS/worker) paper microbenchmark record
+      and macro campaign on disk, including mini smoke campaigns, and omits local
+      single-host development runs.
 local carries the same validated records plus the launcher and architecture page.
 local also carries the validated data-operation records. That extension lane is
 not in publish.json, and the Alpha worker does not transport its records yet, so
@@ -253,6 +254,9 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
     else:
         campaigns, macro_excluded = build_macro.build(board)
         verbs_entries, verbs_excluded = verbs_lane.build_verbs(board)
+        if phase == "alpha":
+            campaigns = [c for c in campaigns if c.get("execution_profile") != "local_single_host"]
+            verbs_entries = [v for v in verbs_entries if v.get("execution_profile") != "local_single_host"]
     dataops_entries, dataops_excluded = dataops_lane.build_dataops(board) if phase == "local" else ([], [])
     archive_runs, archive_excluded = imported.build_archive(board) if phase == "local" else ([], [])
     target.parent.mkdir(exist_ok=True)
