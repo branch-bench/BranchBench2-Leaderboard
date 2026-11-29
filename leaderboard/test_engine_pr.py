@@ -133,6 +133,16 @@ class EnginePR(unittest.TestCase):
                 engine_pr.finish(self.github, outcome)
                 expected = "success" if outcome == "success" else "failure"
                 self.assertEqual(self.github.status.call_args.args[:2], ("a" * 40, expected))
+                self.assertEqual(self.github.status.call_args.kwargs["context"], "alpha / microbench + mini macrobench")
+
+    def test_prod_tier_engine_pr_uses_prod_machine_label_and_status_context(self) -> None:
+        campaign = engine_pr.select(self.github, self.output, 1, tier="prod")
+        self.assertEqual(campaign.tier, "prod")
+        self.assertTrue(campaign.machine.startswith("aws-prod-c8i.4xlarge-pr1-"))
+        self.assertIn(f"machine={campaign.machine}\n", self.output.read_text())
+        self.assertEqual(self.github.status.call_args.kwargs["context"], "prod / microbench + full macrobench")
+        engine_pr.finish(self.github, "success")
+        self.assertEqual(self.github.status.call_args.kwargs["context"], "prod / microbench + full macrobench")
 
 
 if __name__ == "__main__":

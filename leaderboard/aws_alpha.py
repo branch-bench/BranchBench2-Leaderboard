@@ -2065,158 +2065,167 @@ def run_alpha_benchmarks(
     sync_token = f"{os.getpid()}_{threading.get_ident()}_{int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)}"
     sync_dir = f"~/BranchBench2-Leaderboard.sync.{sync_token}"
 
-    try:
-        if restore_records and not engine_commit:
-            restore_alpha_records(aws, identity, stack, board, runs_dir)
-        # 1. Wait for the fresh worker to finish bootstrapping and prepare staging dir
-        wait_script = (
-            "for i in $(seq 1 90); do "
-            "if [ -f /var/lib/branchbench-alpha-ready ]; then "
-            f"rm -rf {sync_dir} && mkdir -p {sync_dir} && exit 0; "
-            "fi; "
-            "sleep 5; "
-            "done; exit 1"
-        )
-        wait_cmd = [
-            "ssh",
-            *ssh_opts,
-            "-o",
-            "ConnectionAttempts=10",
-            ssh_target,
-            wait_script,
-        ]
-        wait_res = cmd_runner(wait_cmd)
-        if wait_res.returncode != 0:
-            raise AlphaError(
-                f"timed out waiting for cloud-init bootstrap (/var/lib/branchbench-alpha-ready) on {ssh_target}"
-            )
-
-        # 2. Sync only git-tracked regular files and safe .git metadata into per-invocation staging dir (portable across GNU rsync and macOS openrsync)
-        filelist_path = write_sync_filelist(runs_dir, stack, ROOT)
+    signal_guard = (
+        runtime.catch_sigterm()
+        if threading.current_thread() is threading.main_thread()
+        else nullcontext()
+    )
+    with signal_guard:
         try:
-            sync_up = [
-                "rsync",
-                "-az",
-                f"--files-from={filelist_path}",
-                "-e",
-                ssh_rsh,
-                f"{ROOT}/",
-                f"{ssh_target}:{sync_dir}/",
+            if restore_records and not engine_commit:
+                restore_alpha_records(aws, identity, stack, board, runs_dir)
+            # 1. Wait for the fresh worker to finish bootstrapping and prepare staging dir
+            wait_script = (
+                "for i in $(seq 1 90); do "
+                "if [ -f /var/lib/branchbench-alpha-ready ]; then "
+                f"rm -rf {sync_dir} && mkdir -p {sync_dir} && exit 0; "
+                "fi; "
+                "sleep 5; "
+                "done; exit 1"
+            )
+            wait_cmd = [
+                "ssh",
+                *ssh_opts,
+                "-o",
+                "ConnectionAttempts=10",
+                ssh_target,
+                wait_script,
             ]
-            if cmd_runner(sync_up).returncode != 0:
-                raise AlphaError(f"failed to rsync repository to {ssh_target}:{sync_dir}/")
-        finally:
-            filelist_path.unlink(missing_ok=True)
+            wait_res = cmd_runner(wait_cmd)
+            if wait_res.returncode != 0:
+                raise AlphaError(
+                    f"timed out waiting for cloud-init bootstrap (/var/lib/branchbench-alpha-ready) on {ssh_target}"
+                )
 
-        catalog = system_catalog()
-        selected_tokens = (
-            set(systems.replace(",", " ").split())
-            if systems.strip()
-            else {name for name, meta in catalog.items() if meta.get("hosted") != "yes" or client_location.strip()}
-        )
-        unknown = selected_tokens - catalog.keys()
-        if unknown and not engine_commit:
-            raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
+            # 2. Sync only git-tracked regular files and safe .git metadata into per-invocation staging dir (portable across GNU rsync and macOS openrsync)
+            filelist_path = write_sync_filelist(runs_dir, stack, ROOT)
+            try:
+                sync_up = [
+                    "rsync",
+                    "-az",
+                    f"--files-from={filelist_path}",
+                    "-e",
+                    ssh_rsh,
+                    f"{ROOT}/",
+                    f"{ssh_target}:{sync_dir}/",
+                ]
+                if cmd_runner(sync_up).returncode != 0:
+                    raise AlphaError(f"failed to rsync repository to {ssh_target}:{sync_dir}/")
+            finally:
+                filelist_path.unlink(missing_ok=True)
 
-        # 2b. For a resumed batch, give the worker the records this controller already holds for the selected
-        # systems, so the worker skips their steps and runs only the missing ones.
-        if resume:
-            resume_up = [
+            catalog = system_catalog()
+            selected_tokens = (
+                set(systems.replace(",", " ").split())
+                if systems.strip()
+                else {name for name, meta in catalog.items() if meta.get("hosted") != "yes" or client_location.strip()}
+            )
+            unknown = selected_tokens - catalog.keys()
+            if unknown and not engine_commit:
+                raise AlphaError(f"unknown system(s): {', '.join(sorted(unknown))}")
+
+            # 2b. For a resumed batch, give the worker the records this controller already holds for the selected
+            # systems, so the worker skips their steps and runs only the missing ones.
+            if resume:
+                resume_up = [
+                    "rsync",
+                    "-az",
+                    *(rule for name in sorted(selected_tokens) for rule in (
+                        f"--include=/{name}/", f"--include=/{name}/verbs/***", f"--include=/{name}/macro/***")),
+                    "--exclude=*",
+                    "-e",
+                    ssh_rsh,
+                    f"{board}/",
+                    f"{ssh_target}:{sync_dir}/leaderboard/",
+                ]
+                if cmd_runner(resume_up).returncode != 0:
+                    raise AlphaError(f"failed to rsync completed records to {ssh_target}:{sync_dir}/leaderboard/")
+
+            # 3. Reconstruct .git/index in staging dir, activate the checkout, and execute the worker
+            env_stdin = "" if engine_commit else "".join(
+                f"export {k}={shlex.quote(os.environ[k])}\n"
+                for k in sorted(
+                    {key for name in selected_tokens for key in catalog[name].get("credentials", [])}
+                )
+                for val in (os.environ.get(k),)
+                if val
+            )
+            deadman_min = max(15, int(batch_deadline_min) + 15)
+            activate_sync = build_activate_sync_script(sync_dir)
+            remote_steps = [
+                'export PATH="$HOME/.local/bin:$PATH"',
+                f"trap 'rm -rf {sync_dir}' EXIT",
+                f"sudo -n /sbin/shutdown -P +{deadman_min} >/dev/null 2>&1",
+                *(["eval \"$(cat)\""] if env_stdin else []),
+                activate_sync,
+                "cd ~/BranchBench2-Leaderboard",
+                "uv sync --frozen",
+                shlex.join(worker_cmd),
+            ]
+            remote_script = " && ".join(remote_steps)
+            ssh_run_cmd = ["ssh", *ssh_opts, ssh_target, f"bash -lc {shlex.quote(remote_script)}"]
+            collapse_armed = False
+            if env_stdin:
+                run_res = cmd_runner(ssh_run_cmd, input=env_stdin, text=True)
+            else:
+                run_res = cmd_runner(ssh_run_cmd)
+            # 4. Pull macro and paper microbenchmark records back even if a step failed.
+            board.mkdir(parents=True, exist_ok=True)
+            pull_includes = (
+                [
+                    rule
+                    for name in sorted(selected_tokens)
+                    for rule in (f"--include=/{name}/", f"--include=/{name}/macro/***", f"--include=/{name}/verbs/***")
+                ]
+                if scope_pull and systems.strip()
+                else ["--include=*/", "--include=*/macro/***", "--include=*/verbs/***"]
+            )
+            pull_cmd = [
                 "rsync",
-                "-az",
-                *(rule for name in sorted(selected_tokens) for rule in (
-                    f"--include=/{name}/", f"--include=/{name}/verbs/***", f"--include=/{name}/macro/***")),
+                *(["-rz", "--max-size=16m"] if engine_commit else ["-az"]),
+                *pull_includes,
                 "--exclude=*",
                 "-e",
                 ssh_rsh,
+                f"{ssh_target}:~/BranchBench2-Leaderboard/leaderboard/",
                 f"{board}/",
-                f"{ssh_target}:{sync_dir}/leaderboard/",
             ]
-            if cmd_runner(resume_up).returncode != 0:
-                raise AlphaError(f"failed to rsync completed records to {ssh_target}:{sync_dir}/leaderboard/")
+            if cmd_runner(pull_cmd).returncode != 0:
+                raise PullFailedError(
+                    f"failed to pull results from {ssh_target}; the worker and state were "
+                    "retained, but the dead-man shutdown remains armed, so retry recovery promptly"
+                )
+            collapse_armed = True
 
-        # 3. Reconstruct .git/index in staging dir, activate the checkout, and execute the worker
-        env_stdin = "" if engine_commit else "".join(
-            f"export {k}={shlex.quote(os.environ[k])}\n"
-            for k in sorted(
-                {key for name in selected_tokens for key in catalog[name].get("credentials", [])}
-            )
-            for val in (os.environ.get(k),)
-            if val
-        )
-        deadman_min = max(15, int(batch_deadline_min) + 15)
-        activate_sync = build_activate_sync_script(sync_dir)
-        remote_steps = [
-            'export PATH="$HOME/.local/bin:$PATH"',
-            f"trap 'rm -rf {sync_dir}' EXIT",
-            f"sudo -n /sbin/shutdown -P +{deadman_min} >/dev/null 2>&1",
-            *(["eval \"$(cat)\""] if env_stdin else []),
-            activate_sync,
-            "cd ~/BranchBench2-Leaderboard",
-            "uv sync --frozen",
-            shlex.join(worker_cmd),
-        ]
-        remote_script = " && ".join(remote_steps)
-        ssh_run_cmd = ["ssh", *ssh_opts, ssh_target, f"bash -lc {shlex.quote(remote_script)}"]
-        collapse_armed = False
-        if env_stdin:
-            run_res = cmd_runner(ssh_run_cmd, input=env_stdin, text=True)
-        else:
-            run_res = cmd_runner(ssh_run_cmd)
-        # 4. Pull macro and paper microbenchmark records back even if a step failed.
-        board.mkdir(parents=True, exist_ok=True)
-        pull_includes = (
-            [
-                rule
-                for name in sorted(selected_tokens)
-                for rule in (f"--include=/{name}/", f"--include=/{name}/macro/***", f"--include=/{name}/verbs/***")
-            ]
-            if scope_pull and systems.strip()
-            else ["--include=*/", "--include=*/macro/***", "--include=*/verbs/***"]
-        )
-        pull_cmd = [
-            "rsync",
-            *(["-rz", "--max-size=16m"] if engine_commit else ["-az"]),
-            *pull_includes,
-            "--exclude=*",
-            "-e",
-            ssh_rsh,
-            f"{ssh_target}:~/BranchBench2-Leaderboard/leaderboard/",
-            f"{board}/",
-        ]
-        if cmd_runner(pull_cmd).returncode != 0:
-            raise PullFailedError(
-                f"failed to pull results from {ssh_target}; the worker and state were "
-                "retained, but the dead-man shutdown remains armed, so retry recovery promptly"
-            )
-        collapse_armed = True
+            # 5. Build local leaderboard/.site/alpha
+            if assemble_site_after and not engine_commit:
+                site.assemble("alpha", board)
+            if deploy_site_after and state.get("bucket"):
+                deploy_alpha_site(
+                    aws=aws,
+                    identity=identity,
+                    stack=stack,
+                    board=board,
+                    runs_dir=runs_dir,
+                )
 
-        # 5. Build local leaderboard/.site/alpha
-        if assemble_site_after and not engine_commit:
-            site.assemble("alpha", board)
-        if deploy_site_after and state.get("bucket"):
-            deploy_alpha_site(
-                aws=aws,
-                identity=identity,
-                stack=stack,
-                board=board,
-                runs_dir=runs_dir,
-            )
-
-        rc = run_res.returncode
-    finally:
-        if collapse_after and collapse_armed:
-            col_res = collapse_alpha(
-                aws=aws,
-                identity=identity,
-                stack=stack,
-                board=board,
-                runs_dir=runs_dir,
-                keep_bucket=True,
-                keep_local_site=True,
-            )
-            if not col_res.get("collapsed", True):
-                collapse_failed = True
+            rc = run_res.returncode
+        except KeyboardInterrupt:
+            collapse_armed = True
+            raise
+        finally:
+            if collapse_after and collapse_armed:
+                col_res = collapse_alpha(
+                    aws=aws,
+                    identity=identity,
+                    stack=stack,
+                    board=board,
+                    runs_dir=runs_dir,
+                    keep_bucket=True,
+                    keep_local_site=True,
+                )
+                if not col_res.get("collapsed", True):
+                    collapse_failed = True
     return 1 if collapse_failed and rc == 0 else rc
 
 
@@ -2383,6 +2392,16 @@ def run_alpha_parallel(
     prev = load_state(runs_dir, stack)
     verify_state_identity(prev, identity)
     verify_state_target(prev, region=aws.region)
+    active_children = [
+        str(child)
+        for child in (prev.get("parallel_stacks") or [])
+        if isinstance(child, str) and child and child != stack
+    ]
+    if active_children:
+        raise AlphaError(
+            f"stack {stack!r} has active parallel child stack(s) {', '.join(active_children)}; "
+            "run status or collapse first"
+        )
 
     parent_bucket = ""
     if not engine_commit and not no_bucket:

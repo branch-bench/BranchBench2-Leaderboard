@@ -3050,6 +3050,17 @@ class AwsAlphaLifecycle(Board):
                 runs_dir=self.runs,
                 http_getter=lambda _url: "203.0.113.9",
             )
+        with self.assertRaisesRegex(self.aws_alpha.AlphaError, "active parallel child stack"):
+            self.aws_alpha.run_alpha_parallel(
+                aws=aws,
+                identity=self.identity,
+                stack="branchbench-alpha",
+                systems="dolt_mysql,file_copy",
+                max_parallel=2,
+                board=self.board,
+                runs_dir=self.runs,
+                http_getter=lambda _url: "203.0.113.9",
+            )
 
     def test_run_alpha_parallel_retains_worker_on_pull_failure_and_adds_ssh_keepalives(self):
         import subprocess
@@ -3151,6 +3162,40 @@ class AwsAlphaLifecycle(Board):
         self.assertEqual(self.cloud["keys"], [])
         parent_state = self.aws_alpha.load_state(self.runs, "branchbench-alpha")
         self.assertNotIn("parallel_stacks", parent_state)
+
+    def test_single_worker_run_collapses_on_keyboard_interrupt(self):
+        import subprocess
+
+        aws = self.aws_alpha.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
+        self.aws_alpha.up_alpha(
+            aws=aws,
+            identity=self.identity,
+            stack="branchbench-alpha",
+            no_bucket=True,
+            runs_dir=self.runs,
+            http_getter=lambda _url: "203.0.113.9",
+        )
+
+        def interrupting_cmd(cmd: list[str], **_kwargs):
+            if cmd[0] == "ssh" and "aws_worker.sh" in cmd[-1]:
+                raise KeyboardInterrupt
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.aws_alpha.run_alpha_benchmarks(
+                aws=aws,
+                identity=self.identity,
+                stack="branchbench-alpha",
+                systems="dolt",
+                collapse_after=True,
+                deploy_site_after=False,
+                board=self.board,
+                runs_dir=self.runs,
+                cmd_runner=interrupting_cmd,
+            )
+        self.assertTrue(all(inst["State"]["Name"] == "terminated" for inst in self.cloud["instances"]))
+        self.assertEqual(self.cloud["sgs"], [])
+        self.assertEqual(self.cloud["keys"], [])
 
 
 if __name__ == "__main__":

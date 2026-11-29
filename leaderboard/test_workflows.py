@@ -49,6 +49,8 @@ class Workflows(unittest.TestCase):
         self.assertIn("leaderboard/.runs/pr-results/${{ steps.pr.outputs.sha }}", workflow)
         self.assertIn("steps.benchmark.outcome == 'success' && steps.artifacts.outcome == 'success'", workflow)
         self.assertIn("if-no-files-found: error", workflow)
+        self.assertIn('[ -n "$ENGINE_COMMIT" ] || rm -rf leaderboard/.site/alpha', workflow)
+        self.assertIn('grep -Eq \'"hosted"[[:space:]]*:[[:space:]]*"no"\'', workflow)
         self.assertNotIn("pull_request_target:", workflow)
 
     def test_a_manual_benchmark_run_selects_tier_scale_condition_mode_and_deadline(self) -> None:
@@ -188,7 +190,7 @@ class Workflows(unittest.TestCase):
         step = workflow.split("        id: pr\n", 1)[1].split("      - name:", 1)[0]
         self.assertTrue(step.startswith("        if: inputs.engine_pr != ''\n"),
                         "a scheduled poll never runs unreviewed PR code")
-        self.assertIn('engine_pr select --output "$GITHUB_OUTPUT" --pr "$ENGINE_PR"', step)
+        self.assertIn('engine_pr select --output "$GITHUB_OUTPUT" --pr "$ENGINE_PR" --tier "$BENCHMARK_TIER"', step)
 
     def test_workflows_take_credentials_from_actions_secrets_only(self) -> None:
         directory = Path(__file__).parents[1] / ".github" / "workflows"

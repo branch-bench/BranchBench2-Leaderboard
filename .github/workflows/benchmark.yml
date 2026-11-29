@@ -126,6 +126,7 @@ jobs:
         if: inputs.engine_pr != ''
         env:
           ENGINE_PR: ${{ inputs.engine_pr }}
+          BENCHMARK_TIER: ${{ inputs.tier || 'alpha' }}
           SYSTEMS: ${{ inputs.systems }}
           ENGINE_GITHUB_TOKEN: ${{ secrets.ENGINE_GITHUB_TOKEN }}
         run: |
@@ -134,7 +135,7 @@ jobs:
             exit 1
           fi
           uv sync --frozen
-          uv run --frozen python -m leaderboard.engine_pr select --output "$GITHUB_OUTPUT" --pr "$ENGINE_PR"
+          uv run --frozen python -m leaderboard.engine_pr select --output "$GITHUB_OUTPUT" --pr "$ENGINE_PR" --tier "$BENCHMARK_TIER"
 
       - name: Follow engine main and select changed self-hosted systems
         id: select
@@ -159,7 +160,7 @@ jobs:
             SYSTEMS=$(git -C engine diff --name-only "$old" "$new" -- dblib/systems/ | cut -d/ -f3 | sort -u |
               while read -r s; do
                 if [ -f "engine/dblib/systems/$s/connector.py" ] &&
-                  grep -q '"hosted": "no"' "engine/dblib/systems/$s/system.json"; then
+                  grep -Eq '"hosted"[[:space:]]*:[[:space:]]*"no"' "engine/dblib/systems/$s/system.json"; then
                   echo "$s"
                 fi
               done | paste -sd, -)
@@ -256,6 +257,7 @@ jobs:
           [ -z "$BENCHMARK_MICRO_DEADLINE" ] || selection+=(--micro-deadline-min "$BENCHMARK_MICRO_DEADLINE")
           [ -z "$macro_deadline" ] || selection+=(--macro-deadline-min "$macro_deadline")
           [ "$BENCHMARK_RESUME" != true ] || selection+=(--resume)
+          [ -n "$ENGINE_COMMIT" ] || rm -rf leaderboard/.site/alpha
           ./leaderboard/aws_alpha.sh run \
             --daplab-project "${{ vars.DAPLAB_PROJECT }}" --owner "${{ vars.DAPLAB_OWNER }}" \
             --daplab-account-id "${{ vars.DAPLAB_ACCOUNT_ID }}" \
