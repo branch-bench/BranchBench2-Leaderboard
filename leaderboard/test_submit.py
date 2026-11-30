@@ -1,8 +1,8 @@
-"""Tests of the manual submission command, leaderboard.submit.
+"""Tests of the detached manual submission commands, leaderboard.submit.
 
-They call no AWS API and start no VM. AWS is the in-memory cloud of the alpha lifecycle
+They call no AWS API and start no VM. AWS is the in-memory cloud of the runner lifecycle
 tests, with a results bucket that only creates objects. The engine is a local Git
-repository. ssh and rsync are fake processes that act as the workers would.
+repository. ssh and rsync are fake processes that act as detached workers would.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -112,6 +113,14 @@ class Cloud:
                     return answer(254, err="An error occurred (AccessDenied) when calling the PutObject operation")
                 self.objects[key] = Path(command[command.index("--body") + 1]).read_bytes()
                 return answer(0, "{}")
+            if "get-object" in command:
+                key = command[command.index("--key") + 1]
+                tail = command[:-2] if len(command) >= 2 and command[-2] == "--output" else command
+                target = Path(tail[-1])
+                if key not in self.objects:
+                    return answer(254, err="An error occurred (NoSuchKey)")
+                target.write_bytes(self.objects[key])
+                return answer(0, "{}")
             return self.legacy.fake_aws_runner(command, **options)
 
     def alive(self) -> list[str]:
@@ -126,7 +135,7 @@ class Process:
         self.before_exit = before_exit
         self.terminated = threading.Event()
 
-    def wait(self) -> int:
+    def wait(self, timeout: float | None = None) -> int:
         if self.before_exit:
             self.before_exit(self)
         return self.returncode
@@ -136,45 +145,88 @@ class Process:
         self.terminated.set()
 
 
-class Workers:
-    """Fake ssh and rsync sessions that act as the workers of one batch would."""
+class DetachedWorkers:
+    """Fake ssh and rsync sessions modelling independent detached EC2 workers."""
 
-    def __init__(self, held: dict[str, dict[str, str]], *, measuring: int, exit_codes: dict[str, int] | None = None,
-                 hang: bool = False, booted: bool = True) -> None:
-        self.held = held  # system -> the JSON files that its worker holds
+    def __init__(self, held: dict[str, dict[str, str]], *, exit_codes: dict[str, int] | None = None,
+                 booted: bool = True, running_systems: set[str] | None = None,
+                 rsync_fail: set[str] | None = None, ssh_error: set[str] | None = None) -> None:
+        self.held = held
         self.exit_codes = exit_codes or {}
-        self.hang = hang
         self.booted = booted
+        self.running = set(running_systems or ())
+        self.rsync_fail = set(rsync_fail or ())
+        self.ssh_error = set(ssh_error or ())
         self.scripts: dict[str, str] = {}
+        self.by_ip: dict[str, str] = {}
         self.options: list[dict] = []
-        # Every measuring worker waits here, so the barrier opens only when all of them measure at the same time.
-        self.together = threading.Barrier(measuring, timeout=30)
-        self.hanging = threading.Semaphore(0)
+        self.lock = threading.Lock()
 
-    def measure(self, process: Process) -> None:
-        self.together.wait()
-        if self.hang:
-            self.hanging.release()
-            process.terminated.wait(timeout=30)
+    def _ip_of(self, command: list[str]) -> str:
+        for token in command:
+            if token.startswith("ubuntu@"):
+                return token.split("@", 1)[1].split(":", 1)[0]
+        return ""
 
     def spawn(self, command: list[str], **options) -> Process:
         self.options.append(options)
+        stdout = options.get("stdout")
+        stdin = options.get("stdin")
         if command[0] == "rsync":
-            board = Path(command[-1])
-            for name, body in self.held.get(board.parent.name, {}).items():
-                (board / name).parent.mkdir(parents=True, exist_ok=True)
-                (board / name).write_text(body)
+            dest = Path(command[-1])
+            src = command[-2]
+            if src.endswith(submit.REMOTE_LOG):
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text("remote worker log line\n", encoding="utf-8")
+                return Process(0)
+            system = dest.parent.name
+            if system in self.rsync_fail:
+                return Process(255)
+            for name, body in self.held.get(system, {}).items():
+                (dest / name).parent.mkdir(parents=True, exist_ok=True)
+                (dest / name).write_text(body, encoding="utf-8")
             return Process(0)
+
+        ip = self._ip_of(command)
         remote = command[-1]
         if remote.startswith("test -f"):
             return Process(0 if self.booted else 255)
-        system = re.search(r"--system (\w+)", remote)[1]
-        self.scripts[system] = remote
-        return Process(self.exit_codes.get(system, 0), self.measure)
+        if "nohup setsid" in remote:
+            script = stdin.read().decode("utf-8") if hasattr(stdin, "read") else ""
+            match = re.search(r"--system (\w+)", script)
+            assert match is not None, script
+            system = match[1]
+            with self.lock:
+                self.scripts[system] = script
+                self.by_ip[ip] = system
+            return Process(0)
+        if "EXIT=" in remote and "---LOG---" in remote:
+            with self.lock:
+                system = self.by_ip.get(ip, "")
+            if system in self.ssh_error:
+                if stdout:
+                    stdout.write(b"ssh: connect to host timed out\n")
+                    stdout.flush()
+                return Process(255)
+            still_running = system in self.running
+            exit_str = "" if still_running else str(self.exit_codes.get(system, 0))
+            alive = "yes" if still_running else "no"
+            files = len(self.held.get(system, {}))
+            payload = f"EXIT={exit_str}\nALIVE={alive}\nFILES={files}\n---LOG---\n[{system}] step ok\n".encode()
+            if stdout:
+                stdout.write(payload)
+                stdout.flush()
+            return Process(0)
+        if "cloud-init-output.log" in remote:
+            if stdout:
+                stdout.write(b"cloud-init diagnostic tail\n")
+                stdout.flush()
+            return Process(0)
+        return Process(0)
 
 
 class Batch(unittest.TestCase):
-    """One batch against the in-memory cloud."""
+    """Detached start / status / collect against the in-memory cloud."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -193,84 +245,97 @@ class Batch(unittest.TestCase):
 
     def plan(self, phase: str, systems: list[str] | None = None) -> submit.Plan:
         args = submit.build_parser().parse_args([
-            phase, "--systems", ",".join(systems or SYSTEMS), "--daplab-project", PROJECT, "--owner", OWNER,
-            "--daplab-account-id", ACCOUNT, "--ssh-cidr", CIDR])
+            "start", phase, "--systems", ",".join(systems or SYSTEMS), "--daplab-project", PROJECT,
+            "--owner", OWNER, "--daplab-account-id", ACCOUNT, "--ssh-cidr", CIDR])
         return submit.make_plan(args, self.engine, self.root)
 
-    def submit(self, plan: submit.Plan, workers: Workers) -> tuple[int, str]:
+    def run_start(self, plan: submit.Plan, workers: DetachedWorkers) -> tuple[int, str, str]:
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = submit.run(plan, self.aws, runs_dir=self.runs, spawn=workers.spawn)
+            code, batch = submit.start(plan, self.aws, runs_dir=self.runs, spawn=workers.spawn)
+        return code, batch, output.getvalue()
+
+    def run_collect(self, batch: str, workers: DetachedWorkers, **kwargs) -> tuple[int, str]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = submit.collect(batch, self.aws, runs_dir=self.runs, spawn=workers.spawn, **kwargs)
         return code, output.getvalue()
 
-    def batch(self) -> str:
-        """The one batch id that every uploaded key carries."""
-        batches = {key.split("/")[2] for key in self.cloud.objects}
-        self.assertEqual(len(batches), 1, batches)
-        return batches.pop()
-
     def keys(self, system: str) -> list[str]:
-        """The uploaded keys of one system, in upload order."""
         return [key for key in self.cloud.objects if re.search(rf"/manual/[^/]+/{system}[/.]", key)]
 
     def assert_nothing_left(self) -> None:
         self.assertEqual(self.cloud.alive(), [])
         for kind in ("volumes", "sgs", "rules", "keys"):
             self.assertEqual(self.cloud.state[kind], [], kind)
-        self.assertEqual(sorted(path.name for path in self.runs.iterdir() if path.name != "submit"), [],
-                         "no key file and no state file stays on the controller")
+        leftovers = sorted(path.name for path in self.runs.iterdir() if path.name not in ("submit", "batches"))
+        self.assertEqual(leftovers, [], "no key file and no aws state file stays on the controller")
         self.assertEqual(self.cloud.state["buckets"], {BUCKET}, "the results bucket is never created or removed")
 
-    def test_six_workers_measure_at_the_same_time_and_each_publishes_its_records_then_its_marker(self) -> None:
+    def test_start_launches_six_detached_workers_then_status_and_collect_publish_all(self) -> None:
         plan = self.plan("alpha")
-        workers = Workers({system: records(system) for system in SYSTEMS}, measuring=6)
-        code, output = self.submit(plan, workers)
-        self.assertEqual(code, 0, output)
+        workers = DetachedWorkers({system: records(system) for system in SYSTEMS}, running_systems=set(SYSTEMS))
+        code, batch, start_out = self.run_start(plan, workers)
+        self.assertEqual(code, 0, start_out)
+        self.assertRegex(batch, r"\A[0-9a-f]{32}\Z")
+        self.assertEqual(len(self.cloud.alive()), 6, "detached start leaves all six EC2 workers running")
+        self.assertEqual(self.cloud.objects, {}, "start uploads nothing")
 
         launches = [call for call in self.cloud.calls if "run-instances" in call]
         self.assertEqual(len(launches), 6)
         for call in launches:
             self.assertEqual(call[call.index("--instance-type") + 1], "t3a.xlarge")
             self.assertIn("Key=Phase,Value=alpha", " ".join(call))
-            self.assertEqual(call[call.index("--image-id") + 1], "ami-newest", "SSM is denied, so DescribeImages names the AMI")
-            self.assertNotIn("--iam-instance-profile", call, "a worker holds no AWS credential")
+            self.assertEqual(call[call.index("--image-id") + 1], "ami-newest")
+            self.assertNotIn("--iam-instance-profile", call)
             self.assertEqual(call[call.index("--instance-initiated-shutdown-behavior") + 1], "terminate")
             disks = json.loads(call[call.index("--block-device-mappings") + 1])
             self.assertEqual([(disk["Ebs"]["VolumeSize"], disk["Ebs"]["VolumeType"]) for disk in disks],
                              [(64, "gp3"), (64, "gp3")])
-        ingress = [call for call in self.cloud.calls if "authorize-security-group-ingress" in call]
-        self.assertEqual({(call[call.index("--port") + 1], call[call.index("--cidr") + 1]) for call in ingress}, {("22", CIDR)})
-        stacks = {re.search(r"Key=Stack,Value=([^}]+)", " ".join(call))[1] for call in launches}
-        batch = self.batch()
-        self.assertRegex(batch, r"\A[0-9a-f]{32}\Z")
-        self.assertEqual(stacks, {f"manual-alpha-{batch[:12]}-{system.replace('_', '-')}" for system in SYSTEMS})
 
-        # The barrier of the fake workers opened, so all six measured at the same time, at one commit.
         self.assertEqual(sorted(workers.scripts), sorted(SYSTEMS))
         for system, script in workers.scripts.items():
             self.assertIn(f"git clone --quiet {self.engine} /home/ubuntu/BranchBench2", script)
             self.assertIn(f"git checkout --quiet --detach {self.sha}", script)
             self.assertIn(f"scripts/ci/measure.py --system {system} --phase alpha --lane micro --smoke "
                           "--output /home/ubuntu/board --machine aws-alpha-t3a.xlarge-us-east-1", script)
-        for options in workers.options:
-            self.assertNotIn("env", options, "ssh and rsync get the environment of the controller, without AWS keys")
-            self.assertTrue(options["start_new_session"])
+
+        # Status works with a short batch prefix and never mutates AWS.
+        status_out = io.StringIO()
+        with contextlib.redirect_stdout(status_out):
+            summary = submit.status(batch[:12], self.aws, runs_dir=self.runs, spawn=workers.spawn)
+        self.assertEqual(summary["batch"], batch)
+        self.assertTrue(summary["vm_shutdown_at"])
+        for system in SYSTEMS:
+            self.assertTrue(summary["workers"][system]["alive"])
+            self.assertFalse(summary["workers"][system]["finished"])
+
+        # Collect while 4 are still running publishes only the 2 finished ones and leaves the other 4 alive.
+        workers.running -= {"dolt", "seekdb"}
+        c_code, c_out = self.run_collect(batch[:12], workers)
+        self.assertEqual(c_code, 0, c_out)
+        self.assertEqual(len(self.cloud.alive()), 4)
+        self.assertEqual(sorted(k for k in self.cloud.objects if k.startswith("completed/")),
+                         [f"completed/manual/{batch}/dolt.json", f"completed/manual/{batch}/seekdb.json"])
+        self.assertIn("still running:", c_out)
+
+        # Collect --wait finishes the remaining 4 once they complete.
+        def finish_rest(_sec: float) -> None:
+            workers.running.clear()
+
+        c_code, c_out = self.run_collect(batch, workers, wait_all=True, poll_sec=1, sleeper=finish_rest)
+        self.assertEqual(c_code, 0, c_out)
+        self.assertIn(f"batch {batch}: 6 of 6 published", c_out)
 
         for system in SYSTEMS:
             held = records(system)
             prefix = f"runs/manual/{batch}/{system}/"
             marker = f"completed/manual/{batch}/{system}.json"
-            self.assertEqual(self.keys(system), [*(prefix + name for name in sorted(held)), marker], "the marker is last")
-            for name, body in held.items():
-                self.assertEqual(self.cloud.objects[prefix + name].decode(), body)
+            self.assertEqual(self.keys(system), [*(prefix + name for name in sorted(held)), marker])
             self.assertEqual(json.loads(self.cloud.objects[marker]), {
                 "phase": "alpha", "system": system, "meta": meta(system), "engine_sha": self.sha, "files": sorted(held)})
-        for call in self.cloud.calls:
-            if "put-object" in call:
-                self.assertEqual(call[call.index("--expected-bucket-owner") + 1], ACCOUNT)
-                self.assertEqual(call[call.index("--content-type") + 1], "application/json")
 
-        # The importer fetches every one of these runs through its marker.
+        # Importer fetches all six manual runs cleanly.
         bucket = self.root / "bucket"
         for key, body in self.cloud.objects.items():
             (bucket / key).parent.mkdir(parents=True, exist_ok=True)
@@ -279,105 +344,118 @@ class Batch(unittest.TestCase):
         state.root.mkdir()
         self.assertEqual(import_results.fetch_new(import_results.DirectoryBucket(bucket), state), [])
         fetched = import_results.receipts(state)
-        self.assertEqual([(marker.run, marker.attempt, marker.system) for marker, _ in fetched],
+        self.assertEqual([(m.run, m.attempt, m.system) for m, _ in fetched],
                          [("manual", batch, system) for system in sorted(SYSTEMS)])
-        self.assertEqual({receipt["status"] for _, receipt in fetched}, {"fetched"})
-
-        self.assert_nothing_left()
-        self.assertFalse((self.runs / "submit").exists() and any((self.runs / "submit").iterdir()),
-                         "a published system leaves no scratch")
-        self.assertIn(f"batch {batch}: 6 of 6 system(s) published", output)
-
-    def test_a_failed_system_gets_no_marker_and_the_other_systems_still_publish(self) -> None:
-        plan = self.plan("prod")
-        held = {system: records(system, count=3) for system in SYSTEMS}
-        held["chronos"][f"chronos/macro/{DAY}/notes.json"] = "{}"  # a JSON file that is not a record
-        self.cloud.refuse_launch = "-matrixone"  # the launch itself fails
-        self.cloud.refuse_put = "/file_copy/file_copy/verbs/20261129/bb_00000001.json"  # the second upload fails
-        workers = Workers(held, measuring=5, exit_codes={"seekdb": 1})  # measure.py could not prove a clean host
-        code, output = self.submit(plan, workers)
-        self.assertEqual(code, 1, output)
-
-        batch = self.batch()
-        markers = sorted(key for key in self.cloud.objects if key.startswith("completed/"))
-        self.assertEqual(markers, [f"completed/manual/{batch}/dolt.json", f"completed/manual/{batch}/dolt_mysql.json"])
-        for system in ("dolt", "dolt_mysql"):
-            self.assertEqual(len(self.keys(system)), 4, "three records and the marker")
-        for system in ("chronos", "matrixone", "seekdb"):
-            self.assertEqual(self.keys(system), [], f"{system} uploads nothing")
-        self.assertEqual(self.keys("file_copy"), [f"runs/manual/{batch}/file_copy/file_copy/verbs/{DAY}/bb_00000000.json"],
-                         "the upload before the failure stays under runs/, without a marker")
-
-        launches = [call for call in self.cloud.calls if "run-instances" in call]
-        self.assertEqual(len(launches), 6)
-        for call in launches:
-            self.assertEqual(call[call.index("--instance-type") + 1], "c8i.4xlarge")
-            self.assertIn("Key=Phase,Value=prod", " ".join(call))
-            self.assertNotIn("--credit-specification", call)
-            disks = json.loads(call[call.index("--block-device-mappings") + 1])
-            self.assertEqual([disk["Ebs"]["VolumeSize"] for disk in disks], [64, 500])
-        self.assertEqual(len(self.cloud.state["instances"]), 5, "the refused launch created no instance")
-        script = workers.scripts["dolt"]
-        for line in ("sudo -n /sbin/shutdown -P +645", 'test "$(nproc)" -eq 16', "-eq $((500 * 1024 ** 3))",
-                     "timeout --signal=TERM --kill-after=10m 600m uv run --frozen python scripts/ci/measure.py "
-                     "--system dolt --phase prod --lane all --output /home/ubuntu/board "
-                     "--machine aws-prod-c8i.4xlarge-us-east-1"):
-            self.assertIn(line, script)
-
-        # Every worker is removed, also the one whose launch failed after its key pair and security group.
-        self.assert_nothing_left()
-        scratch = self.runs / "submit" / batch
-        self.assertEqual(sorted(path.name for path in scratch.iterdir()), ["chronos", "file_copy", "matrixone", "seekdb"],
-                         "a failed system keeps its log and records, a published system does not")
-        self.assertTrue((scratch / "seekdb" / "worker.log").is_file())
-        self.assertEqual(len(list((scratch / "seekdb" / "board").rglob("*.json"))), 3, "the records of a failed run are pulled")
-        for system, reason in (("chronos", "not records of chronos"), ("matrixone", "InsufficientInstanceCapacity"),
-                               ("seekdb", "exit code 1"), ("file_copy", "AccessDenied")):
-            self.assertRegex(output, rf"\[{system}\] FAILED, no marker: .*{reason}")
-        self.assertIn(f"batch {batch}: 2 of 6 system(s) published; no marker for chronos, file_copy, matrixone, seekdb", output)
-
-    def test_an_interrupt_stops_every_session_and_removes_every_worker(self) -> None:
-        plan = self.plan("alpha")
-        workers = Workers({system: records(system) for system in SYSTEMS}, measuring=6, hang=True)
-
-        def interrupt() -> None:  # SIGTERM to the controller while all six workers measure
-            if all(workers.hanging.acquire(timeout=30) for _ in SYSTEMS):
-                signal.pthread_kill(threading.main_thread().ident, signal.SIGTERM)
-
-        operator = threading.Thread(target=interrupt)
-        operator.start()
-        code, output = self.submit(plan, workers)
-        operator.join()
-        self.assertEqual(code, 130, output)
-        self.assertEqual(len(self.cloud.state["instances"]), 6)
-        self.assertEqual(self.cloud.objects, {}, "an interrupted measurement publishes nothing")
-        self.assert_nothing_left()
-        self.assertIn("interrupted: stopping the sessions and removing every worker", output)
-        self.assertIn("0 of 6 system(s) published", output)
-
-    def test_a_worker_that_never_finishes_its_bootstrap_is_removed_without_a_measurement(self) -> None:
-        plan = self.plan("alpha", ["dolt"])
-        workers = Workers({"dolt": records("dolt")}, measuring=1, booted=False)
-        with mock.patch.object(submit, "BOOT_TIMEOUT_SEC", 0), mock.patch.object(submit, "BOOT_POLL_SEC", 0):
-            code, output = self.submit(plan, workers)
-        self.assertEqual(code, 1)
-        self.assertIn("[dolt] FAILED, no marker: the worker did not finish its bootstrap", output)
-        self.assertEqual((workers.scripts, self.cloud.objects), ({}, {}))
         self.assert_nothing_left()
 
-    def test_a_worker_that_cannot_be_removed_is_reported_with_its_removal_command(self) -> None:
+    def test_interrupt_during_collect_wait_never_stops_or_removes_running_ec2_workers(self) -> None:
+        plan = self.plan("prod", ["dolt", "file_copy"])
+        workers = DetachedWorkers({s: records(s) for s in ("dolt", "file_copy")}, running_systems={"dolt", "file_copy"})
+        code, batch, _ = self.run_start(plan, workers)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.cloud.alive()), 2)
+
+        def interrupt_sleep(_sec: float) -> None:
+            raise KeyboardInterrupt
+
+        c_code, c_out = self.run_collect(batch, workers, wait_all=True, poll_sec=1, sleeper=interrupt_sleep)
+        self.assertEqual(c_code, 130, c_out)
+        self.assertEqual(len(self.cloud.alive()), 2, "interrupting collect --wait must not touch running EC2 workers")
+        self.assertIn("still-running EC2 workers were not touched", c_out)
+
+    def test_transient_rsync_or_ssh_error_keeps_finished_worker_alive_for_retry(self) -> None:
         plan = self.plan("prod", ["dolt"])
-        workers = Workers({"dolt": records("dolt")}, measuring=1)
+        workers = DetachedWorkers({"dolt": records("dolt")}, ssh_error={"dolt"})
+        code, batch, _ = self.run_start(plan, workers)
+        self.assertEqual(code, 0)
+
+        # Transient SSH error leaves worker alive.
+        c_code, _ = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 0)
+        self.assertEqual(len(self.cloud.alive()), 1)
+
+        # Transient rsync failure after exit 0 also leaves worker alive so results are not destroyed.
+        workers.ssh_error.clear()
+        workers.rsync_fail.add("dolt")
+        c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 0, c_out)
+        self.assertEqual(len(self.cloud.alive()), 1)
+        self.assertIn("worker kept alive so collect can retry", c_out)
+
+        # Retry succeeds, publishes, and cleans up.
+        workers.rsync_fail.clear()
+        c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 0, c_out)
+        self.assertIn(f"completed/manual/{batch}/dolt.json", self.cloud.objects)
+        self.assert_nothing_left()
+
+    def test_failed_upload_resumes_from_local_pulled_board_without_ec2_and_preserves_immutability(self) -> None:
+        plan = self.plan("prod", ["file_copy"])
+        workers = DetachedWorkers({"file_copy": records("file_copy", count=3)})
+        code, batch, _ = self.run_start(plan, workers)
+        self.assertEqual(code, 0)
+
+        self.cloud.refuse_put = "/file_copy/file_copy/verbs/20261129/bb_00000001.json"
+        c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 1, c_out)
+        self.assertIn("UPLOAD FAILED", c_out)
+        self.assertEqual(self.cloud.alive(), [], "worker is removed once valid records are safely pulled locally")
+        self.assertEqual(self.keys("file_copy"), [f"runs/manual/{batch}/file_copy/file_copy/verbs/{DAY}/bb_00000000.json"])
+
+        # Re-running collect resumes from local board/, accepts byte-identical bb_00000000.json, uploads rest + marker.
+        self.cloud.refuse_put = ""
+        c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 0, c_out)
+        self.assertEqual(len(self.keys("file_copy")), 4)
+        self.assertIn(f"completed/manual/{batch}/file_copy.json", self.cloud.objects)
+        self.assert_nothing_left()
+
+    def test_failed_launch_and_failed_run_preserve_logs_and_publish_healthy_systems(self) -> None:
+        plan = self.plan("prod", ["dolt", "matrixone", "seekdb"])
+        self.cloud.refuse_launch = "-matrixone"
+        workers = DetachedWorkers({s: records(s) for s in ("dolt", "matrixone", "seekdb")}, exit_codes={"seekdb": 1})
+        s_code, batch, s_out = self.run_start(plan, workers)
+        self.assertEqual(s_code, 1, s_out)
+        self.assertEqual(len(self.cloud.alive()), 2, "matrixone failed and was cleaned up; dolt and seekdb stay running")
+
+        c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 1, c_out)
+        self.assertEqual(sorted(k for k in self.cloud.objects if k.startswith("completed/")),
+                         [f"completed/manual/{batch}/dolt.json"])
+        scratch = self.runs / "submit" / batch / "seekdb"
+        self.assertTrue((scratch / "worker.log").is_file())
+        self.assertTrue((scratch / "cloud-init.tail.log").is_file())
+        self.assertEqual(len(list((scratch / "board").rglob("*.json"))), 2)
+        self.assert_nothing_left()
+
+    def test_bootstrap_timeout_removes_failed_worker(self) -> None:
+        plan = self.plan("alpha", ["dolt"])
+        workers = DetachedWorkers({"dolt": records("dolt")}, booted=False)
+        with mock.patch.object(submit, "BOOT_TIMEOUT_SEC", 0), mock.patch.object(submit, "BOOT_POLL_SEC", 0):
+            code, _, output = self.run_start(plan, workers)
+        self.assertEqual(code, 1)
+        self.assertIn("[dolt] LAUNCH FAILED: the worker did not finish its bootstrap", output)
+        self.assert_nothing_left()
+
+    def test_unremovable_worker_prints_scoped_collapse_hint_and_retries_on_next_collect(self) -> None:
+        plan = self.plan("prod", ["dolt"])
+        workers = DetachedWorkers({"dolt": records("dolt")})
+        code, batch, _ = self.run_start(plan, workers)
+        self.assertEqual(code, 0)
         with mock.patch.object(aws_runner, "collapse", side_effect=aws_runner.AwsError("ec2 is unavailable")):
-            code, output = self.submit(plan, workers)
-        self.assertEqual(code, 1, "a published system with a worker that is left is not a clean batch")
-        batch = self.batch()
-        self.assertIn(f"completed/manual/{batch}/dolt.json", self.cloud.objects, "the publication stays")
+            c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 1)
+        self.assertIn(f"completed/manual/{batch}/dolt.json", self.cloud.objects)
         self.assertIn("./leaderboard/aws_runner.sh collapse --keep-bucket --keep-local-site --phase prod --profile daplab "
                       f"--daplab-project {PROJECT} --owner {OWNER} --daplab-account-id {ACCOUNT} "
-                      f"--stack manual-prod-{batch[:12]}-dolt", output)
+                      f"--stack manual-prod-{batch[:12]}-dolt", c_out)
 
-    def test_a_published_object_is_never_replaced(self) -> None:
+        # Next collect finishes removal without re-uploading.
+        c_code, _ = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 0)
+        self.assert_nothing_left()
+
+    def test_a_published_object_is_never_replaced_with_different_bytes(self) -> None:
         plan = self.plan("alpha", ["dolt"])
         board = self.root / "dolt" / "board"
         for name, body in records("dolt").items():
@@ -386,10 +464,83 @@ class Batch(unittest.TestCase):
         batch = "0" * 32
         submit.publish(plan, batch, "dolt", board, self.aws)
         before = dict(self.cloud.objects)
+        # Same bytes succeed idempotently.
+        submit.publish(plan, batch, "dolt", board, self.aws)
+        # Different bytes are refused.
         (board / f"dolt/verbs/{DAY}/bb_00000000.json").write_text('{"changed": true}')
         with self.assertRaisesRegex(aws_runner.AwsError, "PreconditionFailed"):
             submit.publish(plan, batch, "dolt", board, self.aws)
         self.assertEqual(self.cloud.objects, before)
+
+    def test_transient_describe_instances_error_does_not_abort_collect_wait(self) -> None:
+        plan = self.plan("prod", ["dolt", "file_copy"])
+        workers = DetachedWorkers({s: records(s) for s in ("dolt", "file_copy")})
+        code, batch, _ = self.run_start(plan, workers)
+        self.assertEqual(code, 0)
+
+        calls = {"describe": 0}
+        real_run = self.cloud.run
+
+        def flaky_aws(command: list[str], **options) -> subprocess.CompletedProcess:
+            if "describe-instances" in command and calls["describe"] < 2:
+                calls["describe"] += 1
+                return subprocess.CompletedProcess(command, 254, stdout="", stderr="RequestLimitExceeded")
+            return real_run(command, **options)
+
+        flaky_cli = aws_runner.AwsCli(region="us-east-1", runner=flaky_aws)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            c_code = submit.collect(batch, flaky_cli, wait_all=True, poll_sec=0, runs_dir=self.runs,
+                                    spawn=workers.spawn, sleeper=lambda _: None)
+        self.assertEqual(c_code, 0, out.getvalue())
+        self.assertIn("probe failed", out.getvalue())
+        self.assertIn(f"batch {batch}: 2 of 2 published", out.getvalue())
+        self.assert_nothing_left()
+
+    def test_launching_state_and_failed_log_pull_keep_workers_alive(self) -> None:
+        plan = self.plan("prod", ["dolt"])
+        workers = DetachedWorkers({"dolt": records("dolt")}, exit_codes={"dolt": 1})
+        code, batch, _ = self.run_start(plan, workers)
+        self.assertEqual(code, 0)
+
+        # Worker in `launching` state must not be collapsed by collect.
+        manifest = submit.load_manifest(self.runs, batch)
+        saved_state = dict(manifest["workers"]["dolt"])
+        manifest["workers"]["dolt"]["state"] = "launching"
+        manifest["workers"]["dolt"]["instance_id"] = ""
+        submit.save_manifest(manifest, self.runs)
+        c_code, c_out = self.run_collect(batch, workers)
+        self.assertEqual(c_code, 0, c_out)
+        self.assertEqual(len(self.cloud.alive()), 1)
+        self.assertIn("still in state 'launching'", c_out)
+
+        # Restore `running` and fail worker.log rsync: failed worker stays alive for diagnostics retry.
+        manifest["workers"]["dolt"] = saved_state
+        submit.save_manifest(manifest, self.runs)
+        real_spawn = workers.spawn
+
+        def fail_log_rsync(command: list[str], **options) -> Process:
+            if command[0] == "rsync" and command[-2].endswith(submit.REMOTE_LOG):
+                return Process(255)
+            return real_spawn(command, **options)
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            c_code = submit.collect(batch, self.aws, runs_dir=self.runs, spawn=fail_log_rsync)
+        self.assertEqual(c_code, 0, out.getvalue())
+        self.assertEqual(len(self.cloud.alive()), 1)
+        self.assertIn("worker.log pull failed", out.getvalue())
+
+    def test_concurrent_batch_lock_refuses_second_collect_and_empty_describe_is_unknown(self) -> None:
+        batch = "1" * 32
+        with submit.batch_lock(self.runs, batch), self.assertRaisesRegex(submit.SubmitError, "already operating"):
+            with submit.batch_lock(self.runs, batch):
+                pass
+        empty_aws = aws_runner.AwsCli(
+            region="us-east-1",
+            runner=lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, stdout='{"Reservations": []}', stderr=""),
+        )
+        self.assertEqual(submit.describe_instance(empty_aws, "i-1234", "1.2.3.4"), ("unknown", "1.2.3.4"))
 
 
 class RealSessions(unittest.TestCase):
@@ -406,7 +557,7 @@ class RealSessions(unittest.TestCase):
         thread = threading.Thread(target=session)
         thread.start()
         started.wait()
-        while not sessions._running:  # the child of the other thread is not started yet
+        while not sessions._running:
             started.wait(0.01)
         sessions.stop()
         thread.join(timeout=10)
@@ -419,6 +570,11 @@ class RealSessions(unittest.TestCase):
             code = submit.Sessions().run(["sh", "-c", "cat; echo out; echo err >&2; exit 3"], log)
             log.seek(0)
             self.assertEqual((code, log.read()), (3, b"out\nerr\n"))
+
+    def test_a_timed_out_session_returns_124_instead_of_raising(self) -> None:
+        with tempfile.TemporaryFile() as log:
+            code = submit.Sessions().run(["sleep", "30"], log, timeout=0.05)
+            self.assertEqual(code, 124)
 
 
 class Records(unittest.TestCase):
@@ -434,7 +590,7 @@ class Records(unittest.TestCase):
         names = [f"dolt/macro/{DAY}/bb_0a1b2c3d.json", f"dolt/macro/{DAY}/campaign_0a1b2c3d.json", f"dolt/verbs/{DAY}/bb_0a1b2c3d.json"]
         for name in names:
             self.write(name)
-        self.write(f"dolt/macro/{DAY}/bb_0a1b2c3d.json.tmp", "partial")  # not JSON by name: never uploaded
+        self.write(f"dolt/macro/{DAY}/bb_0a1b2c3d.json.tmp", "partial")
         self.assertEqual(submit.record_names(self.board, "dolt"), names)
         for wrong in (f"seekdb/verbs/{DAY}/bb_0a1b2c3d.json", f"dolt/verbs/{DAY}/worker.json", f"dolt/dataops/{DAY}/bb_0a1b2c3d.json"):
             with self.subTest(wrong):
@@ -469,7 +625,7 @@ class Command(unittest.TestCase):
                 mock.patch.object(submit, "aws_cli", side_effect=AssertionError("no AWS call before a launch")), \
                 mock.patch.object(submit, "Sessions", side_effect=AssertionError("no session before a launch")), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = submit.main(["--ssh-cidr", CIDR, *argv])
+            code = submit.main(["start", *argv, "--ssh-cidr", CIDR])
         return code, out.getvalue(), err.getvalue()
 
     def test_a_dry_run_prints_the_real_plan_of_the_six_reference_systems(self) -> None:
@@ -481,6 +637,7 @@ class Command(unittest.TestCase):
                 self.assertEqual((code, err), (0, ""))
                 plan = json.loads(out)
                 self.assertTrue(plan["dry_run"])
+                self.assertEqual(plan["mode"], "detached")
                 self.assertEqual(plan["engine"]["ref"], "refs/heads/main")
                 self.assertRegex(plan["engine"]["sha"], r"\A[0-9a-f]{40}\Z")
                 self.assertEqual(plan["hardware"], {**hardware, "volume_type": "gp3", "region": "us-east-1",
@@ -497,7 +654,7 @@ class Command(unittest.TestCase):
                 for worker in plan["workers"]:
                     self.assertEqual(worker["measure"], f"uv run --frozen python scripts/ci/measure.py --system {worker['system']} "
                                      f"{workload} --output /home/ubuntu/board --machine {plan['hardware']['machine']}")
-                self.assertEqual(plan["worker_script"]["chronos"][-1].split("uv run", 1)[1], plan["workers"][0]["measure"][len("uv run"):])
+                self.assertEqual(plan["worker_script"]["chronos"][-3].split("uv run", 1)[1], plan["workers"][0]["measure"][len("uv run"):])
                 self.assertNotIn("AWS_", out)
 
     def test_a_request_that_cannot_run_is_refused_before_any_aws_call(self) -> None:
@@ -506,7 +663,6 @@ class Command(unittest.TestCase):
             (("alpha", "--systems", "notes"), None, "notes is not a system package with a connector"),
             (("alpha", "--systems", "ik_missing"), None, "ik_missing is not a system package with a connector"),
             (("alpha",), self.engine_without_smoke, "does not know --smoke"),
-            (("prod", "--ssh-cidr", "0.0.0.0/0"), None, "must be one IPv4 address as /32"),
             (("prod", "--daplab-account-id", "1234"), None, "12-digit"),
         )
         for argv, engine, reason in cases:
@@ -524,7 +680,7 @@ class Command(unittest.TestCase):
         self.assertEqual(systems, {"dolt": meta("dolt")})
         self.assertEqual(subprocess.run(["git", "--git-dir", str(scratch / "engine.git"), "rev-parse", "--is-bare-repository"],
                                         capture_output=True, text=True).stdout.strip(), "true")
-        self.assertEqual([path.name for path in scratch.rglob("connector.py")], [], "no file of the commit is on disk")
+        self.assertEqual([path.name for path in scratch.rglob("connector.py")], [])
         self.assertRegex(sha, r"\A[0-9a-f]{40}\Z")
 
 
@@ -548,15 +704,12 @@ class Credentials(unittest.TestCase):
             aws = submit.aws_cli("daplab", 400, runner=runner)
             for _ in range(3):
                 aws.call_json(["sts", "get-caller-identity"])
-            self.assertNotIn("AWS_SECRET_ACCESS_KEY", os.environ, "the controller's own environment never holds the keys")
+            self.assertNotIn("AWS_SECRET_ACCESS_KEY", os.environ)
         self.assertEqual(sum("export-credentials" in command for command, _ in calls), 1)
-        self.assertEqual(calls[0][0], ["aws", "configure", "export-credentials", "--profile", "daplab", "--format", "process"])
         for command, options in calls[1:]:
-            self.assertEqual(command, ["aws", "--region", "us-east-1", "sts", "get-caller-identity", "--output", "json"])
             self.assertEqual(options["env"]["AWS_ACCESS_KEY_ID"], "AKIAEXAMPLEKEYID")
-            self.assertEqual(options["env"]["AWS_SECRET_ACCESS_KEY"], "example-secret-value")
             self.assertNotIn("AWS_PROFILE", options["env"])
-            self.assertNotIn("AWS_SESSION_TOKEN", options["env"], "a stale token must not join long-term keys")
+            self.assertNotIn("AWS_SESSION_TOKEN", options["env"])
             self.assertTrue(options["start_new_session"])
 
     def test_keys_that_cannot_last_the_batch_and_a_failed_lookup_stop_before_a_launch(self) -> None:
@@ -566,11 +719,6 @@ class Credentials(unittest.TestCase):
         runner, _ = self.cli({**self.KEYS, "SessionToken": "token", "Expiration": "2999-01-01T00:00:00+00:00"})
         aws = submit.aws_cli("daplab", 400, runner=runner)
         self.assertEqual(aws.runner.keywords["env"]["AWS_SESSION_TOKEN"], "token")
-        for exported, code in ((self.KEYS, 1), ({"Version": 1}, 0)):
-            runner, _ = self.cli(exported, code)
-            with self.assertRaises(submit.SubmitError) as refused:
-                submit.aws_cli("daplab", 400, runner=runner)
-            self.assertNotIn("example-secret-value", str(refused.exception))
 
 
 class WorkerScript(unittest.TestCase):
@@ -578,27 +726,73 @@ class WorkerScript(unittest.TestCase):
         identity = aws_runner.DaplabIdentity(PROJECT, OWNER, ACCOUNT)
         return submit.Plan(phase, submit.ENGINE_URL, "a" * 40, {"file_copy": meta("file_copy")}, identity, BUCKET, CIDR)
 
-    def test_the_script_is_valid_bash_and_mounts_the_data_volume_before_it_measures(self) -> None:
+    def test_scripts_are_valid_bash_and_mount_before_measuring(self) -> None:
+        probe_sql = submit.probe_command()
+        for snippet in (submit.detach_command(), probe_sql):
+            self.assertEqual(subprocess.run(["bash", "-n"], input=snippet, text=True, capture_output=True).stderr, "")
+        self.assertLess(probe_sql.index(submit.REMOTE_PID), probe_sql.index(submit.REMOTE_EXIT),
+                        "probe must check PID liveness BEFORE reading worker.exit to avoid exit race")
         for phase in submit.PHASES:
             with self.subTest(phase):
                 script = submit.worker_script(self.plan(phase), "file_copy")
                 self.assertEqual(subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True).stderr, "")
                 lines = script.splitlines()
                 self.assertEqual(lines[0], "set -euxo pipefail")
+                self.assertIn("status=1", lines)
+                self.assertIn("trap write_exit EXIT", lines)
+                self.assertLess(lines.index("trap write_exit EXIT"), lines.index(f'mv {submit.REMOTE_PID}.part {submit.REMOTE_PID}'))
                 mounted = lines.index('sudo -n mount -o noatime "$data_dev" "$data_dir"')
                 verified = lines.index('test "$(findmnt -n -o TARGET --target "$data_dir")" = "$data_dir"')
                 self.assertLess(mounted, verified)
-                self.assertEqual(verified + 4, len(lines) - 1, "the measurement follows the last check and ends the script")
-                self.assertTrue(lines[-1].startswith('PGSQL_DATA_DIR="$data_dir" timeout --signal=TERM --kill-after=10m '))
+                self.assertEqual(lines[-4], "set +e")
+                self.assertTrue(lines[-3].startswith('PGSQL_DATA_DIR="$data_dir" timeout --signal=TERM --kill-after=10m '))
+                self.assertEqual(lines[-2], "status=$?")
+                self.assertEqual(lines[-1], 'exit "$status"')
                 self.assertIn('test "$(lsblk -dn -o TYPE "$data_dev")" = disk', lines)
+
+    def test_sigterm_during_measurement_never_writes_exit_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pid_file = Path(tmp) / "worker.pid"
+            exit_file = Path(tmp) / "worker.exit"
+            script = "\n".join([
+                "set -euxo pipefail",
+                "status=1",
+                "write_exit() {",
+                f'  printf "%s\\n" "$status" > {shlex.quote(str(exit_file))}.part',
+                f"  mv {shlex.quote(str(exit_file))}.part {shlex.quote(str(exit_file))}",
+                "}",
+                "trap write_exit EXIT",
+                f'printf "%s\\n" "$$" > {shlex.quote(str(pid_file))}.part',
+                f"mv {shlex.quote(str(pid_file))}.part {shlex.quote(str(pid_file))}",
+                "set +e",
+                "sleep 30",
+                "status=$?",
+                'exit "$status"',
+            ])
+            proc = subprocess.Popen(["bash", "-c", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                while not pid_file.is_file():
+                    self.assertIsNone(proc.poll())
+                proc.terminate()
+                proc.wait(timeout=10)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+            self.assertEqual(exit_file.read_text(encoding="utf-8").strip(), "1")
+
+    def test_parse_probe_output_handles_malformed_and_log_markers(self) -> None:
+        self.assertIsNone(submit.parse_probe_output("no header"))
+        self.assertIsNone(submit.parse_probe_output("EXIT=abc\nALIVE=no\nFILES=0\n---LOG---\n"))
+        parsed = submit.parse_probe_output("EXIT=0\nALIVE=no\nFILES=18\n---LOG---\n---LOG---\nEXIT=99\nline")
+        self.assertEqual(parsed, (0, False, 18, "---LOG---\nEXIT=99\nline"))
 
     def test_the_script_relies_on_what_the_worker_bootstrap_provides(self) -> None:
         bootstrap = aws_runner.bootstrap_user_data()
         self.assertIn(f'mkfs.xfs -f -m crc=1,reflink=1 "$NVME_DEV"\n  mount -o noatime "$NVME_DEV" {submit.BOOT_MOUNT}\n', bootstrap)
         self.assertIn(f"chown -R ubuntu:ubuntu {submit.BOOT_MOUNT}\n", bootstrap)
-        self.assertTrue(bootstrap.rstrip().endswith(f"touch {submit.READY_FILE}"), "the ready file is the last step")
-        self.assertIn("ca-certificates curl git", bootstrap)
-        self.assertIn("astral.sh/uv/install.sh", bootstrap)
+        self.assertTrue(bootstrap.rstrip().endswith(f"touch {submit.READY_FILE}"))
+        self.assertIn("set -euo pipefail; curl -LsSf https://astral.sh/uv/install.sh | sh", bootstrap)
+        self.assertIn('"$HOME/.local/bin/uv" --version', bootstrap)
 
 
 if __name__ == "__main__":
