@@ -12,10 +12,23 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="app-page">
-<div id="app"></div>
+<svg class="sr-only" aria-hidden="true" focusable="false">
+    <symbol id="branchbench-mark" viewBox="0 0 28 28">
+        <path d="M7 5v18M7 14h7a7 7 0 0 0 7-7V5" pathLength="1"/>
+        <g stroke-dasharray="none"><circle cx="7" cy="5" r="3"/><circle cx="7" cy="23" r="3"/><circle cx="21" cy="5" r="3"/></g>
+    </symbol>
+</svg>
+<div id="app">
+    <div class="brand-loading" role="status">
+        <span class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><use href="#branchbench-mark"/></svg><span>BranchBench2.</span></span>
+        <p>Loading leaderboard…</p>
+    </div>
+</div>
 <noscript><main class="page"><h1>BranchBench2</h1><p>Is your database really agent-ready? Enable JavaScript to view results.</p><p><a class="link" href="https://github.com/branch-bench/BranchBench2">Engine source</a></p></main></noscript>
 <script src="data.js"></script>
 <script src="macro-data.js"></script>
 <script src="js/leaderboard.js"></script>
+<!-- The browser reaches this fallback only after the classic scripts finish loading or fail. -->
+<p class="boot-error" role="alert">The leaderboard could not load. Reload the page to try again.</p>
 </body>
 </html>

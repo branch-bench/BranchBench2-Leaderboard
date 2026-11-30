@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 
 const checked = '2026-11-30T14:00:00Z';
 const full = {
@@ -44,6 +44,79 @@ const smoke = {
   id: '33333333333340008000000000000003',
   phase: 'alpha',
 };
+
+test('shows the branded startup screen until the app runs and reports a failed bundle', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const bundles: Route[] = [];
+  await page.route('**/js/leaderboard.js*', (route) => {
+    bundles.push(route);
+  });
+  await page.goto('/', { waitUntil: 'commit' });
+  const loading = page.getByRole('status');
+  await expect(loading).toContainText('BranchBench2.');
+  await expect(loading).toContainText('Loading leaderboard');
+  await expect(loading.locator('use')).toHaveCSS('animation-name', 'none');
+  await expect.poll(() => bundles.length).toBe(1);
+  await bundles[0].abort();
+  await expect(page.getByRole('alert')).toContainText('Reload the page');
+  await expect(loading).not.toBeVisible();
+  await page.unroute('**/js/leaderboard.js*');
+  await page.reload();
+  await expect(
+    page.getByRole('link', { name: 'BranchBench2 home' }),
+  ).toBeVisible();
+  await expect(page.getByText('Loading leaderboard…')).not.toBeVisible();
+  await expect(page.getByRole('alert')).not.toBeVisible();
+});
+
+test('animates the existing refresh without hiding results or changing the observation time', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const reports: Route[] = [];
+  await page.route('**/progress.json', (route) => {
+    reports.push(route);
+  });
+  await page.goto('/#progress');
+  const loading = page
+    .getByRole('status')
+    .filter({ hasText: 'Loading progress' });
+  await expect(loading).toContainText('BranchBench2.');
+  await expect(loading.locator('use')).toHaveCSS(
+    'animation-name',
+    'branch-trace',
+  );
+  await expect.poll(() => reports.length).toBe(1);
+  await reports[0].fulfill({ json: { checked, batches: [full, micro] } });
+  const stamp = page.locator('.progress-checked');
+  const arrows = stamp.locator('svg');
+  await expect(stamp).toHaveAttribute('aria-busy', 'false');
+  await expect(arrows).toBeVisible();
+  await expect(arrows).toHaveCSS('animation-name', 'none');
+  await page.getByRole('button', { name: /222222222222/ }).click();
+  await page.clock.fastForward(60_000);
+  await expect.poll(() => reports.length).toBe(2);
+  await expect(stamp).toHaveAttribute('aria-busy', 'true');
+  await expect(arrows).toHaveCSS('animation-name', 'refresh-turn');
+  await expect(loading).not.toBeVisible();
+  await expect(
+    page.getByRole('table', {
+      name: /Database progress for batch 222222222222/,
+    }),
+  ).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(arrows).toHaveCSS('animation-name', 'none');
+  await page.clock.fastForward(120_000);
+  expect(reports).toHaveLength(2);
+  await reports[1].fulfill({ status: 503 });
+  await expect(stamp).toHaveAttribute('aria-busy', 'false');
+  await expect(stamp.locator('time')).toHaveAttribute('datetime', checked);
+  await expect(page.getByRole('status')).toContainText(
+    'Showing the last report.',
+  );
+});
 
 test('shows only production batches and one database table for the selected batch', async ({
   page,

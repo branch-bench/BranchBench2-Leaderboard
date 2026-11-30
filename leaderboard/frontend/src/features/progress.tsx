@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod/mini';
+import { BrandLogo, Icon } from '../components/icon';
 
 const reportSchema = z.object({
   checked: z.string(),
@@ -102,6 +103,7 @@ export function ProgressView() {
   const [report, setReport] = useState<Report | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     let timer: number;
@@ -127,7 +129,11 @@ export function ProgressView() {
         if (controller.signal.aborted) return;
         setUnavailable(true);
       }
-      timer = window.setTimeout(refresh, 60_000);
+      setRefreshing(false);
+      timer = window.setTimeout(() => {
+        setRefreshing(true);
+        void refresh();
+      }, 60_000);
     }
     void refresh();
     return () => {
@@ -143,7 +149,14 @@ export function ProgressView() {
           Status unavailable. {report && 'Showing the last report.'}
         </p>
       )}
-      {!report && !unavailable && <p role="status">Loading progress…</p>}
+      {!report && !unavailable && (
+        <div className="brand-loading" role="status">
+          <span className="brand">
+            <BrandLogo />
+          </span>
+          <p>Loading progress…</p>
+        </div>
+      )}
       {report?.batches.length === 0 && <p>No benchmark batches recorded.</p>}
       {report && selected && (
         <div className="progress-layout">
@@ -192,9 +205,12 @@ export function ProgressView() {
         </div>
       )}
       {report && (
-        <p className="progress-checked">
-          Last checked{' '}
-          <time dateTime={report.checked}>{timestamp(report.checked)}</time>
+        <p className="progress-checked" aria-busy={refreshing}>
+          <Icon kind="refresh" />
+          <span>
+            Last checked{' '}
+            <time dateTime={report.checked}>{timestamp(report.checked)}</time>
+          </span>
         </p>
       )}
     </section>

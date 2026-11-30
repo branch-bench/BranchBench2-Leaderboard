@@ -1,4 +1,5 @@
 import { useRef, type MouseEvent } from 'react';
+import { BrandLogo } from '../components/icon';
 import { useApp } from './context';
 import { boardHash, routeHash, viewFor } from './routes';
 
@@ -75,13 +76,7 @@ export function TopBar() {
           }}
           aria-label="BranchBench2 home"
         >
-          <svg viewBox="0 0 28 28" aria-hidden="true">
-            <path d="M7 5v18M7 14h7a7 7 0 0 0 7-7V5" />
-            <circle cx="7" cy="5" r="3" />
-            <circle cx="7" cy="23" r="3" />
-            <circle cx="21" cy="5" r="3" />
-          </svg>
-          <span>BranchBench2.</span>
+          <BrandLogo />
         </a>
         <nav className="nav" aria-label="Main navigation">
           {links(false)}

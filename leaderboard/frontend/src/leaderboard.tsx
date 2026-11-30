@@ -21,7 +21,8 @@ declare const macroCampaigns: readonly RawRecord<
 declare const macroExcluded: Bootstrap['macroExcluded'];
 declare const macroArchive: Bootstrap['macroArchive'];
 
-const root = createRoot(document.getElementById('app')!);
+const container = document.getElementById('app')!;
+const root = createRoot(container);
 // Python validates these generated records. Check the loading boundary before mounting.
 if (typeof site === 'undefined')
   root.render(
@@ -55,3 +56,4 @@ else {
     </StrictMode>,
   );
 }
+container.dataset.started = '';
