@@ -68,6 +68,50 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Check what nginx actually serves after the data publish (also when it was skipped or failed).
+  read-progress:
+    needs: [import, publish]
+    if: ${{ !cancelled() }}
+    runs-on: [self-hosted, branchbench-controller]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false
+          persist-credentials: false
+
+      - name: Read progress of manual benchmark runs
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          uv run --frozen --no-dev python -m leaderboard.progress \
+            --runs "$HOME/.branchbench/submit-runs" --state "$HOME/.branchbench/import-results" \
+            --live "$SITE_URL" --out "$RUNNER_TEMP/progress.json"
+
+      - name: Hand the progress file to nginx
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-progress
+          path: ${{ runner.temp }}/progress.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-progress:
+    needs: read-progress
+    runs-on: [self-hosted, branchbench-prod-frontend]
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: benchmark-progress
+          path: ${{ runner.temp }}/benchmark-progress
+
+      - name: Publish only progress.json
+        run: |
+          install -m 644 "$RUNNER_TEMP/benchmark-progress/progress.json" /var/www/html/progress.json.next
+          mv -f /var/www/html/progress.json.next /var/www/html/progress.json
+
   publish:
     needs: import
     if: needs.import.outputs.changed == 'true'

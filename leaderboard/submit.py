@@ -386,7 +386,7 @@ def detach_command() -> str:
     ])
 
 
-def probe_command() -> str:
+def probe_command(*, milestones: bool = False) -> str:
     """Short remote status probe. Checks PID liveness BEFORE reading worker.exit to avoid exit race."""
     return "\n".join([
         'alive="no"',
@@ -395,7 +395,9 @@ def probe_command() -> str:
         f'if [ -f {REMOTE_EXIT} ]; then exit_code="$(tr -d "[:space:]" < {REMOTE_EXIT})"; fi',
         f'count="$(find {BOARD} -type f -name "*.json" 2>/dev/null | wc -l | tr -d "[:space:]")"',
         'printf "EXIT=%s\\nALIVE=%s\\nFILES=%s\\n---LOG---\\n" "$exit_code" "$alive" "$count"',
-        f"if [ -f {REMOTE_LOG} ]; then tail -n 5 {REMOTE_LOG}; fi",
+        (f"if [ -f {REMOTE_LOG} ]; then "
+         f"grep -E '^=== \\[|^verbs bb_|^[a-z_]+: (attempt bb_|child )' {REMOTE_LOG} || test \"$?\" -eq 1; fi"
+         if milestones else f"if [ -f {REMOTE_LOG} ]; then tail -n 5 {REMOTE_LOG}; fi"),
     ])
 
 
@@ -545,6 +547,7 @@ def start(plan: Plan, aws: AwsCli, *, profile: str = DEFAULT_PROFILE, runs_dir: 
         "ssh_cidr": plan.ssh_cidr,
         "ami": ami,
         "started_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "workload": list(PHASES[plan.phase].workload),
         "systems": plan.systems,
         "workers": {
             system: {"stack": stack_name(plan.phase, batch, system), "instance_id": "", "public_ip": "",

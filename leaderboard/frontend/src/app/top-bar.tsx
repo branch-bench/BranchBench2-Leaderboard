@@ -44,6 +44,15 @@ export function TopBar() {
       >
         Workflows
       </a>
+      {!local && (
+        <a
+          href="#progress"
+          onClick={sameHash}
+          aria-current={view === 'progress' ? 'page' : undefined}
+        >
+          Progress
+        </a>
+      )}
     </>
   );
   return (

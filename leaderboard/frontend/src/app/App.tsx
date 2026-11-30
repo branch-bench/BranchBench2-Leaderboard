@@ -8,6 +8,7 @@ import {
   WorkflowRanking,
 } from '../features/macrobench';
 import { MicrobenchView, MicroMethodology } from '../features/microbench';
+import { ProgressView } from '../features/progress';
 import { AppProvider, useApp } from './context';
 import { EvidenceDialog } from './evidence-dialog';
 import { PageHead } from './page-head';
@@ -73,6 +74,7 @@ function Shell() {
           {view === 'ranking' && <WorkflowRanking />}
           {view === 'workflows' && <WorkflowExplorer />}
           {view === 'methodology' && <MethodologyView />}
+          {view === 'progress' && <ProgressView />}
         </div>
       </main>
       <SiteFooter />

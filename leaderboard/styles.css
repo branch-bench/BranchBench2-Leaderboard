@@ -143,6 +143,13 @@ code { font: var(--text-xs)/1.5 var(--mono); }
 .head h1, .page-title { margin: 0; font-size: var(--text-3xl); letter-spacing: -.035em; }
 .page-title { padding: var(--s-6) 0 0; }
 .head .sub { margin-top: var(--s-1); color: var(--muted); max-width: 68ch; }
+.progress-batch { margin-block: var(--s-6); }
+.progress-batch h2 code { font-size: var(--text-s); color: var(--muted); }
+.progress-batch p, .progress-view > p { color: var(--muted); }
+.progress-batch table { width: 100%; margin-top: var(--s-3); border-collapse: collapse; text-align: left; }
+.progress-batch th, .progress-batch td { padding: var(--s-3) var(--s-2); border-bottom: 1px solid var(--rule); }
+.progress-count { display: flex; align-items: center; gap: var(--s-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.progress-count progress { width: 5rem; accent-color: var(--accent); }
 #hardware-controls { width: min(26rem, 100%); min-width: 0; }
 .crumbs { display: flex; gap: var(--s-2); align-items: center; margin-bottom: var(--s-2); font-size: var(--text-s); color: var(--muted); }
 

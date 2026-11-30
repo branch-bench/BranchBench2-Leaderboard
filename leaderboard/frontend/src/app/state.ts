@@ -7,7 +7,8 @@ import type { WorkflowKey } from '../features/macrobench/types';
 import { applyHash } from './routes';
 
 export type SuiteName = 'micro' | 'macro';
-export type ViewName = 'leaderboard' | 'ranking' | 'workflows' | 'methodology';
+export type ViewName =
+  'leaderboard' | 'ranking' | 'workflows' | 'methodology' | 'progress';
 
 /** Search and filters narrow the rows a suite shows without changing their comparison. */
 interface Narrowing {

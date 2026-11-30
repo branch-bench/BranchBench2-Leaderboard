@@ -4,6 +4,10 @@ import { boardHash } from './routes';
 import type { ViewName } from './state';
 
 const HEADINGS = {
+  progress: [
+    'Benchmark progress',
+    'Steps count finished measurements, including measured failures. They do not estimate time remaining.',
+  ],
   leaderboard: [
     'BranchBench2 Leaderboard',
     'BranchBench2 evaluates database branching across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',

@@ -42,6 +42,7 @@ export function parseHash(hash: string) {
 }
 export const viewFor = (hash: string): ViewName => {
   const { path } = parseHash(hash);
+  if (path === 'progress') return 'progress';
   return path === 'ranking'
     ? 'ranking'
     : path === 'workflows'
@@ -251,6 +252,7 @@ export function boardHash(
 /** The link to the view that a hash names, carrying the current selections. */
 export function routeHash(state: AppState, bootstrap: Bootstrap, hash: string) {
   const { path } = parseHash(hash);
+  if (path === 'progress') return '#progress';
   if (path === 'ranking')
     return boardHash({ ...state, suite: 'macro' }, bootstrap, 'ranking');
   if (path === 'workflows') {
