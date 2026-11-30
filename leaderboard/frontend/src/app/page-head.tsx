@@ -6,7 +6,7 @@ import type { ViewName } from './state';
 const HEADINGS = {
   progress: [
     'Benchmark progress',
-    'Steps count finished measurements, including measured failures. They do not estimate time remaining.',
+    'Progress counts finished measurements, including failures. It is not a time estimate.',
   ],
   leaderboard: [
     'BranchBench2 Leaderboard',

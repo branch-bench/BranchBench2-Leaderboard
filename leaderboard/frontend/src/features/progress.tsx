@@ -10,6 +10,7 @@ const reportSchema = z.object({
       phase: z.string(),
       settings: z.string(),
       steps: z.number(),
+      active: z.boolean(),
       workers: z.array(
         z.object({
           system: z.string(),
@@ -22,6 +23,8 @@ const reportSchema = z.object({
   ),
 });
 
+type Report = z.infer<typeof reportSchema>;
+
 function timestamp(value: string) {
   return new Date(value).toLocaleString(undefined, {
     dateStyle: 'medium',
@@ -29,10 +32,75 @@ function timestamp(value: string) {
   });
 }
 
-export function ProgressView() {
-  const [report, setReport] = useState<z.infer<typeof reportSchema> | null>(
-    null,
+function DatabaseRuns({ batch }: { batch: Report['batches'][number] }) {
+  const shortId = batch.id.slice(0, 12);
+  return (
+    <section
+      className="batch-detail"
+      id="batch-detail"
+      aria-labelledby="database-runs-title"
+    >
+      <header className="batch-heading">
+        <h2 id="database-runs-title">Database runs</h2>
+        <span>
+          Batch <code>{shortId}</code>
+        </span>
+      </header>
+      <p className="batch-settings">{batch.settings}</p>
+      <table
+        className="progress-table database-runs"
+        aria-label={'Database progress for batch ' + shortId}
+      >
+        <thead>
+          <tr>
+            <th scope="col">Database</th>
+            <th scope="col">Progress</th>
+            <th scope="col">On leaderboard</th>
+          </tr>
+        </thead>
+        <tbody>
+          {batch.workers.map((worker) => (
+            <tr key={worker.system}>
+              <th scope="row">
+                {worker.system}
+                <small>{worker.status}</small>
+              </th>
+              <td>
+                {batch.steps === 0 ? (
+                  'No steps requested'
+                ) : worker.done === null ? (
+                  'Unknown'
+                ) : (
+                  <div className="step-progress">
+                    <div>
+                      <strong>
+                        {Math.round((100 * worker.done) / batch.steps)}%
+                      </strong>
+                      <small>
+                        {worker.done}/{batch.steps} steps
+                      </small>
+                    </div>
+                    <progress
+                      aria-label={worker.system + ' steps finished'}
+                      value={worker.done}
+                      max={batch.steps}
+                      data-complete={worker.done === batch.steps}
+                    />
+                  </div>
+                )}
+              </td>
+              <td>{worker.publication}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
+}
+
+export function ProgressView() {
+  const [report, setReport] = useState<Report | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -46,7 +114,14 @@ export function ProgressView() {
         if (!response.ok) throw new Error('Status unavailable');
         const next = reportSchema.parse(await response.json());
         if (controller.signal.aborted) return;
-        setReport(next);
+        const batches = next.batches.filter((batch) => batch.phase === 'prod');
+        setReport({ checked: next.checked, batches });
+        setSelectedId(
+          (id) =>
+            batches.find((batch) => batch.id === id)?.id ??
+            batches[0]?.id ??
+            null,
+        );
         setUnavailable(false);
       } catch {
         if (controller.signal.aborted) return;
@@ -60,6 +135,7 @@ export function ProgressView() {
       window.clearTimeout(timer);
     };
   }, []);
+  const selected = report?.batches.find((batch) => batch.id === selectedId);
   return (
     <section aria-label="Manual benchmark runs" className="progress-view">
       {unavailable && (
@@ -68,69 +144,59 @@ export function ProgressView() {
         </p>
       )}
       {!report && !unavailable && <p role="status">Loading progress…</p>}
-      {report && (
-        <p>
-          Last checked{' '}
-          <time dateTime={report.checked}>{timestamp(report.checked)}</time>.
-        </p>
-      )}
-      {report?.batches.length === 0 && (
-        <p>No manual benchmark runs recorded.</p>
-      )}
-      {report?.batches.map((batch) => (
-        <section key={batch.id} className="progress-batch">
-          <h2>
-            {batch.phase === 'prod' ? 'Prod' : 'Alpha'} batch{' '}
-            <code>{batch.id.slice(0, 12)}</code>
-          </h2>
-          <p>
-            Started{' '}
-            <time dateTime={batch.started}>{timestamp(batch.started)}</time> ·{' '}
-            {batch.settings}
-          </p>
-          <div className="scroll">
+      {report?.batches.length === 0 && <p>No benchmark batches recorded.</p>}
+      {report && selected && (
+        <div className="progress-layout">
+          <section aria-labelledby="batch-list-title">
+            <h2 id="batch-list-title">Batches</h2>
             <table
-              aria-label={
-                'Database progress for batch ' + batch.id.slice(0, 12)
-              }
+              className="progress-table batch-list"
+              aria-labelledby="batch-list-title"
             >
               <thead>
                 <tr>
-                  <th scope="col">Database</th>
-                  <th scope="col">Steps finished</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">On this leaderboard</th>
+                  <th scope="col">Started</th>
+                  <th scope="col">Databases</th>
+                  <th scope="col">State</th>
                 </tr>
               </thead>
               <tbody>
-                {batch.workers.map((worker) => (
-                  <tr key={worker.system}>
-                    <th scope="row">{worker.system}</th>
+                {report.batches.map((batch) => (
+                  <tr key={batch.id}>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className="batch-choice"
+                        aria-pressed={batch.id === selected.id}
+                        aria-controls="batch-detail"
+                        onClick={() => setSelectedId(batch.id)}
+                      >
+                        <time dateTime={batch.started}>
+                          {timestamp(batch.started)}
+                        </time>
+                        <code>{batch.id.slice(0, 12)}</code>
+                      </button>
+                    </th>
+                    <td>{batch.workers.length}</td>
                     <td>
-                      {worker.done === null ? (
-                        'Unknown'
-                      ) : (
-                        <div className="progress-count">
-                          <progress
-                            aria-label={worker.system + ' steps finished'}
-                            value={worker.done}
-                            max={batch.steps}
-                          />
-                          <span>
-                            {worker.done}/{batch.steps}
-                          </span>
-                        </div>
-                      )}
+                      <span className="batch-state" data-active={batch.active}>
+                        {batch.active ? 'Active' : 'Ended'}
+                      </span>
                     </td>
-                    <td>{worker.status}</td>
-                    <td>{worker.publication}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
-        </section>
-      ))}
+          </section>
+          <DatabaseRuns batch={selected} />
+        </div>
+      )}
+      {report && (
+        <p className="progress-checked">
+          Last checked{' '}
+          <time dateTime={report.checked}>{timestamp(report.checked)}</time>
+        </p>
+      )}
     </section>
   );
 }
