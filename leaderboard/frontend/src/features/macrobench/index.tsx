@@ -266,29 +266,27 @@ function MacroBoard() {
             onHover={setHover}
           />
         </div>
+        <PairedPanel
+          result={result}
+          stats={stats}
+          shown={shown}
+          archiveLead={
+            preview
+              ? leadingRun
+                ? {
+                    system: leadingRun.system,
+                    time: leadingRun.elapsed_sec,
+                    open: (opener) => archive.open(leadingRun, opener),
+                  }
+                : null
+              : undefined
+          }
+          workflowKey={rank}
+          onStepWorkflow={stepWorkflow}
+          onRank={preview ? undefined : toRanking}
+        />
         {visibleArchive && (
           <ArchiveEvidencePanel run={visibleArchive} onClose={archive.close} />
-        )}
-        {!visibleArchive && (
-          <PairedPanel
-            result={result}
-            stats={stats}
-            shown={shown}
-            archiveLead={
-              preview
-                ? leadingRun
-                  ? {
-                      system: leadingRun.system,
-                      time: leadingRun.elapsed_sec,
-                      open: (opener) => archive.open(leadingRun, opener),
-                    }
-                  : null
-                : undefined
-            }
-            workflowKey={rank}
-            onStepWorkflow={stepWorkflow}
-            onRank={preview ? undefined : toRanking}
-          />
         )}
         <div className="below">
           {rows.length > 0 && (

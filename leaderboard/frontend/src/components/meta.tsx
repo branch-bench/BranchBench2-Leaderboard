@@ -18,7 +18,9 @@ export function Parts({
   );
 }
 
-/** Labelled facts. A fact without a value is left out. */
+const WIDE_FACT_CHARS = 56;
+
+/** Labelled facts. A fact without a value is left out. Long text values span the full grid width. */
 export function MetaGrid({
   items,
   className = 'meta-grid',
@@ -32,12 +34,16 @@ export function MetaGrid({
         .filter(
           ([, value]) => value !== null && value !== undefined && value !== '',
         )
-        .map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{typeof value === 'boolean' ? String(value) : value}</dd>
-          </div>
-        ))}
+        .map(([label, value]) => {
+          const wide =
+            typeof value === 'string' && value.length > WIDE_FACT_CHARS;
+          return (
+            <div key={label} className={wide ? 'fact-wide' : undefined}>
+              <dt>{label}</dt>
+              <dd>{typeof value === 'boolean' ? String(value) : value}</dd>
+            </div>
+          );
+        })}
     </dl>
   );
 }

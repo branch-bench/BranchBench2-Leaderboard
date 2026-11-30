@@ -63,7 +63,7 @@ test('history selection replaces one campaign and restores the selected run from
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-id', 'newer-run');
   await page.locator('#cell-newer-run-rl_env').click();
-  const panel = page.locator('.pair');
+  const panel = page.locator('.ev-drawer');
   await panel
     .getByText('Other runs on this machine (2)', { exact: true })
     .click();
@@ -119,9 +119,9 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(cell.locator('..')).toHaveClass(/\bna\b/);
   await expect(cell.locator('..')).not.toHaveClass(/\bh[1-5]\b/);
   await cell.click();
-  const panel = page.locator('.pair');
-  await expect(panel).toHaveClass(/\bev\b/);
-  await expect(page.locator('#p-title')).toBeFocused();
+  const panel = page.locator('.ev-drawer');
+  await expect(panel).toBeVisible();
+  await expect(page.locator('#ev-title')).toBeFocused();
   await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
   const reading = panel.locator('.reading');
   await expect(reading).toContainText('Timed out');
@@ -132,7 +132,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   );
   await expect(panel.locator('.facts')).toContainText('73.500 s');
   await page.keyboard.press('Escape');
-  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
   await cell.click();
   await panel.getByText('Attempt details', { exact: true }).click();
@@ -141,7 +141,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(result).toContainText('Deadline reached');
   await expect(result).toContainText('Partial elapsed 73.500s, not a full run');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
 });
 
@@ -152,16 +152,16 @@ test('Escape closes the integrated evidence panel', async ({ page }) => {
     .nth(1)
     .locator('button.cell')
     .first();
-  const panel = page.locator('.pair');
+  const panel = page.locator('.ev-drawer');
   await cell.click();
   await expect(
     panel.getByText('Attempt details', { exact: true }),
   ).toBeVisible();
   await expect(panel.locator('#open-record')).toHaveCount(0);
   await expect(page.locator('#run-dialog')).toBeHidden();
-  await expect(panel).toHaveClass(/\bev\b/);
+  await expect(panel).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
 });
 
@@ -488,12 +488,12 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await page.goto('/#agent-workflows');
   const rows = page.locator('#macro-table tbody tr'),
     cell = (row: number) => rows.nth(row).locator('button.cell').first(),
-    panel = page.locator('.pair'),
+    panel = page.locator('.ev-drawer'),
     position = panel.locator('.stepper .pos');
   await cell(1).click();
-  await expect(panel).toHaveClass(/\bev\b/);
-  await expect(page.locator('#p-title')).toBeFocused();
-  await expect(page.locator('#p-title')).toHaveText(
+  await expect(panel).toBeVisible();
+  await expect(page.locator('#ev-title')).toBeFocused();
+  await expect(page.locator('#ev-title')).toHaveText(
     await rows.nth(1).locator('.nm').innerText(),
   );
   await expect(position).toHaveText('2 of 8');
@@ -506,7 +506,7 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   );
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('3 of 8');
-  await expect(page.locator('#p-title')).toHaveText(
+  await expect(page.locator('#ev-title')).toHaveText(
     await rows.nth(2).locator('.nm').innerText(),
   );
   await expect(cell(2)).toHaveClass(/\bsel\b/);
@@ -515,20 +515,21 @@ test('cell evidence steps through the ranking by keyboard and Escape returns to 
   await page.keyboard.press('ArrowRight');
   await expect(position).toHaveText('4 of 8');
   await page.keyboard.press('Escape');
-  await expect(panel).not.toHaveClass(/\bev\b/);
+  await expect(panel).toHaveCount(0);
   await expect(cell(3)).toBeFocused();
 });
 
-test('desktop cell evidence opens as a right sidebar and closes back to the workflow summary', async ({
+test('desktop cell evidence opens as a wide modal overlay without squeezing the table and supports light-dismiss', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#agent-workflows');
-  const panel = page.locator('.pair'),
+  const summary = page.locator('section.pair'),
+    drawer = page.locator('dialog.ev-drawer'),
     table = page.locator('#macro-view > .tbl');
   const expectAbove = async () => {
     const [pair, results] = await Promise.all([
-      panel.boundingBox(),
+      summary.boundingBox(),
       table.boundingBox(),
     ]);
     expect(pair).not.toBeNull();
@@ -536,27 +537,36 @@ test('desktop cell evidence opens as a right sidebar and closes back to the work
     expect(Math.abs(pair!.x - results!.x)).toBeLessThan(2);
     expect(Math.abs(pair!.width - results!.width)).toBeLessThan(2);
     expect(pair!.y + pair!.height).toBeLessThanOrEqual(results!.y);
+    return results!;
   };
   await expectAbove();
-  await page
+  const trigger = page
     .locator('#macro-table tbody tr')
     .nth(6)
     .locator('button.cell')
-    .first()
-    .click();
-  await expect(panel).toHaveClass(/\bev\b/);
-  await expect(panel).toHaveCSS('position', 'fixed');
-  const sidebar = await panel.boundingBox();
-  expect(sidebar).not.toBeNull();
-  expect(Math.abs(sidebar!.x + sidebar!.width - 1280)).toBeLessThan(2);
-  expect(sidebar!.y).toBe(0);
-  expect(Math.abs(sidebar!.height - 800)).toBeLessThan(2);
-  expect(sidebar!.width).toBeLessThanOrEqual(416);
-  const tableBox = (await table.boundingBox())!;
-  expect(tableBox.x + tableBox.width).toBeLessThan(sidebar!.x);
-  await expect(page.locator('.pair.ev:modal')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(panel).not.toHaveClass(/\bev\b/);
+    .first();
+  await trigger.scrollIntoViewIfNeeded();
+  const before = (await table.boundingBox())!;
+  await trigger.click();
+  await expect(page.locator('dialog.ev-drawer:modal')).toHaveCount(1);
+  await expect(drawer).toHaveCSS('position', 'fixed');
+  await settle(drawer);
+  const sidebar = (await drawer.boundingBox())!;
+  expect(Math.abs(sidebar.x + sidebar.width - 1280)).toBeLessThan(2);
+  expect(sidebar.y).toBe(0);
+  expect(Math.abs(sidebar.height - 800)).toBeLessThan(2);
+  expect(sidebar.width).toBeGreaterThanOrEqual(540);
+  expect(sidebar.width).toBeLessThanOrEqual(672);
+  // The table stays in place and keeps its full width behind the overlay instead of squeezing or jumping.
+  const during = (await table.boundingBox())!;
+  expect(Math.abs(during.x - before.x)).toBeLessThan(2);
+  expect(Math.abs(during.y - before.y)).toBeLessThan(2);
+  expect(Math.abs(during.width - before.width)).toBeLessThan(2);
+  expect(during.x + during.width).toBeGreaterThan(sidebar.x);
+  // Clicking the dimmed backdrop outside the drawer light-dismisses it and restores focus.
+  await page.mouse.click(24, 240);
+  await expect(drawer).toHaveCount(0);
+  await expect(trigger).toBeFocused();
   await expectAbove();
 });
 
@@ -600,7 +610,7 @@ test('phone ranking shows elapsed seconds and recorded evidence', async ({
   await expect(page.locator('#ranking-view .ops-t')).toHaveCount(0);
   const opener = row.locator('.name-btn');
   await opener.click();
-  const drawer = page.locator('dialog.pair.ev:modal');
+  const drawer = page.locator('dialog.ev-drawer:modal');
   await expect(
     drawer.getByRole('link', { name: /Raw record JSON/ }),
   ).toHaveAttribute('href', /test-fixtures/);
@@ -789,7 +799,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   );
   await expect(panel.locator('.best')).toContainText('Machine Only');
   await rows.locator('button.cell').first().click();
-  await expect(panel.locator('.stepper .pos')).toHaveText('1 of 1');
+  await expect(page.locator('.ev-drawer .stepper .pos')).toHaveText('1 of 1');
   await page.keyboard.press('Escape');
   await panel.getByRole('button', { name: 'End-to-end performance' }).click();
   await expect(page).toHaveURL(/#ranking\?(.+&)?q=machine-only-marker/);
@@ -1022,7 +1032,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     table.getByRole('row', { name: /Neon/ }).locator('td.na'),
   ).toHaveCount(6);
   await dolt.click();
-  const sidebar = page.locator('.pair.ev');
+  const sidebar = page.locator('.ev-drawer');
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('Recorded wall-clock elapsed time');
   await expect(sidebar).toContainText('Invariant checks10 of 10 passed');
@@ -1094,7 +1104,7 @@ test('opening evidence keeps Figure 5 below the timetable, filtered Figure 5 sta
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#agent-workflows');
   await page.locator('#macro-table button.cell').first().click();
-  await expect(page.locator('.pair.ev')).toBeVisible();
+  await expect(page.locator('.ev-drawer')).toBeVisible();
   const tableBox = (await page.locator('#macro-table').boundingBox())!,
     fig5Box = (await page.locator('#macro-view .fig5').boundingBox())!;
   expect(tableBox.y).toBeLessThan(fig5Box.y);
@@ -1169,11 +1179,17 @@ test('work-counter-flagged S5 attempt still ranks by Table 5 correctness while s
   await expect(s5Cell).toHaveText('42.500');
   await expect(s5Cell.locator('..')).toHaveClass(/\bh[1-5]\b/);
   await s5Cell.click();
-  const panel = page.locator('.pair.ev');
+  const panel = page.locator('.ev-drawer');
   await expect(panel).toContainText('✓ Correct');
   await expect(panel).toContainText(
     'Runner auditFlagged: 19 work units finished but only 16 were expected',
   );
+  const factsBox = (await panel.locator('dl.facts').boundingBox())!;
+  const auditBox = (await panel
+    .locator('dl.facts > div.fact-wide')
+    .filter({ hasText: 'Runner audit' })
+    .boundingBox())!;
+  expect(Math.abs(auditBox.width - factsBox.width)).toBeLessThan(2);
   await panel.getByText('Attempt details', { exact: true }).click();
   await expect(panel).toContainText('OK call time (8 branch operations)');
   await page.keyboard.press('Escape');

@@ -155,12 +155,13 @@ test('comparison controls, the timetable and its evidence pass automated accessi
     await expect(page.getByText('Attempt details', {exact: true})).toBeVisible();
     await settle(board);
     expect((await scan().include('#macro-view').analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape');
     await page.locator('#macro-table td.na button.cell').first().click();
-    await expect(page.locator('.pair .reading .status-chip')).toBeVisible();
+    await expect(page.locator('.ev-drawer .reading .status-chip')).toBeVisible();
     await settle(board);
     expect((await scan().include('#macro-view').analyze()).violations).toEqual([]);
     await page.getByText('Attempt details', {exact: true}).click();
-    const details = page.locator('.pair details[open]').first();
+    const details = page.locator('.ev-drawer details[open]').first();
     await expect(details).toBeVisible();
-    expect((await scan().include('.pair .record-details').analyze()).violations).toEqual([]);
+    expect((await scan().include('.ev-drawer .record-details').analyze()).violations).toEqual([]);
 });

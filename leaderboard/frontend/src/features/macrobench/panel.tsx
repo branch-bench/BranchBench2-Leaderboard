@@ -263,7 +263,7 @@ function EvidencePanel({
   return (
     <>
       <EvidenceHead
-        titleId="p-title"
+        titleId="ev-title"
         title={row.system}
         lead={
           <Stepper
@@ -299,9 +299,6 @@ function EvidencePanel({
         className="facts"
         items={[
           ['Correctness', paperOutcomeText(paperOutcome(attempt))],
-          ['Execution mode', branchModeLabel(row.native_only)],
-          [branchModeLabel(!row.native_only), otherModeText],
-          ['Runner audit', runnerAudit(attempt)],
           time !== null
             ? ['Wall-clock elapsed', secondsOrMissing(time)]
             : [
@@ -310,6 +307,9 @@ function EvidencePanel({
                   : 'Wall-clock elapsed, partial',
                 secondsOrMissing(attempt.outcome.elapsed_sec),
               ],
+          ['Execution mode', branchModeLabel(row.native_only)],
+          [branchModeLabel(!row.native_only), otherModeText],
+          ['Runner audit', runnerAudit(attempt)],
           [
             'Branch operations measured',
             branch ? `${fmt(branch.calls)} successful calls` : 'Not recorded',
@@ -375,9 +375,53 @@ function EvidencePanel({
   );
 }
 
+function onStepArrow(
+  step: (direction: 1 | -1) => void,
+): (event: KeyboardEvent) => void {
+  return (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if ((event.target as HTMLElement).closest('input, select, textarea'))
+      return;
+    event.preventDefault();
+    step(event.key === 'ArrowRight' ? 1 : -1);
+  };
+}
+
+function ResultDrawer({
+  result,
+  row,
+  workflowKey,
+  stats,
+}: {
+  result: Result;
+  row: MacroRecord;
+  workflowKey: WorkflowKey;
+  stats: Stats;
+}) {
+  const fade = useCrossfade(`ev-${result.pick?.id ?? ''}-${workflowKey}`);
+  return (
+    <EvidenceDrawer
+      titleId="ev-title"
+      onClose={result.close}
+      onKeyDown={onStepArrow(result.step)}
+      contentRef={fade}
+    >
+      <EvidencePanel
+        row={row}
+        workflowKey={workflowKey}
+        stats={stats}
+        sequence={result.sequence}
+        onStep={result.step}
+        onSelectCampaign={(campaign) => result.open(campaign, workflowKey)}
+        onClose={result.close}
+      />
+    </EvidenceDrawer>
+  );
+}
+
 /**
- * The panel paired with a table: the workflow by default, or one result's evidence while a result is open.
- * Arrow keys inside it step through workflows or results, but never out of a text field.
+ * The panel paired with a table: the workflow stays in place, and an opened result overlays it in a modal drawer.
+ * Arrow keys inside either step through workflows or results, but never out of a text field.
  */
 export function PairedPanel({
   result,
@@ -413,55 +457,35 @@ export function PairedPanel({
           }
         : null
       : archiveLead;
-  const fade = useCrossfade(
-    result.pick
-      ? `ev-${result.pick.id}-${result.pick.key}`
-      : `wf-${workflowKey}`,
-  );
-  const keyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    if ((event.target as HTMLElement).closest('input, select, textarea'))
-      return;
-    event.preventDefault();
-    (result.row ? result.step : onStepWorkflow)(
-      event.key === 'ArrowRight' ? 1 : -1,
-    );
-  };
-  if (result.row && result.pick)
-    return (
-      <EvidenceDrawer
-        titleId="p-title"
-        onClose={result.close}
-        onKeyDown={keyDown}
-        contentRef={fade}
+  const fade = useCrossfade(`wf-${workflowKey}`);
+  return (
+    <>
+      <section
+        className="pair"
+        aria-labelledby="p-title"
+        onKeyDown={onStepArrow(onStepWorkflow)}
       >
-        <EvidencePanel
+        <div className="pair-box">
+          <div className="pair-in" ref={fade}>
+            <WorkflowPanel
+              workflowKey={workflowKey}
+              best={lead}
+              detail={detail}
+              preview={archiveLead !== undefined}
+              onStep={onStepWorkflow}
+              onRank={onRank}
+            />
+          </div>
+        </div>
+      </section>
+      {result.row && result.pick && (
+        <ResultDrawer
+          result={result}
           row={result.row}
           workflowKey={result.pick.key}
           stats={stats[result.pick.key]}
-          sequence={result.sequence}
-          onStep={result.step}
-          onSelectCampaign={(campaign) =>
-            result.open(campaign, result.pick!.key)
-          }
-          onClose={result.close}
         />
-      </EvidenceDrawer>
-    );
-  return (
-    <section className="pair" aria-labelledby="p-title" onKeyDown={keyDown}>
-      <div className="pair-box">
-        <div className="pair-in" ref={fade}>
-          <WorkflowPanel
-            workflowKey={workflowKey}
-            best={lead}
-            detail={detail}
-            preview={archiveLead !== undefined}
-            onStep={onStepWorkflow}
-            onRank={onRank}
-          />
-        </div>
-      </div>
-    </section>
+      )}
+    </>
   );
 }

@@ -85,7 +85,7 @@
     --r-control: 6px;
     --bar-h: 60px;
     --pair: 22rem;
-    --drawer: 26rem;
+    --drawer: clamp(34rem, 44dvw, 42rem);
     --wrap: 1520px;
     --dur-micro: 120ms;
     --dur-short: 180ms;
@@ -500,12 +500,12 @@ td.h5 > .cell.sel, td.h5 > .cell.sel:hover, td.h5 > .cell:focus-visible { outlin
 /* The inspector shares a column with the table, never its height calculation. */
 .pair { grid-area: pair; min-width: 0; }
 .pair-box { padding: var(--s-5); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); }
-.pair.ev { position: fixed; inset: 0 0 0 auto; z-index: 35; width: min(var(--drawer), 100%); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 0; border-left: 1px solid var(--rule); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-dialog); }
-.pair.ev::backdrop { background: var(--scrim); }
-body:has(.pair.ev:modal) { overflow-y: hidden; }
-.pair.ev .pair-box { min-height: 100%; padding: var(--s-5); border: 0; border-radius: 0; }
+.ev-drawer { position: fixed; inset: 0 0 0 auto; z-index: 35; width: min(var(--drawer), 100%); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 0; border-left: 1px solid var(--rule); background: var(--paper); color: var(--ink); box-shadow: var(--shadow-dialog); }
+.ev-drawer:modal { overscroll-behavior: contain; }
+.ev-drawer::backdrop { background: var(--scrim); overflow: hidden; overscroll-behavior: contain; }
+.ev-drawer .pair-box { min-height: 100%; padding: var(--s-5) var(--s-6); border: 0; border-radius: 0; }
 .pair .diagram { padding-block: var(--s-2); }
-.pair .facts { padding-top: var(--s-4); border-top: 1px solid var(--rule); }
+.ev-drawer .facts { padding-top: var(--s-4); border-top: 1px solid var(--rule); }
 .pair .best { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label label" "system time" "evidence evidence"; align-items: baseline; gap: var(--s-1) var(--s-3); margin-top: var(--s-4); }
 .best-rank { color: var(--accent); font-weight: 700; }
 .best-label { grid-area: label; color: var(--muted); font-size: var(--text-xs); }
@@ -528,7 +528,7 @@ body:has(.pair.ev:modal) { overflow-y: hidden; }
 .table-tools .filter-bar { justify-content: flex-end; margin-top: var(--s-2); }
 .pair .actions { margin-top: var(--s-4); }
 .pair .actions:has(.rank-action) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; width: 100%; gap: var(--s-3); }
-.board-view .pair:not(.ev) .p-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.board-view .pair .p-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .p-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .p-top h2 { margin: 0; font-size: var(--text-l); }
 .stepper { display: inline-flex; align-items: center; gap: var(--s-1); flex: none; }
@@ -616,11 +616,13 @@ body:has(.pair.ev:modal) { overflow-y: hidden; }
 .reading .v .unit { margin-left: var(--s-1); color: var(--ink-2); font-size: var(--text-xl); font-weight: 500; }
 .reading .v .status-chip { font-size: var(--text-2xl); }
 .reading .v .status-chip .icon { width: 22px; height: 22px; }
-.reading .r { display: block; margin-top: var(--s-2); }
+.reading .r { display: block; margin-top: var(--s-2); overflow-wrap: anywhere; }
 .reading .n { display: block; margin-top: var(--s-1); color: var(--muted); font-size: var(--text-xs); }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4) var(--s-5); margin: var(--s-5) 0 0; }
+.facts > div { min-width: 0; }
+.facts > .fact-wide { grid-column: 1 / -1; }
 .facts dt { color: var(--muted); font-size: var(--text-xs); }
-.facts dd { margin: 2px 0 0; font-weight: 500; }
+.facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
 .facts dd .status-chip { color: var(--ink); font-weight: 500; }
 .ev-prov { margin-top: var(--s-4); font-size: var(--text-xs); color: var(--muted); }
 .record-details { margin-top: var(--s-5); }
@@ -643,8 +645,10 @@ body:has(.pair.ev:modal) { overflow-y: hidden; }
 @media (prefers-reduced-motion: no-preference) {
     .tip { transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out); }
     @starting-style { .tip { opacity: 0; transform: scale(0.97); } }
-    .pair.ev .pair-box { transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
-    @starting-style { .pair.ev .pair-box { opacity: 0; transform: translateX(12px); } }
+    .ev-drawer[open] { opacity: 1; transform: translateX(0); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
+    @starting-style { .ev-drawer[open] { opacity: 0; transform: translateX(16px); } }
+    .ev-drawer[open]::backdrop { background-color: var(--scrim); transition: background-color var(--dur-short) var(--ease-out); }
+    @starting-style { .ev-drawer[open]::backdrop { background-color: transparent; } }
 }
 .tip b { display: block; font-weight: 600; }
 .tip .tsplit { display: flex; gap: 2px; width: 180px; height: 8px; margin-top: var(--s-2); }
@@ -996,8 +1000,8 @@ body:has(.dialog[open]) { overflow-y: hidden; overflow-x: clip; }
 .attempt-reasons { margin: 12px 0 0; padding-left: 20px; color: var(--bad); font-size: 13px; line-height: 1.7; }
 .detail-table th, .detail-table td { padding: 8px 12px; text-align: right; font-size: 13px; }
 .detail-table thead th { border-bottom: 1px solid var(--rule); color: var(--ink-2); font-weight: 600; white-space: nowrap; }
-.pair.ev .detail-table :is(th, td) { padding: var(--s-2); }
-.pair.ev .detail-table thead th { white-space: normal; }
+.ev-drawer .detail-table :is(th, td) { padding: var(--s-2); }
+.ev-drawer .detail-table thead th { white-space: normal; }
 .detail-table tbody th { text-align: left; font-weight: 500; }
 .detail-table tbody tr:last-child > * { border-bottom: 0; }
 .run-timings { min-width: 560px; }
@@ -1231,7 +1235,6 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 
 /* ---------------------------------------------------------------- Responsive */
 @media (min-width: 1200px) {
-    .has-ev[data-view="ranking"] { padding-inline-end: 0; }
     .detail-view .pair { position: sticky; top: var(--s-4); max-height: calc(100dvh - var(--s-6)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
 }
 @media (max-width: 1366px) {
@@ -1247,9 +1250,9 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 @media (max-width: 1199px) {
     .body { grid-template-columns: minmax(0, 1fr); }
     .board-view { grid-template-areas: "head" "tbl" "below" "pair" "chart" "fig5"; grid-template-rows: none; }
-    .board-view .pair:not(.ev) { margin-top: var(--s-5); }
+    .board-view .pair { margin-top: var(--s-5); }
     .detail-view { grid-template-areas: "head" "main" "pair"; }
-    .detail-view .pair:not(.ev) { margin-top: var(--s-6); max-width: 640px; }
+    .detail-view .pair { margin-top: var(--s-6); max-width: 640px; }
     #macro-table { min-width: 820px; }
     .timetable td.rank { position: sticky; left: 0; z-index: 1; background: var(--paper); }
     .timetable thead th.rank { position: sticky; left: 0; z-index: 2; background: var(--tint); }
@@ -1258,36 +1261,34 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .ops-t :is(tbody, thead) th.sys { left: 0; }
 }
 @media (min-width: 761px) {
-    :root { --drawer: min(26rem, 50vw); }
-    .has-ev { padding-inline-end: var(--drawer); }
     .board-view { grid-template-areas: "head" "pair" "tbl" "below" "chart" "fig5"; }
-    .board-view .pair:not(.ev) { margin: 0 0 var(--s-4); }
-    .board-view .pair:not(.ev) .pair-box { padding: var(--s-4); }
-    .board-view .pair:not(.ev) .pair-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3) var(--s-5); align-items: start; }
-    .board-view .pair:not(.ev) .p-top { grid-column: 1 / -1; }
-    .board-view .pair:not(.ev) .best { grid-column: 1; margin: 0; }
-    .board-view .pair:not(.ev) .best-reading { font-size: var(--text-xl); line-height: 1.2; letter-spacing: -.02em; }
-    .board-view .pair:not(.ev) .workflow-method { grid-column: 1; max-width: 68ch; margin: 0; }
-    .board-view .pair:not(.ev) .ops-line { display: none; }
-    .board-view .pair:not(.ev) .actions { grid-column: 2; grid-row: 2 / 4; align-self: end; margin: 0; }
-    .board-view .pair:not(.ev) .pair-in:has(> .workflow-summary) { display: block; }
-    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: minmax(13rem, 1fr) minmax(14rem, 1.08fr) minmax(13rem, 1fr); grid-template-areas: "diagram copy result"; gap: var(--s-2) var(--s-4); align-items: start; justify-content: center; }
-    .board-view .pair:not(.ev) .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
-    .board-view .pair:not(.ev) .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
-    .board-view .pair:not(.ev) .workflow-summary .p-top { display: block; }
-    .board-view .pair:not(.ev) .workflow-summary .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
-    .board-view .pair:not(.ev) .workflow-summary .workflow-method { grid-area: auto; grid-column: auto; max-width: none; }
-    .board-view .pair:not(.ev) .workflow-summary .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-    .board-view .pair:not(.ev) .workflow-result { grid-area: result; align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s-3); }
-    .board-view .pair:not(.ev) .workflow-result .best { grid-column: auto; }
-    .board-view .pair:not(.ev) .workflow-result .best-reading { font-size: var(--text-3xl); line-height: 1.1; }
-    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: minmax(0, 1fr); grid-column: auto; grid-row: auto; align-self: auto; align-items: center; gap: var(--s-2); }
+    .board-view .pair { margin: 0 0 var(--s-4); }
+    .board-view .pair .pair-box { padding: var(--s-4); }
+    .board-view .pair .pair-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-3) var(--s-5); align-items: start; }
+    .board-view .pair .p-top { grid-column: 1 / -1; }
+    .board-view .pair .best { grid-column: 1; margin: 0; }
+    .board-view .pair .best-reading { font-size: var(--text-xl); line-height: 1.2; letter-spacing: -.02em; }
+    .board-view .pair .workflow-method { grid-column: 1; max-width: 68ch; margin: 0; }
+    .board-view .pair .ops-line { display: none; }
+    .board-view .pair .actions { grid-column: 2; grid-row: 2 / 4; align-self: end; margin: 0; }
+    .board-view .pair .pair-in:has(> .workflow-summary) { display: block; }
+    .board-view .pair .workflow-summary { grid-template-columns: minmax(13rem, 1fr) minmax(14rem, 1.08fr) minmax(13rem, 1fr); grid-template-areas: "diagram copy result"; gap: var(--s-2) var(--s-4); align-items: start; justify-content: center; }
+    .board-view .pair .workflow-copy { grid-area: copy; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+    .board-view .pair .workflow-copy :is(.p-top, .workflow-method) { grid-area: auto; }
+    .board-view .pair .workflow-summary .p-top { display: block; }
+    .board-view .pair .workflow-summary .diagram { grid-area: diagram; align-self: center; justify-self: center; width: 100%; max-width: 24rem; margin: 0; padding-block: 0; }
+    .board-view .pair .workflow-summary .workflow-method { grid-area: auto; grid-column: auto; max-width: none; }
+    .board-view .pair .workflow-summary .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .board-view .pair .workflow-result { grid-area: result; align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s-3); }
+    .board-view .pair .workflow-result .best { grid-column: auto; }
+    .board-view .pair .workflow-result .best-reading { font-size: var(--text-3xl); line-height: 1.1; }
+    .board-view .pair .workflow-result .actions { grid-template-columns: minmax(0, 1fr); grid-column: auto; grid-row: auto; align-self: auto; align-items: center; gap: var(--s-2); }
 }
 @media (min-width: 1100px) {
-    .board-view .pair:not(.ev) .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(20rem, 22rem); gap: var(--s-2) var(--s-6); }
-    .board-view .pair:not(.ev) .workflow-result { align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s-4); }
-    .board-view .pair:not(.ev) .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-2); }
-    .board-view .pair:not(.ev) .workflow-result .rank-action { padding-inline: var(--s-4); }
+    .board-view .pair .workflow-summary { grid-template-columns: clamp(19.5rem, 28.5vw, 24rem) minmax(20rem, 28rem) minmax(20rem, 22rem); gap: var(--s-2) var(--s-6); }
+    .board-view .pair .workflow-result { align-self: stretch; grid-template-rows: minmax(0, 1fr) auto; gap: var(--s-4); }
+    .board-view .pair .workflow-result .actions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-2); }
+    .board-view .pair .workflow-result .rank-action { padding-inline: var(--s-4); }
 }
 @container (max-width: 900px) {
     .nav, .bar-actions { display: none; }
@@ -1336,6 +1337,12 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .rank-t col.c-sys { width: 128px; }
     .rank-t col.c-num { width: 108px; }
     .timetable col.c-sys, #macro-table col.c-sys { width: 128px; }
+}
+@media (max-width: 600px) {
+    .ev-drawer .pair-box { padding: var(--s-4); }
+}
+@media (max-width: 480px) {
+    .facts { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 420px) {
     .tab .n { display: none; }

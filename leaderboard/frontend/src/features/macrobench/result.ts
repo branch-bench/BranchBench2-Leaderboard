@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { useEvidenceDrawer } from '../../app/cell-evidence';
 import { orderBy, rowKey, type Pick, type Stats } from './board';
 import type { MacroRecord, WorkflowKey } from './types';
 
@@ -84,23 +83,17 @@ export function useResult({
     source.current = sourceId(next, current.key);
     setPick({ id: rowKey(next), key: current.key });
   };
-  useEvidenceDrawer(current !== null, close);
   useLayoutEffect(() => {
     const target = focus.current;
     focus.current = null;
     if (target === 'title') {
-      const title = document.getElementById('p-title');
-      // Reveal the title, not the whole inspector. A visible selection should not scroll the table.
-      title?.scrollIntoView({ block: 'nearest' });
-      title?.focus({ preventScroll: true });
+      document.getElementById('ev-title')?.focus({ preventScroll: true });
     }
     if (target === 'source' && source.current) {
       const opener = document.getElementById(source.current);
       reveal(opener);
       opener?.focus({ preventScroll: true });
     }
-    if (current && row && !document.querySelector('.pair.ev:modal'))
-      reveal(document.getElementById(sourceId(row, current.key)));
   }, [current, row, sourceId]);
   return { pick: current, row, sequence, open, close, dismiss, step };
 }

@@ -254,7 +254,7 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await deleteSheet
     .getByRole('button', { name: /Dolt, delete, branches deleted at once: 8/ })
     .click();
-  const sidebar = page.locator('.pair.ev.micro-evidence');
+  const sidebar = page.locator('.ev-drawer.micro-evidence');
   await expect(sidebar).toContainText('Median of 10 timed batches');
   await expect(sidebar).toContainText('Timed batches10');
   await expect(sidebar).toContainText('Clients8, one per branch');
@@ -309,7 +309,7 @@ test('toggles between Simulation and Native-only cohorts with checkbox tooltip a
   });
   await expect(nativeCell).toContainText('12.5 ms');
   await nativeCell.click();
-  const sidebar = page.locator('.pair.ev.micro-evidence');
+  const sidebar = page.locator('.ev-drawer.micro-evidence');
   await expect(sidebar).toContainText('Execution modeNative only');
   await page.keyboard.press('Escape');
 
@@ -336,15 +336,17 @@ test('switches latency via segmented Median/Mean toggle and updates cells and op
   });
   await expect(skewed).toContainText('10 ms');
   await skewed.click();
-  const sidebar = page.locator('.pair.ev.micro-evidence');
+  const sidebar = page.locator('.ev-drawer.micro-evidence');
   await expect(sidebar.locator('.reading')).toContainText('10ms');
   await expect(sidebar.locator('.reading')).toContainText(
     'Median of 10 timed runs after 3 warm-up runs.',
   );
+  await page.keyboard.press('Escape');
 
   await selector.getByRole('button', { name: 'Mean', exact: true }).click();
   await expect(page).toHaveURL(/stat=mean/);
   await expect(skewed).toContainText('20 ms');
+  await skewed.click();
   await expect(sidebar.locator('.reading')).toContainText('20ms');
   await expect(sidebar.locator('.reading')).toContainText(
     'Mean of 10 timed runs after 3 warm-up runs.',
@@ -363,13 +365,16 @@ test('switches latency via segmented Median/Mean toggle and updates cells and op
   await three.click();
   await expect(sidebar).toContainText('Mean latencyNot recorded');
   await expect(sidebar.locator('.ecdf')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await selector.getByRole('button', { name: 'Mean', exact: true }).click();
   await expect(view.locator('svg.micro-fig-svg').first()).toContainText(
     'Mean latency',
   );
   await expect(three).toContainText('No mean recorded');
+  await three.click();
   await expect(sidebar.locator('.reading')).toContainText('No mean recorded');
   await expect(sidebar.locator('.reading .status-chip')).toHaveCount(0);
+  await page.keyboard.press('Escape');
 });
 
 test('opens engine evidence with measurement note, measured zero vs unmeasured storage, and focus restoration', async ({
@@ -381,7 +386,7 @@ test('opens engine evidence with measurement note, measured zero vs unmeasured s
     name: /Dolt, branch, data size \(warehouses\): W = 1/i,
   });
   await cell.click();
-  const sidebar = page.locator('.pair.ev.micro-evidence');
+  const sidebar = page.locator('.ev-drawer.micro-evidence');
   await expect(sidebar).toHaveCSS('position', 'fixed');
   await expect(sidebar.getByRole('heading', { name: 'Dolt' })).toBeFocused();
   await expect(sidebar).toContainText('12.5ms');
@@ -390,7 +395,7 @@ test('opens engine evidence with measurement note, measured zero vs unmeasured s
   await expect(sidebar).toContainText('Warm-up runs3');
   await expect(sidebar).toContainText('Failed runs0');
   await expect(sidebar.locator('.ecdf')).toHaveCount(0);
-  await expect(page.locator('dialog:modal')).toHaveCount(0);
+  await expect(page.locator('dialog.ev-drawer:modal')).toHaveCount(1);
   await sidebar.getByText('Timed runs (10)').click();
   await expect(
     sidebar.getByRole('table', { name: 'Timed runs' }).getByRole('row'),
@@ -462,7 +467,7 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
       concurrentTable.getByRole('rowheader', { name: operation }),
     ).toBeVisible();
   }
-  const sidebar = page.locator('.pair.ev.micro-evidence');
+  const sidebar = page.locator('.ev-drawer.micro-evidence');
   const singleCell = (operation: string) =>
     singleTable.getByRole('button', {
       name: new RegExp(`Dolt, ${operation}, 1 client\\.`),
