@@ -98,6 +98,8 @@ jobs:
 
   publish-progress:
     needs: read-progress
+    # A skipped measurement publish must not skip this new observation.
+    if: ${{ !cancelled() && needs['read-progress'].result == 'success' }}
     runs-on: [self-hosted, branchbench-prod-frontend]
     timeout-minutes: 5
     permissions: {}

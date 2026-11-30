@@ -121,6 +121,12 @@ class Roles(unittest.TestCase):
             for word in ("bitwarden", "bw-", "bwsecret", "dots-bin", "keychain"):
                 self.assertNotIn(word, text, f"{path.name} depends on one maintainer's secret store")
 
+    def test_a_skipped_measurement_publish_does_not_skip_progress_publication(self) -> None:
+        workflow = (WORKFLOWS / "import-results.yml").read_text()
+        reader, publisher = workflow.split("\n  read-progress:\n", 1)[1].split("\n  publish-progress:\n", 1)
+        self.assertIn("needs: [import, publish]\n    if: ${{ !cancelled() }}", reader)
+        self.assertIn("if: ${{ !cancelled() && needs['read-progress'].result == 'success' }}", publisher.split("\n  publish:\n")[0])
+
     def test_the_ui_deploy_builds_on_the_controller_and_only_copies_on_the_frontend_host(self) -> None:
         workflow = (WORKFLOWS / "prod-frontend.yml").read_text()
         self.assertIn("  push:\n    branches: [main]\n    paths:\n", workflow)
