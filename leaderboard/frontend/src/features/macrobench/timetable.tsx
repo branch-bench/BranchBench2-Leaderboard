@@ -5,7 +5,7 @@ import { Icon } from '../../components/icon';
 import { SystemName } from '../../components/marks';
 import { OutcomeChip } from '../../components/status';
 import { useTip } from '../../components/tip';
-import { fixed, ordinal } from '../../domain/format';
+import { fixed, ordinal, systemLabel } from '../../domain/format';
 import type { HeatmapRow, RecordedHeatCell } from '../../domain/heat';
 import { timetableStatus } from './domain';
 import {
@@ -131,7 +131,7 @@ export function Timetable<Row extends TimetableRow>({
   ) => {
     const entry = cell.subject,
       { row, key } = entry,
-      title = `${row.system}, ${workflow(key).name}`,
+      title = `${systemLabel(row, all)}, ${workflow(key).name}`,
       place = `${ordinal(stats[key].rank.get(row) ?? 0)} of ${stats[key].timed.length}`,
       reason = 'status' in entry && entry.status.reason;
     // The spoken label and the tooltip say the same thing, each in its own wording.

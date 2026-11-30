@@ -107,16 +107,18 @@ export function storyText<Row extends TimetableRow>({
   leader,
   sortedName,
   preview = false,
+  label,
 }: {
   focus: Row | null;
   /** The sorted scenario's fastest system while nothing is followed. */
   leader: Row | null;
   sortedName: string;
   preview?: boolean;
+  label?: string;
 }) {
   if (!focus)
     return preview
       ? 'No system has an archive time to compare.'
       : 'No system has a correct (✓) run to compare.';
-  return `Following ${focus.system}${focus === leader ? ` (fastest on ${sortedName})` : ''}.`;
+  return `Following ${label ?? focus.system}${focus === leader ? ` (fastest on ${sortedName})` : ''}.`;
 }

@@ -5,7 +5,7 @@ import type {
   VerbRecord,
   WorkflowKey,
 } from '../features/macrobench/types';
-import { shortVersion } from '../domain/format';
+import { shortVersion, systemLabel } from '../domain/format';
 import { hostsFor } from '../domain/host';
 import { applyHash, boardHash, parseHash, routeHash, viewFor } from './routes';
 import { appReducer, initialState } from './state';
@@ -379,5 +379,35 @@ describe('state transitions', () => {
     expect(shortVersion('5.7.25-OceanBase seekdb-v1.4.1.0')).toBe('1.4.1.0');
     expect(shortVersion('v2.0')).toBe('2.0');
     expect(shortVersion('')).toBe('');
+  });
+
+  it('adds version and machine suffixes to systemLabel only where peer records collide', () => {
+    const peers = [
+      { system: 'Chronos', version: '0.2.0a1', machine: 'aws-1' },
+      { system: 'Doltgres', version: '1.4.0', machine: 'aws-1' },
+      { system: 'Doltgres', version: '1.5.0', machine: 'aws-1' },
+    ];
+    expect(systemLabel(peers[0]!, peers)).toBe('Chronos');
+    expect(systemLabel(peers[1]!, peers)).toBe('Doltgres v1.4.0');
+    expect(systemLabel(peers[2]!, peers)).toBe('Doltgres v1.5.0');
+
+    const sameShort = [
+      { system: 'Chronos', version: '0.2.0a1 (pg 17)', machine: 'aws-1' },
+      { system: 'Chronos', version: '0.2.0a1 (pg 18)', machine: 'aws-1' },
+    ];
+    expect(systemLabel(sameShort[0]!, sameShort)).toBe(
+      'Chronos v0.2.0a1 (pg 17)',
+    );
+    expect(systemLabel(sameShort[1]!, sameShort)).toBe(
+      'Chronos v0.2.0a1 (pg 18)',
+    );
+
+    const sameVersionTwoBoxes = [
+      { system: 'Doltgres', version: '1.5.0', machine: 'box-a' },
+      { system: 'Doltgres', version: '1.5.0', machine: 'box-b' },
+    ];
+    expect(systemLabel(sameVersionTwoBoxes[0]!, sameVersionTwoBoxes)).toBe(
+      'Doltgres (box-a)',
+    );
   });
 });

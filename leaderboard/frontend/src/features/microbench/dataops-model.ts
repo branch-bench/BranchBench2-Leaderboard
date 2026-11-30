@@ -1,4 +1,5 @@
 import type { PublishedRecord } from '../../data/types';
+import { compareVersions, systemLabel } from '../../domain/format';
 import {
   heatByGroup,
   valueCell,
@@ -178,11 +179,12 @@ export function dataOpsHeatGroupKey(
   return `point\u0000${calls_per_client}\u0000${warmup_calls_per_client}`;
 }
 
-/** The records as table columns, by system and then machine. */
+/** The records as table columns, by system, version, and then machine. */
 export const dataOpsColumns = (records: readonly DataOpsRecord[]) =>
   [...records].sort(
     (left, right) =>
       left.system.localeCompare(right.system) ||
+      compareVersions(left.version, right.version) ||
       left.machine.localeCompare(right.machine) ||
       left.started.localeCompare(right.started),
   );
@@ -254,7 +256,7 @@ function laneBars(
         return [
           {
             key: `${record.source}:${operation}:${clientCount}`,
-            system: record.system,
+            system: systemLabel(record, columns),
             columnIndex,
             value,
             failed: point.failed,

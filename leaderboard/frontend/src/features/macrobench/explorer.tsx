@@ -2,7 +2,12 @@ import { clsx } from 'clsx';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
 import { OutcomeMark } from '../../components/status';
-import { branchModeLabel, presetLabel, seconds } from '../../domain/format';
+import {
+  branchModeLabel,
+  presetLabel,
+  seconds,
+  systemLabel,
+} from '../../domain/format';
 import { archiveOptions, archiveRows } from './archive-model';
 import { tableRowId } from './board';
 import { BranchDiagram } from './diagram';
@@ -225,7 +230,12 @@ export function WorkflowExplorer() {
                     >
                       {timed.map(({ campaign, time }) => (
                         <li key={tableRowId(campaign)}>
-                          <span className="result-name">{campaign.system}</span>
+                          <span className="result-name">
+                            {systemLabel(campaign, [
+                              ...timed.map((item) => item.campaign),
+                              ...untimed,
+                            ])}
+                          </span>
                           {compared && maximum > 0 ? (
                             <span className="duration-track" aria-hidden="true">
                               <span
@@ -244,7 +254,12 @@ export function WorkflowExplorer() {
                       ))}
                       {untimed.map((row) => (
                         <li key={tableRowId(row)}>
-                          <span className="result-name">{row.system}</span>
+                          <span className="result-name">
+                            {systemLabel(row, [
+                              ...timed.map((item) => item.campaign),
+                              ...untimed,
+                            ])}
+                          </span>
                           <span />
                           <span className="cell-missing rank-status">
                             <OutcomeMark /> {timetableStatus(row, key)?.label}

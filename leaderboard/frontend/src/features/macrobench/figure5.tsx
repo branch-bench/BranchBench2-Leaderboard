@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { Fragment, type CSSProperties } from 'react';
 import { ScrollRegion } from '../../components/scroll-region';
 import { useTip } from '../../components/tip';
+import { systemLabel } from '../../domain/format';
 import { tableRowId, type Stats } from './board';
 import {
   FIGURE5_GROUPS,
@@ -261,7 +262,9 @@ export function Figure5Chart<Row extends TimetableRow>({
                           onClick={() => togglePin(id)}
                         >
                           <span className="sr-only">Highlight </span>
-                          <span className="fig5-sys-name">{row.system}</span>
+                          <span className="fig5-sys-name">
+                            {systemLabel(row, ordered)}
+                          </span>
                           {ordering.mode === 'branch_live' && (
                             <span
                               className="fig5-sys-ms"
@@ -307,7 +310,7 @@ export function Figure5Chart<Row extends TimetableRow>({
                                 cell={panel.cells[index]!}
                                 panel={panel}
                                 metric={metricRow}
-                                system={row.system}
+                                system={systemLabel(row, ordered)}
                                 allUnrecorded={allUnrecorded}
                                 highlighted={activeId === id}
                                 dimmed={!shown.has(row)}

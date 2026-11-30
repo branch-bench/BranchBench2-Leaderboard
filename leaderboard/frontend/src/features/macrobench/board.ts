@@ -1,3 +1,4 @@
+import { compareVersions } from '../../domain/format';
 import {
   heatColumn,
   valueCell,
@@ -19,7 +20,10 @@ export interface Pick {
 
 const byName = (a: TimetableRow, b: TimetableRow) =>
   a.system.localeCompare(b.system) ||
-  ('attempts' in a && 'attempts' in b ? a.machine.localeCompare(b.machine) : 0);
+  ('attempts' in a && 'attempts' in b
+    ? compareVersions(a.version, b.version) ||
+      a.machine.localeCompare(b.machine)
+    : 0);
 
 /** Ranks per workflow among the rows of one comparison; ties share a rank. */
 export const statsFor = <Row extends TimetableRow>(
@@ -79,9 +83,9 @@ export function orderBy<Row extends TimetableRow>(
   ];
 }
 
-/** A system's place in one comparison, kept when another run of it is chosen for the board. */
+/** A system version's place in one comparison, kept when another run of it is chosen for the board. */
 export const rowKey = (row: TimetableRow) =>
-  'attempts' in row ? `${row.folder}/${row.machine}` : row.id;
+  'attempts' in row ? `${row.folder}/${row.version}/${row.machine}` : row.id;
 
 export const tableRowId = (row: TimetableRow) =>
   'attempts' in row ? row.campaign_id : row.id;

@@ -11,7 +11,7 @@ import { Heatmap } from '../../components/heatmap';
 import { Ramp } from '../../components/marks';
 import { MetaGrid } from '../../components/meta';
 import { OutcomeMark, OutcomeStatus } from '../../components/status';
-import { fmt, shortVersion } from '../../domain/format';
+import { fmt, shortVersion, systemLabel } from '../../domain/format';
 import {
   DATA_OPERATIONS,
   dataLatency,
@@ -28,7 +28,7 @@ import {
   type DataOpsRecord,
 } from './dataops-model';
 import { LatencyEvidence } from './evidence';
-import { systemSeriesColor } from './figure-data';
+import { recordSeriesColors } from './figure-data';
 import { count, latencyParts, latencyText, storageText } from './format';
 import { MatrixCell, SystemHead } from './matrix-cell';
 import { STATISTICS, statisticOf, type Statistic } from './stats';
@@ -240,6 +240,7 @@ function LaneComparisonBars({
   onOpen: (measurement: DataOpsMeasurement, opener: HTMLButtonElement) => void;
 }) {
   if (!lane.bars.some((row) => row.entries.length > 0)) return null;
+  const colors = recordSeriesColors(columns);
   return (
     <div className="dataops-chart-plate">
       <div className="dataops-chart-head">
@@ -250,11 +251,11 @@ function LaneComparisonBars({
               <span
                 className="dataops-legend-dot"
                 style={{
-                  backgroundColor: systemSeriesColor(record.system, index),
+                  backgroundColor: colors[index],
                 }}
                 aria-hidden="true"
               />
-              <span>{record.system}</span>
+              <span>{systemLabel(record, columns)}</span>
             </li>
           ))}
         </ul>
@@ -292,10 +293,7 @@ function LaneComparisonBars({
                           )}
                           style={{
                             width: `${(entry.fraction * 100).toFixed(1)}%`,
-                            backgroundColor: systemSeriesColor(
-                              entry.system,
-                              entry.columnIndex,
-                            ),
+                            backgroundColor: colors[entry.columnIndex],
                           }}
                         />
                       )}
@@ -373,20 +371,25 @@ export function DataOperations({
     );
   }
   const lanes = dataOpsLanes(columns, statistic);
-  const heatmapColumns = columns.map((record) => ({
-    key: record.source,
-    head: (
-      <SystemHead system={record.system}>
-        v{shortVersion(record.version)}
-        {columns.filter((other) => other.system === record.system).length > 1
-          ? `, ${record.machine}, ${record.date}`
-          : ''}
-        {shared
-          ? ''
-          : `, ${fmt(record.workload.calls_per_client)} calls per client, range ${fmt(record.workload.range_size)}`}
-      </SystemHead>
-    ),
-  }));
+  const heatmapColumns = columns.map((record) => {
+    const sameSystemVersion = columns.filter(
+      (other) =>
+        other.system === record.system && other.version === record.version,
+    );
+    const showMachineDate = sameSystemVersion.length > 1;
+    return {
+      key: record.source,
+      head: (
+        <SystemHead system={record.system}>
+          v{shortVersion(record.version)}
+          {showMachineDate ? `, ${record.machine}, ${record.date}` : ''}
+          {shared
+            ? ''
+            : `, ${fmt(record.workload.calls_per_client)} calls per client, range ${fmt(record.workload.range_size)}`}
+        </SystemHead>
+      ),
+    };
+  });
 
   return (
     <section className="micro-heatmap data-operations" id="data-operations">

@@ -541,7 +541,7 @@ export const campaignSlots = (
   group(
     campaigns,
     (campaign) =>
-      `${campaign.folder}/${campaign.machine}/${hostKey(campaign)}/${macroComparisonKey(campaign)}`,
+      `${campaign.folder}/${campaign.version}/${campaign.machine}/${hostKey(campaign)}/${macroComparisonKey(campaign)}`,
   );
 
 /** Campaigns per comparison group, the largest group first. */

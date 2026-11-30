@@ -151,23 +151,35 @@ describe('macro outcomes and ranks', () => {
     expect(outcomeLabel(entry)).toBe('Unsupported');
     expect(completion(campaign('unsupported', entry), 'rl_env')).toBeNull();
   });
-  it('keeps profiles and operation modes in separate history slots', () => {
-    const first = campaign('new', undefined, { folder: 'db' }),
-      older = campaign('old', undefined, { folder: 'db' });
+  it('keeps versions, profiles, and operation modes in separate history slots', () => {
+    const first = campaign('new', undefined, {
+        folder: 'db',
+        version: '1.4.0',
+      }),
+      older = campaign('old', undefined, { folder: 'db', version: '1.4.0' }),
+      newerVersion = campaign('v15', undefined, {
+        folder: 'db',
+        version: '1.5.0',
+      });
     const native = campaign('native', undefined, {
       folder: 'db',
+      version: '1.4.0',
       native_only: true,
     });
     const remote = campaign('remote', undefined, {
       folder: 'db',
+      version: '1.4.0',
       execution_profile: 'paper_separated_vms',
     });
     const slots = [
-      ...campaignSlots([first, older, native, remote], () => 'host').values(),
+      ...campaignSlots(
+        [first, older, newerVersion, native, remote],
+        () => 'host',
+      ).values(),
     ];
     expect(
       slots.map((slot) => slot.map((record) => record.campaign_id)),
-    ).toEqual([['new', 'old'], ['native'], ['remote']]);
+    ).toEqual([['new', 'old'], ['v15'], ['native'], ['remote']]);
   });
 });
 

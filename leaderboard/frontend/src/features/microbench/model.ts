@@ -1,4 +1,5 @@
 import type { Bootstrap } from '../../data/types';
+import { compareVersions } from '../../domain/format';
 import type {
   VerbPoint,
   VerbRecord,
@@ -303,6 +304,7 @@ export function columnsFor(
     .sort(
       (left, right) =>
         left.record.system.localeCompare(right.record.system) ||
+        compareVersions(left.record.version, right.record.version) ||
         Number(left.record.native_only) - Number(right.record.native_only) ||
         left.record.machine.localeCompare(right.record.machine),
     );

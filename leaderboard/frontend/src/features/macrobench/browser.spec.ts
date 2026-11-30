@@ -1253,3 +1253,85 @@ test('a newly published system is shown on load and the Runs selector reaches th
   await expect(rows).toContainText('NewDB');
   await expect(page).not.toHaveURL(/comparison=/);
 });
+
+test('different versions of the same system appear as separate rows with distinct labels, evidence, and filters', async ({
+  page,
+}) => {
+  await useFixture(page, (fixture) => {
+    const base = fixture.macroCampaigns.find((c) => c.folder === 'dolt')!;
+    const peer = fixture.macroCampaigns.find((c) => c.folder !== 'dolt')!;
+    const v14 = {
+      ...base,
+      system: 'Doltgres',
+      version: '1.4.0',
+      campaign_id: 'dg140001',
+      source: 'test-fixtures/dolt-140-campaign.json',
+      started: '2026-11-28T10:00:00+00:00',
+      attempts: {
+        ...base.attempts,
+        rl_env: {
+          ...base.attempts.rl_env!,
+          outcome: {
+            status: 'verified' as const,
+            reasons: [],
+            completion_sec: 44.5,
+          },
+        },
+      },
+    };
+    const v15 = {
+      ...base,
+      system: 'Doltgres',
+      version: '1.5.0',
+      campaign_id: 'dg150001',
+      source: 'test-fixtures/dolt-150-campaign.json',
+      started: '2026-11-29T10:00:00+00:00',
+      attempts: {
+        ...base.attempts,
+        rl_env: {
+          ...base.attempts.rl_env!,
+          outcome: {
+            status: 'verified' as const,
+            reasons: [],
+            completion_sec: 21.25,
+          },
+        },
+      },
+    };
+    return { ...fixture, macroCampaigns: [v15, v14, peer] };
+  });
+  await page.goto('/#agent-workflows');
+  const rows = page.locator('#macro-table tbody tr');
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('#macro-table tbody')).toContainText('v1.4.0');
+  await expect(page.locator('#macro-table tbody')).toContainText('v1.5.0');
+
+  // Clicking each Doltgres version opens its own evidence drawer without colliding.
+  await page.locator('#cell-dg150001-rl_env').click();
+  const drawer = page.locator('dialog.ev-drawer');
+  await expect(drawer.locator('#ev-title')).toHaveText('Doltgres v1.5.0');
+  await expect(drawer.locator('.reading')).toContainText('21.250');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#cell-dg140001-rl_env').click();
+  await expect(drawer.locator('#ev-title')).toHaveText('Doltgres v1.4.0');
+  await expect(drawer.locator('.reading')).toContainText('44.500');
+  await page.keyboard.press('Escape');
+
+  // Rank chart and Figure 5 distinguish both Doltgres versions.
+  await expect(page.locator('.ranks')).toContainText('Doltgres v1.4.0');
+  await expect(page.locator('.ranks')).toContainText('Doltgres v1.5.0');
+  await expect(page.locator('#figure-5')).toContainText('Doltgres v1.4.0');
+  await expect(page.locator('#figure-5')).toContainText('Doltgres v1.5.0');
+
+  // System filter chip lets each version be toggled independently.
+  await page.locator('#matrix-filter-toggle').click();
+  const systemsChip = page.locator('#macro-chip-system');
+  await systemsChip.locator('summary').click();
+  await systemsChip
+    .getByRole('checkbox', { name: 'Doltgres v1.4.0' })
+    .uncheck();
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator('#macro-table tbody')).toContainText('v1.5.0');
+  await expect(page.locator('#macro-table tbody')).not.toContainText('v1.4.0');
+});

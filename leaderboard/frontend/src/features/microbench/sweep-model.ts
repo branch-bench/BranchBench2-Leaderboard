@@ -48,9 +48,13 @@ export function sweepColumnHeads(
 ): readonly SweepColumnHead[] {
   const sharedProtocol = sharedProtocolSummary(columns);
   return columns.map(({ key, record }) => {
+    const sameSystemVersion = columns.filter(
+      (other) =>
+        other.record.system === record.system &&
+        other.record.version === record.version,
+    );
     const showMachine =
-      columns.filter((other) => other.record.system === record.system).length >
-      1;
+      new Set(sameSystemVersion.map((other) => other.record.machine)).size > 1;
     return {
       key,
       system: record.system,

@@ -105,7 +105,7 @@ function pointMedianSeconds(point: VerbPoint): number | null {
 
 /**
  * Median branch:live=1 latency (ms) at W = 1 from a compatible Microbenchmark record matching
- * system, native_only, hostKey, machine, execution_profile, and engine_commit.
+ * system, version, native_only, hostKey, machine, execution_profile, and engine_commit.
  */
 export function branchLiveMedianMs(
   row: TimetableRow,
@@ -119,6 +119,7 @@ export function branchLiveMedianMs(
     .filter(
       (record) =>
         record.system === row.system &&
+        record.version === row.version &&
         record.scale === 1 &&
         record.native_only === row.native_only &&
         record.machine === row.machine &&

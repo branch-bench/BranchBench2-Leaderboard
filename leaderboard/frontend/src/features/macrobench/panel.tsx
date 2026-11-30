@@ -17,6 +17,7 @@ import {
   fixed,
   fmt,
   ordinal,
+  systemLabel,
 } from '../../domain/format';
 import {
   analysisWorkerTime,
@@ -264,7 +265,7 @@ function EvidencePanel({
     <>
       <EvidenceHead
         titleId="ev-title"
-        title={row.system}
+        title={systemLabel(row, sequence)}
         lead={
           <Stepper
             position={sequence.indexOf(row) + 1}
@@ -284,7 +285,7 @@ function EvidencePanel({
               ? of > 1
                 ? `Fastest of ${of} on this scenario.`
                 : 'The only correct (✓) time on this scenario.'
-              : `${capitalize(ordinal(rank ?? 0))} of ${of}, ${fixed(time - (best?.time ?? time))} s behind ${best?.campaign.system ?? ''}.`
+              : `${capitalize(ordinal(rank ?? 0))} of ${of}, ${fixed(time - (best?.time ?? time))} s behind ${best ? systemLabel(best.campaign, sequence) : ''}.`
           }
           note="Wall-clock elapsed time. Includes stopping background traffic."
         >
@@ -443,6 +444,7 @@ export function PairedPanel({
   onStepWorkflow: (direction: 1 | -1) => void;
   onRank?: () => void;
 }) {
+  const shownRows = [...shown];
   const leading = stats[workflowKey].timed.find((entry) =>
     shown.has(entry.campaign),
   );
@@ -450,7 +452,7 @@ export function PairedPanel({
     archiveLead === undefined
       ? leading
         ? {
-            system: leading.campaign.system,
+            system: systemLabel(leading.campaign, shownRows),
             time: leading.time,
             open: (opener: HTMLButtonElement) =>
               result.open(leading.campaign, workflowKey, opener),

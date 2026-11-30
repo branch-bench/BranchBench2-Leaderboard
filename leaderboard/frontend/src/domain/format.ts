@@ -1,4 +1,4 @@
-import type { PublishedRecord } from '../data/types';
+/** Numeric, byte, and name formatting shared across suites. */
 
 export const fmt = (n: number) => n.toLocaleString('en-US');
 export const plural = (n: number, word: string, many = `${word}s`) =>
@@ -50,14 +50,59 @@ export const uniq = (values: readonly string[]) =>
   );
 export const slug = (...words: (string | number | undefined)[]) =>
   words.map((w) => encodeURIComponent(String(w ?? ''))).join(':');
-/** The system's name, followed by its machine when the system appears more than once among the records. */
-export const displayName = (
-  record: PublishedRecord,
-  records: readonly PublishedRecord[],
-) =>
-  records.filter((other) => other.system === record.system).length > 1
-    ? `${record.system} (${record.machine})`
-    : record.system;
+export const compareVersions = (left: string, right: string): number =>
+  left.localeCompare(right, undefined, { numeric: true });
+/**
+ * Compact version tag when peers of the same system have multiple versions,
+ * falling back to the raw version string if compact tags collide.
+ */
+export function distinctVersionTag(
+  record: { readonly version?: string | null },
+  sameSystem: readonly { readonly version?: string | null }[],
+): string {
+  const raw = record.version?.trim() ?? '';
+  if (!raw) return '';
+  const short = shortVersion(raw);
+  const distinctShort = new Set(
+    sameSystem.map((other) => shortVersion(other.version?.trim() ?? '')),
+  );
+  if (distinctShort.size > 1) return short;
+  const distinctRaw = new Set(
+    sameSystem.map((other) => other.version?.trim() ?? ''),
+  );
+  return distinctRaw.size > 1 ? raw : '';
+}
+/**
+ * Distinct readable label for a system row or series among peer records.
+ * Adds the version only when peer records carry multiple versions of that system,
+ * and adds the machine only when peers share that system and version across machines.
+ */
+export function systemLabel(
+  record: {
+    readonly system: string;
+    readonly version?: string | null;
+    readonly machine?: string | null;
+  },
+  peers: readonly {
+    readonly system: string;
+    readonly version?: string | null;
+    readonly machine?: string | null;
+  }[],
+): string {
+  const sameSystem = peers.filter((other) => other.system === record.system);
+  if (sameSystem.length <= 1) return record.system;
+  const tag = distinctVersionTag(record, sameSystem);
+  const withVersion = tag ? `${record.system} v${tag}` : record.system;
+  const sameVersion = sameSystem.filter(
+    (other) => (other.version?.trim() ?? '') === (record.version?.trim() ?? ''),
+  );
+  const distinctMachines = new Set(
+    sameVersion.map((other) => other.machine ?? ''),
+  );
+  return distinctMachines.size > 1 && record.machine
+    ? `${withVersion} (${record.machine})`
+    : withVersion;
+}
 export const PROFILE_LABELS: Readonly<Record<string, string>> = {
   local_single_host: 'Single host',
   economic_single_vm: 'Economic single-VM',

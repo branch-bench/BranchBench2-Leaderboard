@@ -1,7 +1,7 @@
 import type { MacroState } from '../../app/state';
 import type { Bootstrap } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
-import { branchModeLabel, presetLabel } from '../../domain/format';
+import { branchModeLabel, presetLabel, systemLabel } from '../../domain/format';
 import { hostKey, macroComparisonKey, phaseRank } from '../../domain/host';
 import { campaignSlots, groupsOf } from './domain';
 import type { MacroGroup, MacroRecord } from './types';
@@ -92,7 +92,9 @@ export function comparisonLabel(group: MacroGroup): string {
       : first.phase === 'alpha'
         ? 'Alpha · '
         : '';
-  const names = [...new Set(group.rows.map((row) => row.system))].sort();
+  const names = [
+    ...new Set(group.rows.map((row) => systemLabel(row, group.rows))),
+  ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const systems =
     names.length > 3
       ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`

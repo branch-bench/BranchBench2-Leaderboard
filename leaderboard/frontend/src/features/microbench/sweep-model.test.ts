@@ -158,8 +158,8 @@ describe('branch sweep table', () => {
         smoke(started),
       ]);
       expect(sweepColumnHeads(columns).map((head) => head.meta)).toEqual([
-        'v1.0 · bench-01 · 10 runs',
-        'v1.0 · bench-01 · 1 run',
+        'v1.0 · 10 runs',
+        'v1.0 · 1 run',
       ]);
       // Neither column is colored or marked fastest against the other protocol.
       expect(rows[0]!.cells).toMatchObject([
@@ -206,6 +206,31 @@ describe('branch sweep table', () => {
           'Alpha v1.0, Simulation enabled, bench-01, 10 timed repetitions after 3 warm-ups',
       },
       { meta: 'v1.0 · bench-02 · 30 runs' },
+    ]);
+
+    const multiVersion = columnsFor(
+      measurementsFor(
+        [
+          record('Doltgres', [ok(1, 0.02)], {
+            version: '1.10.0',
+            source: 'dolt/verbs/v110.json',
+          }),
+          record('Doltgres', [ok(1, 0.03)], {
+            version: '1.4.0',
+            source: 'dolt/verbs/v14.json',
+          }),
+          record('Doltgres', [ok(1, 0.01)], {
+            version: '1.5.0',
+            source: 'dolt/verbs/v15.json',
+          }),
+        ],
+        [AXIS],
+      ),
+    );
+    expect(sweepColumnHeads(multiVersion).map((head) => head.meta)).toEqual([
+      'v1.4.0',
+      'v1.5.0',
+      'v1.10.0',
     ]);
   });
 });

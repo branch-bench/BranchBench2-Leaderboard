@@ -1,4 +1,4 @@
-import { branchModeLabel } from '../../domain/format';
+import { branchModeLabel, systemLabel } from '../../domain/format';
 import { count } from './format';
 import {
   branchLatency,
@@ -145,16 +145,70 @@ export function systemSeriesColor(system: string, index: number): string {
   );
 }
 
+/**
+ * Distinct series colors across peer records. The first entry for each system keeps its canonical
+ * color; additional versions or machines of that system take unused CVD-safe fallback colors.
+ */
+export function recordSeriesColors(
+  records: readonly { readonly system: string }[],
+): readonly string[] {
+  const claimed = new Set<string>();
+  const seenSystems = new Set<string>();
+  const primary: (string | null)[] = records.map((record, index) => {
+    const normalized = record.system.trim().toLowerCase();
+    if (!seenSystems.has(normalized)) {
+      seenSystems.add(normalized);
+      const color = systemSeriesColor(record.system, index);
+      claimed.add(color);
+      return color;
+    }
+    return null;
+  });
+  let extraIndex = 0;
+  return primary.map((color) => {
+    if (color) return color;
+    const unused = FALLBACK_COLORS.find((candidate) => !claimed.has(candidate));
+    const chosen =
+      unused ?? FALLBACK_COLORS[extraIndex % FALLBACK_COLORS.length]!;
+    extraIndex += 1;
+    claimed.add(chosen);
+    return chosen;
+  });
+}
+
 export function seriesStyle(
   column: SystemColumn,
   index: number,
+  allColumns?: readonly SystemColumn[],
 ): FigureSeriesStyle {
   const normalized = column.record.system.trim().toLowerCase();
+  const baseShape =
+    SYSTEM_SHAPES[normalized] ??
+    FALLBACK_SHAPES[index % FALLBACK_SHAPES.length]!;
+  if (!allColumns) {
+    return {
+      color: systemSeriesColor(column.record.system, index),
+      shape: baseShape,
+      dashed: column.record.native_only,
+      hollow: column.record.native_only,
+    };
+  }
+  const colors = recordSeriesColors(allColumns.map((entry) => entry.record));
+  const priorSameSystem = allColumns
+    .slice(0, index)
+    .filter(
+      (entry) => entry.record.system.trim().toLowerCase() === normalized,
+    ).length;
+  const shape =
+    priorSameSystem === 0
+      ? baseShape
+      : FALLBACK_SHAPES[
+          (FALLBACK_SHAPES.indexOf(baseShape) + priorSameSystem) %
+            FALLBACK_SHAPES.length
+        ]!;
   return {
-    color: systemSeriesColor(column.record.system, index),
-    shape:
-      SYSTEM_SHAPES[normalized] ??
-      FALLBACK_SHAPES[index % FALLBACK_SHAPES.length]!,
+    color: colors[index]!,
+    shape,
     dashed: column.record.native_only,
     hollow: column.record.native_only,
   };
@@ -167,20 +221,20 @@ export function seriesLabel(
   const { record } = column;
   const mixedModes =
     new Set(allColumns.map((other) => other.record.native_only)).size > 1;
-  const sameSystem = allColumns.filter(
-    (other) => other.record.system === record.system,
-  );
-  const sameModeSystem = sameSystem.filter(
-    (other) => other.record.native_only === record.native_only,
+  const sameModeRecords = allColumns
+    .filter((other) => other.record.native_only === record.native_only)
+    .map((other) => other.record);
+  const base = systemLabel(record, sameModeRecords);
+  const sameIdentity = sameModeRecords.filter(
+    (other) =>
+      other.system === record.system &&
+      other.version === record.version &&
+      other.machine === record.machine,
   );
   const parts: string[] = [];
   if (mixedModes) parts.push(branchModeLabel(record.native_only));
-  if (sameModeSystem.length > 1) {
-    parts.push(record.machine, count(record.reps, 'run'));
-  }
-  return parts.length
-    ? `${record.system} (${parts.join(', ')})`
-    : record.system;
+  if (sameIdentity.length > 1) parts.push(count(record.reps, 'run'));
+  return parts.length ? `${base} (${parts.join(', ')})` : base;
 }
 
 /** One condition of a column with a median latency that a log scale can place. */
@@ -220,7 +274,7 @@ const seriesOf = <Point>(
             key: column.key,
             label: seriesLabel(column, columns),
             nativeOnly: column.record.native_only,
-            style: seriesStyle(column, index),
+            style: seriesStyle(column, index, columns),
             points: points[index]!,
           },
         ]

@@ -514,4 +514,69 @@ describe('Concurrent branch deletion plot and shared latency scale', () => {
       svgs[0]!.match(/class="micro-fig-marker" tabindex="-1"/g),
     ).toHaveLength(1);
   });
+
+  it('gives multiple versions of the same system distinct labels, colors, and marker shapes', () => {
+    const records: readonly ExtendedVerbRecord[] = [
+      makeRecord({
+        system: 'Doltgres',
+        version: '1.4.0',
+        source: 'dolt/verbs/v14.json',
+        points: [
+          {
+            id: 'branch:live=1',
+            verb: 'branch',
+            status: 'ok',
+            latency: { n: 10, p50: 0.02 },
+            storage: { n: 10, p50: 4096 },
+          },
+        ],
+      }),
+      makeRecord({
+        system: 'Doltgres',
+        version: '1.5.0',
+        source: 'dolt/verbs/v15.json',
+        points: [
+          {
+            id: 'branch:live=1',
+            verb: 'branch',
+            status: 'ok',
+            latency: { n: 10, p50: 0.01 },
+            storage: { n: 10, p50: 4096 },
+          },
+        ],
+      }),
+      makeRecord({
+        system: 'Dolt',
+        version: '2.4.2',
+        source: 'dolt_mysql/verbs/v24.json',
+        points: [
+          {
+            id: 'branch:live=1',
+            verb: 'branch',
+            status: 'ok',
+            latency: { n: 10, p50: 0.005 },
+            storage: { n: 10, p50: 4096 },
+          },
+        ],
+      }),
+    ];
+    const measurements = measurementsFor(records, fullPaperGrid);
+    const columns = columnsFor(measurements);
+    const panel = buildFigure3Panel(
+      resolvePaperAxis('branch:live', fullPaperGrid)!,
+      measurements,
+      columns,
+    );
+    expect(panel.series.map((entry) => entry.label)).toEqual([
+      'Dolt',
+      'Doltgres v1.4.0',
+      'Doltgres v1.5.0',
+    ]);
+    const [, v14, v15] = panel.series;
+    expect(v14!.style.color).not.toBe(v15!.style.color);
+    expect(v14!.style.shape).not.toBe(v15!.style.shape);
+    expect(new Set(panel.series.map((entry) => entry.style.color)).size).toBe(
+      3,
+    );
+  });
 });

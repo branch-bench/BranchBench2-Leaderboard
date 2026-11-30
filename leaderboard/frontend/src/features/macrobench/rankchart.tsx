@@ -11,7 +11,7 @@ import {
 import { Modes } from '../../components/modes';
 import { StatusIcon } from '../../components/status';
 import { useTip } from '../../components/tip';
-import { capitalize, fixed, ordinal } from '../../domain/format';
+import { capitalize, fixed, ordinal, systemLabel } from '../../domain/format';
 import {
   analysisWorkerTime,
   scenarioDataWorkerSec,
@@ -180,12 +180,14 @@ function useEntrance(box: RefObject<HTMLDivElement | null>, last: number) {
 /** The tooltip of one dot: rank, time and gap, and the split of worker time between branch and data operations. */
 function DotTip<Row extends TimetableRow>({
   row,
+  label,
   name,
   stats,
   low,
   workflowKey,
 }: {
   row: Row;
+  label: string;
   name: string;
   stats: Stats<Row>;
   low: number | null;
@@ -197,7 +199,7 @@ function DotTip<Row extends TimetableRow>({
     return (
       <>
         <b>
-          {row.system}, {name}
+          {label}, {name}
         </b>
         {status?.label ?? 'Not recorded'}.
         {status?.reason ? ` ${status.reason}` : ''}
@@ -211,7 +213,7 @@ function DotTip<Row extends TimetableRow>({
   return (
     <>
       <b>
-        {row.system}, {name}
+        {label}, {name}
       </b>
       {capitalize(ordinal(stats.rank.get(row) ?? 0))} of {stats.timed.length} in{' '}
       {fixed(time)} s
@@ -346,6 +348,7 @@ export function RankChart<Row extends TimetableRow>({
     leader: hover === null && pin === null ? leader : null,
     sortedName: workflow(sorted).name,
     preview,
+    label: focus ? systemLabel(focus, rows) : undefined,
   });
 
   const xs = geometry?.xs ?? keys.map((_, c) => 180 + c * 120),
@@ -464,6 +467,7 @@ export function RankChart<Row extends TimetableRow>({
           </text>
           {order.map(({ row, i }) => {
             const id = tableRowId(row),
+              label = systemLabel(row, rows),
               line = ys[i] ?? [],
               y = (c: number) => (line[c] ?? lane).toFixed(1),
               times = keys.map((key) => timetableSeconds(row, key)),
@@ -510,6 +514,7 @@ export function RankChart<Row extends TimetableRow>({
                     help = tip.target(() => (
                       <DotTip
                         row={row}
+                        label={label}
                         name={workflow(key).name}
                         stats={stats[key]}
                         low={lows[c]}
@@ -569,7 +574,7 @@ export function RankChart<Row extends TimetableRow>({
                   );
                 })}
                 <RankLabel
-                  system={row.system}
+                  system={label}
                   side="left"
                   x={leftX}
                   y={leftY.get(row) ?? lane}
@@ -579,7 +584,7 @@ export function RankChart<Row extends TimetableRow>({
                   onKeyDown={keyDown}
                 />
                 <RankLabel
-                  system={row.system}
+                  system={label}
                   side="right"
                   x={rightX}
                   y={rightY.get(row) ?? lane}

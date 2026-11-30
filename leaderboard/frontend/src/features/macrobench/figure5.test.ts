@@ -241,12 +241,28 @@ describe('Figure 5 grouping, ordering, and panel metrics', () => {
       makeVerb('NoMicro', 0.001, { machine: 'other-box' }),
       makeVerb('NoMicro', 0.001, { execution_profile: 'economic_single_vm' }),
       makeVerb('NoMicro', 0.001, { engine_commit: '9'.repeat(40) }),
+      makeVerb('NoMicro', 0.001, { version: '2.0.0' }),
       makeVerb('NoMicro', 0.001, {
         environment: { ...ENV, cpus: 16 },
       }),
     ];
     expect(branchLiveMedianMs(noMicro, verbs)).toBeNull();
     expect(branchLiveMedianMs(slowElapsedFastBranch, verbs)).toBeCloseTo(5);
+
+    const v14 = {
+      ...makeCampaign('Doltgres', { rl_env: 20 }),
+      version: '1.4.0',
+    };
+    const v15 = {
+      ...makeCampaign('Doltgres', { rl_env: 15 }),
+      version: '1.5.0',
+    };
+    const versionedVerbs = [
+      makeVerb('Doltgres', 0.02, { version: '1.4.0' }),
+      makeVerb('Doltgres', 0.008, { version: '1.5.0' }),
+    ];
+    expect(branchLiveMedianMs(v14, versionedVerbs)).toBeCloseTo(20);
+    expect(branchLiveMedianMs(v15, versionedVerbs)).toBeCloseTo(8);
 
     const stats = statsFor(rows, KNOWN_WORKFLOW_KEYS);
     const ordered = orderFigure5Systems(rows, verbs, stats.rl_env);

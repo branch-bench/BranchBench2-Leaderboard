@@ -1,5 +1,5 @@
 import type { PublishedRecord } from '../data/types';
-import { uniq } from './format';
+import { distinctVersionTag, shortVersion, uniq } from './format';
 
 /** One switch per value; a record passes when its value is switched on. */
 export type Toggles = Readonly<Record<string, boolean>>;
@@ -14,12 +14,34 @@ export type FilterKey = (typeof FILTER_KEYS)[number];
 
 const allOn = (values: readonly string[]): Toggles =>
   Object.fromEntries(values.map((value) => [value, true]));
+
+const systemFilterKey = (
+  record: PublishedRecord,
+  records: readonly PublishedRecord[],
+): string => {
+  const sameSystem = records.filter((other) => other.system === record.system);
+  const tag = distinctVersionTag(record, sameSystem);
+  return tag ? `${record.system} v${tag}` : record.system;
+};
+
+function systemMatches(record: PublishedRecord, systems: Toggles): boolean {
+  const raw = record.version.trim();
+  const short = raw ? shortVersion(raw) : '';
+  const shortKey = short ? `${record.system} v${short}` : '';
+  if (shortKey && shortKey in systems) return Boolean(systems[shortKey]);
+  const rawKey = raw ? `${record.system} v${raw}` : '';
+  if (rawKey && rawKey in systems) return Boolean(systems[rawKey]);
+  return Boolean(systems[record.system]);
+}
+
 /** Every filter switched on for the values that occur in the records. */
 export const filtersFor = (
   records: readonly PublishedRecord[],
 ): RecordFilters => ({
   hosted: allOn(['no', 'yes']),
-  systems: allOn(uniq(records.map((record) => record.system))),
+  systems: allOn(
+    uniq(records.map((record) => systemFilterKey(record, records))),
+  ),
   machines: allOn(uniq(records.map((record) => record.machine))),
   tags: allOn(uniq(records.flatMap((record) => record.tags))),
 });
@@ -46,7 +68,7 @@ export function matchesFilters(
 ): boolean {
   return Boolean(
     filters.hosted[record.hosted] &&
-    filters.systems[record.system] &&
+    systemMatches(record, filters.systems) &&
     filters.machines[record.machine] &&
     (Object.values(filters.tags).every(Boolean) ||
       record.tags.some((tag) => filters.tags[tag])),
