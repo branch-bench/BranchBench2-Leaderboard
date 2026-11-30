@@ -40,8 +40,8 @@ const NO_TIME = ['failed', 'unsupported', 'timed_out'] as const;
 
 /** The Macrobench leaderboard: the timetable with its paired panel, the key, and who leads where below. */
 export function MacrobenchView() {
-  const { state, homeCount } = useApp();
-  return <MacroBoard key={`${homeCount}:${state.macro.archive}`} />;
+  const { state } = useApp();
+  return <MacroBoard key={state.macro.archive} />;
 }
 
 function MacroBoard() {

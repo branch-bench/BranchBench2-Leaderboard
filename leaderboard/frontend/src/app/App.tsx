@@ -86,11 +86,7 @@ export function App({ bootstrap }: { bootstrap: Bootstrap }) {
   const [evidence, setEvidence] = useState<Evidence | null>(null);
   const closeEvidence = useCallback(() => setEvidence(null), []);
   return (
-    <AppProvider
-      bootstrap={bootstrap}
-      openEvidence={setEvidence}
-      closeEvidence={closeEvidence}
-    >
+    <AppProvider bootstrap={bootstrap} openEvidence={setEvidence}>
       <TipProvider>
         <Shell />
         <EvidenceDialog evidence={evidence} onClose={closeEvidence} />

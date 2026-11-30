@@ -142,7 +142,11 @@ test('the timetable keeps its sideways scroll across explorer navigation and res
     .getByRole('link', { name: 'Workflows', exact: true })
     .click();
   await expect(page.locator('#workflow-name')).toBeVisible();
-  await page.getByRole('link', { name: 'BranchBench2 home' }).click();
+  await page.locator('header details.menu > summary').click();
+  await page
+    .locator('header details.menu')
+    .getByRole('link', { name: 'Leaderboard', exact: true })
+    .click();
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
   await expect
     .poll(() => scroller.evaluate((element) => element.scrollLeft))
@@ -152,6 +156,44 @@ test('the timetable keeps its sideways scroll across explorer navigation and res
   await expect
     .poll(() => scroller.evaluate((element) => element.scrollLeft))
     .toBe(0);
+});
+
+test('clicking the brand link forces a full reload back to the main page', async ({
+  page,
+}) => {
+  await installBenchmarkFixtures(page);
+  await page.goto('/#microbench');
+  await expect(page.locator('#micro-view')).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __brandReload?: number }).__brandReload = 1;
+  });
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('link', { name: 'BranchBench2 home' }).click(),
+  ]);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('#macro-view')).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __brandReload?: number }).__brandReload ?? null,
+    ),
+  ).toBeNull();
+
+  await page.evaluate(() => {
+    (window as unknown as { __brandReload?: number }).__brandReload = 2;
+  });
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.getByRole('link', { name: 'BranchBench2 home' }).click(),
+  ]);
+  await expect(page).toHaveURL(/\/$/);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { __brandReload?: number }).__brandReload ?? null,
+    ),
+  ).toBeNull();
 });
 
 test('loading existing entry links does not rewrite their hashes', async ({

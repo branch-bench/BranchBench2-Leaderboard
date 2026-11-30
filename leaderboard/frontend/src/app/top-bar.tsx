@@ -17,7 +17,7 @@ function useSameHash() {
 }
 
 export function TopBar() {
-  const { bootstrap, state, hash, goHome } = useApp(),
+  const { bootstrap, state, hash } = useApp(),
     view = viewFor(hash),
     local = bootstrap.phase === 'local',
     sameHash = useSameHash(),
@@ -71,7 +71,12 @@ export function TopBar() {
               !event.altKey
             ) {
               event.preventDefault();
-              goHome();
+              const home = new URL(
+                location.protocol === 'file:' ? 'index.html' : './',
+                location.href,
+              ).href;
+              if (location.href === home) location.reload();
+              else location.assign(home);
             }
           }}
           aria-label="BranchBench2 home"
