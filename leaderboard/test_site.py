@@ -3225,6 +3225,29 @@ class AwsRunnerLifecycle(Board):
         self.assertEqual(alpha_view["unverified_resources"], [{"type": "instance", "id": state["instance_id"]},
                                                               {"type": "security_group", "id": state["security_group_id"]},
                                                               {"type": "key_pair", "id": state["key_name"]}])
+        # Wrong-phase up and collapse refuse before mutating local state or preview files.
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "belongs to phase 'prod', not 'alpha'"):
+            self.aws_runner.up(
+                aws=aws,
+                identity=self.identity,
+                stack="prod-worker-dolt",
+                phase="alpha",
+                instance_type="t3a.xlarge",
+                no_bucket=True,
+                runs_dir=self.runs,
+                http_getter=lambda _url: "203.0.113.9",
+            )
+        with self.assertRaisesRegex(self.aws_runner.AwsError, "belongs to phase 'prod', not 'alpha'"):
+            self.aws_runner.collapse(
+                aws=aws,
+                identity=self.identity,
+                stack="prod-worker-dolt",
+                phase="alpha",
+                keep_bucket=True,
+                keep_local_site=False,
+                runs_dir=self.runs,
+            )
+        self.assertEqual(self.aws_runner.load_state(self.runs, "prod-worker-dolt")["phase"], "prod")
         collapsed = self.aws_runner.collapse(
             aws=aws,
             identity=self.identity,

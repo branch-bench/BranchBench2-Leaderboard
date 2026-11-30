@@ -257,6 +257,7 @@ def verify_state_target(
     state: dict[str, Any],
     *,
     region: str,
+    phase: str | None = None,
 ) -> None:
     if not state:
         return
@@ -264,6 +265,11 @@ def verify_state_target(
         raise AwsError(
             f"local AWS state belongs to AWS region {state.get('region')!r}, "
             f"not {region!r}"
+        )
+    recorded_phase = state.get("phase")
+    if phase is not None and recorded_phase and recorded_phase != phase:
+        raise AwsError(
+            f"local AWS state belongs to phase {recorded_phase!r}, not {phase!r}"
         )
 
 
@@ -388,7 +394,7 @@ else
 fi
 chown -R ubuntu:ubuntu /mnt/nvme
 
-su - ubuntu -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+su - ubuntu -c 'set -euo pipefail; curl -LsSf https://astral.sh/uv/install.sh | sh; "$HOME/.local/bin/uv" --version'
 touch /var/lib/branchbench-worker-ready
 """
 
@@ -1234,6 +1240,9 @@ def up(
     validate_data_gb(data_gb)
 
     cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
+    prev = load_state(runs_dir, stack)
+    verify_state_identity(prev, identity)
+    verify_state_target(prev, region=aws.region, phase=phase)
     if aws.dry_run:
         plan = {
             "action": "up",
@@ -1270,9 +1279,6 @@ def up(
         return plan
 
     ident = require_caller_owner(aws, identity)
-    prev = load_state(runs_dir, stack)
-    verify_state_identity(prev, identity)
-    verify_state_target(prev, region=aws.region)
     active_children = [
         str(child)
         for child in (prev.get("parallel_stacks") or [])
@@ -2458,7 +2464,7 @@ def run_parallel(
     ident = require_caller_owner(aws, identity)
     prev = load_state(runs_dir, stack)
     verify_state_identity(prev, identity)
-    verify_state_target(prev, region=aws.region)
+    verify_state_target(prev, region=aws.region, phase=phase)
     active_children = [
         str(child)
         for child in (prev.get("parallel_stacks") or [])
@@ -2889,7 +2895,7 @@ def collapse(
     verify_region(aws)
     state = load_state(runs_dir, stack)
     verify_state_identity(state, identity)
-    verify_state_target(state, region=aws.region)
+    verify_state_target(state, region=aws.region, phase=phase)
     spath = state_file_path(runs_dir, stack)
     kpath = key_file_path(runs_dir, stack)
     local_site = board / ".site" / "alpha"
@@ -2923,7 +2929,7 @@ def collapse(
         return plan
 
     caller = require_caller_owner(aws, identity)
-    verify_state_target(state, region=aws.region)
+    verify_state_target(state, region=aws.region, phase=phase)
     collapsed_children: list[str] = []
     remaining_children: list[str] = []
     if _recurse_children and child_stacks:
