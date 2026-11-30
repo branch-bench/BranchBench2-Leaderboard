@@ -1,4 +1,4 @@
-name: Deploy prod frontend
+name: Check frontend
 
 on:
   push:
@@ -28,16 +28,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The frontend host has 1 GiB of memory and cannot run the Node build, so the
-  # controller checks and builds the UI and the host only copies the result.
   build:
-    runs-on: [self-hosted, branchbench-controller]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
-          clean: false
           persist-credentials: false
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -46,10 +42,7 @@ jobs:
           cache: npm
 
       - name: Check and build the UI files
-        env:
-          UI_OUT: ${{ runner.temp }}/prod-frontend-ui
         run: |
-          uv sync --frozen --no-dev
           npm ci
           npm run typecheck
           npm run lint
@@ -57,41 +50,3 @@ jobs:
           npm test
           npm run build
           git diff --exit-code -- leaderboard/js/leaderboard.js leaderboard/js/wizard.js leaderboard/vendor-LICENSE.txt leaderboard/styles.css
-          rm -rf "$UI_OUT"
-          uv run --frozen --no-dev python -m leaderboard.site --phase alpha --ui-only "$UI_OUT" --revision "$(git rev-parse HEAD)"
-
-      - name: Hand the UI files to the prod frontend runner
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: prod-frontend-ui
-          path: ${{ runner.temp }}/prod-frontend-ui
-          if-no-files-found: error
-          retention-days: 1
-
-  deploy:
-    needs: build
-    runs-on: [self-hosted, branchbench-prod-frontend]
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: prod-frontend-ui
-          path: ${{ runner.temp }}/prod-frontend-ui
-
-      - name: Deploy frontend code to nginx
-        env:
-          UI: ${{ runner.temp }}/prod-frontend-ui
-        run: |
-          test -f "$UI/index.html"
-          # The UI deploy never writes measurement data, on a new host as well: import-results owns it.
-          if find "$UI" \( -name data.js -o -name macro-data.js -o -path '*/macro/*' -o -path '*/verbs/*' \) | grep -q .; then
-            echo 'The UI artifact holds measurement data.' >&2
-            exit 1
-          fi
-          cp -a "$UI/." /var/www/html/
-          rm -f -- /var/www/html/js/{vendor,controls,dom,details,scenes,micro,macro,hardware,matrix,analysis,app}.js
-          rm -f -- /var/www/html/{vendor.css,architecture.html} /var/www/html/fonts/{roboto-latin-variable.woff2,Roboto-OFL.txt}
-          rm -rf -- /var/www/html/workflow-diagrams
-          chmod 755 /var/www/html
-          curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null http://127.0.0.1/

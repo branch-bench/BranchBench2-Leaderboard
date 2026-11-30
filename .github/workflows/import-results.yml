@@ -4,12 +4,6 @@ on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
-    inputs:
-      republish:
-        description: Publish the imported data again even when the site already serves it, with every linked record. Use after the frontend host lost files.
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -19,142 +13,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  import:
+  build:
     runs-on: [self-hosted, branchbench-controller]
-    timeout-minutes: 20
-    env:
-      AWS_PROFILE: daplab
-      AWS_REGION: us-east-1
-    outputs:
-      changed: ${{ steps.import.outputs.changed }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
           clean: false
           persist-credentials: false
 
-      - name: Import completed runs and build the site data
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Install the pinned collector
+        run: uv sync --frozen --no-dev
+
+      - name: Import completed results
         id: import
-        env:
-          RESULTS_BUCKET: ${{ vars.RESULTS_BUCKET }}
-          SITE_URL: ${{ vars.SITE_URL }}
-          REPUBLISH: ${{ inputs.republish && 'true' || 'false' }}
-          IMPORT_OUT: ${{ runner.temp }}/import-data
-        run: |
-          uv sync --frozen --no-dev
-          rm -rf "$IMPORT_OUT"
-          republish=""
-          [ "$REPUBLISH" != true ] || republish="--republish"
-          # Resolve the AWS profile once and hand the keys only to the importer process. Without
-          # this, every aws call of the import starts the profile's credential process again.
-          # Receipts and fetched runs live outside the checkout, so no checkout or UI build removes them.
-          (
-            credentials=$(aws configure export-credentials --format env)
-            eval "$credentials"
-            unset AWS_PROFILE
-            exec uv run --frozen --no-dev python -m leaderboard.import_results \
-              --bucket "$RESULTS_BUCKET" --live "$SITE_URL" \
-              --state "$HOME/.branchbench/import-results" --out "$IMPORT_OUT" \
-              --output "$GITHUB_OUTPUT" $republish
-          )
-
-      - name: Hand the changed data to the prod frontend runner
-        if: steps.import.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: import-data
-          path: ${{ runner.temp }}/import-data
-          if-no-files-found: error
-          retention-days: 1
-
-  # Check what nginx actually serves after the data publish (also when it was skipped or failed).
-  read-progress:
-    needs: [import, publish]
-    if: ${{ !cancelled() }}
-    runs-on: [self-hosted, branchbench-controller]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          clean: false
-          persist-credentials: false
-
-      - name: Read progress of manual benchmark runs
-        env:
-          SITE_URL: ${{ vars.SITE_URL }}
-        run: |
-          uv run --frozen --no-dev python -m leaderboard.progress \
-            --runs "$HOME/.branchbench/submit-runs" --state "$HOME/.branchbench/import-results" \
-            --live "$SITE_URL" --out "$RUNNER_TEMP/progress.json"
-
-      - name: List the public files for GitHub Pages
-        # An unreadable index must not prevent nginx from receiving the progress report.
         continue-on-error: true
         env:
-          SITE_URL: ${{ vars.SITE_URL }}
+          AWS_PROFILE: daplab
+          AWS_REGION: us-east-1
+          RESULTS_BUCKET: ${{ vars.RESULTS_BUCKET }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
-          uv run --frozen --no-dev python - > "$RUNNER_TEMP/pages-files.txt" <<'PY'
-          import os
-          from leaderboard import import_results, site
+          credentials=$(aws configure export-credentials --format env)
+          eval "$credentials"
+          unset AWS_PROFILE
+          exec uv run --frozen --no-dev python -m leaderboard.import_results \
+            --bucket "$RESULTS_BUCKET" --live "$SITE_URL" --state "$HOME/.branchbench/import-results" \
+            --republish --out "$RUNNER_TEMP/results-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
-          indexes = {name: import_results.read_live(os.environ["SITE_URL"], name) for name in import_results.INDEXES}
-          if not all(indexes.values()):
-              raise SystemExit("An nginx leaderboard index is missing or empty.")
-          records = import_results.linked_records(indexes)
-          if not all(import_results.FILE_RE.fullmatch(path) for path in records):
-              raise SystemExit("An nginx index links to a path outside the public record layout.")
-          print(*site.PAGES["prod"], *import_results.INDEXES, "progress.json", *sorted(records), sep="\n")
-          PY
+      - name: Package the public site and one progress observation
+        env:
+          IMPORT_STATUS: ${{ steps.import.outcome }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          data="$RUNNER_TEMP/results-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ "$IMPORT_STATUS" != success ]; then
+            echo "::warning::Result import failed. Using the last published results for this progress update."
+            data="$SITE_URL"
+          fi
+          release="$RUNNER_TEMP/site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          uv run --frozen --no-dev python -m leaderboard.pages --data "$data" --out "$release" \
+            --runs "$HOME/.branchbench/submit-runs" --state "$HOME/.branchbench/import-results" \
+            --revision "$(git rev-parse HEAD)"
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/artifact.tar" -C "$release" .
 
-      - name: Hand the progress report and Pages file list to nginx
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: benchmark-progress
-          path: |
-            ${{ runner.temp }}/progress.json
-            ${{ runner.temp }}/pages-files.txt
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
           if-no-files-found: error
           retention-days: 1
 
-  publish-progress:
-    needs: read-progress
-    # A skipped measurement publish must not skip this new observation.
-    if: ${{ !cancelled() && needs['read-progress'].result == 'success' }}
-    runs-on: [self-hosted, branchbench-prod-frontend]
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: benchmark-progress
-          path: ${{ runner.temp }}/benchmark-progress
-
-      - name: Publish only progress.json
-        run: |
-          install -m 644 "$RUNNER_TEMP/benchmark-progress/progress.json" /var/www/html/progress.json.next
-          mv -f /var/www/html/progress.json.next /var/www/html/progress.json
-
-      - name: Stage the public nginx files for GitHub Pages
-        id: stage
-        run: |
-          set -euo pipefail
-          files="$RUNNER_TEMP/benchmark-progress/pages-files.txt"
-          if [ ! -s "$files" ]; then
-            echo "No Pages file list. The nginx progress report is already published." >&2
-            exit 1
-          fi
-          pages=$(mktemp -d "$RUNNER_TEMP/pages.XXXXXX")
-          tar -chf - -C /var/www/html -T "$files" | tar -xf - -C "$pages"
-          echo "path=$pages" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: ${{ steps.stage.outputs.path }}
-
-  deploy-pages:
-    needs: publish-progress
-    if: ${{ !cancelled() && needs['publish-progress'].result == 'success' }}
+  deploy:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -164,118 +81,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy the leaderboard and progress report
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-  publish:
-    needs: import
-    if: needs.import.outputs.changed == 'true'
-    runs-on: [self-hosted, branchbench-prod-frontend]
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: import-data
-          path: ${{ runner.temp }}/import-data
-
-      - name: Publish the data to nginx
-        env:
-          IMPORT_DATA: ${{ runner.temp }}/import-data
-        run: |
-          set -euo pipefail
-          site=/var/www/html
-          cd "$IMPORT_DATA"
-          test -s data.js
-          test -s macro-data.js
-
-          # Only the two indexes and raw records are data. Any other path stops the publication before a write.
-          record='[a-z][a-z0-9_]*/(macro/[0-9]{8}/(campaign|bb)_[0-9a-f]{8}|verbs/[0-9]{8}/bb_[0-9a-f]{8})\.json'
-          if [ -n "$(find . -mindepth 1 ! -type d ! -type f)" ] ||
-            find . -mindepth 1 -type f | sed 's|^\./||' | grep -Evx "data\.js|macro-data\.js|$record"; then
-            echo 'The artifact holds a path that is not measurement data.' >&2
-            exit 1
-          fi
-          records=$(find . -mindepth 2 -type f | sed 's|^\./||' | sort)
-
-          # A published record is never replaced: the same bytes stay, other bytes stop the publication.
-          for file in $records; do
-            if [ -e "$site/$file" ] && ! cmp -s "$file" "$site/$file"; then
-              echo "$file is already published with other content." >&2
-              exit 1
-            fi
-          done
-          for file in $records; do
-            [ ! -e "$site/$file" ] || continue
-            mkdir -p "$(dirname "$site/$file")"
-            cp "$file" "$site/$file.part"
-            mv "$site/$file.part" "$site/$file"
-          done
-
-          # The records are in place. Both indexes are served through one symlink:
-          #   <site>/data.js -> _data/current/data.js   and   <site>/_data/current -> <release>
-          # so renaming a new symlink over _data/current switches the pair in one step.
-          store=$site/_data
-          release=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
-          replace() { perl -e 'rename($ARGV[0], $ARGV[1]) or die "rename $ARGV[0]: $!\n"' "$1" "$2"; }
-          point_current_at() {
-            rm -f "$store/current.next"
-            ln -s "$1" "$store/current.next"
-            replace "$store/current.next" "$store/current"
-          }
-          link_indexes() {
-            for name in data.js macro-data.js; do
-              rm -f "$site/$name.link"
-              ln -s "_data/current/$name" "$site/$name.link"
-              replace "$site/$name.link" "$site/$name"
-            done
-          }
-          mkdir -p "$store"
-          previous=""
-          plain=false
-          for name in data.js macro-data.js; do
-            if [ -f "$site/$name" ] && [ ! -L "$site/$name" ]; then plain=true; fi
-          done
-          if [ "$plain" = true ]; then
-            # The host still serves a plain index file. Keep what it serves as a release of its own first.
-            previous=before-$release
-            mkdir "$store/$previous"
-            for name in data.js macro-data.js; do
-              [ ! -f "$site/$name" ] || cp -p "$site/$name" "$store/$previous/$name"
-            done
-            point_current_at "$previous"
-          elif [ -L "$store/current" ]; then
-            previous=$(readlink "$store/current")
-          fi
-          mkdir "$store/$release"
-          cp data.js macro-data.js "$store/$release/"
-          # On a host with data, the names become links first: they serve the same bytes as before.
-          [ -z "$previous" ] || link_indexes
-          point_current_at "$release"
-          # On a new host, the names appear only after the release is current.
-          [ -n "$previous" ] || link_indexes
-
-          # nginx must serve exactly these indexes and one of the new records, or the previous release returns.
-          served=$(mktemp -d)
-          healthy=true
-          for name in data.js macro-data.js; do
-            { curl --fail --silent --show-error --retry 10 --retry-connrefused -o "$served/$name" "http://127.0.0.1/$name" &&
-              cmp -s "$served/$name" "$name"; } || healthy=false
-          done
-          first=$(printf '%s\n' $records | head -n 1)
-          if [ -n "$first" ]; then
-            curl --fail --silent --show-error --retry 10 --retry-connrefused -o /dev/null "http://127.0.0.1/$first" || healthy=false
-          fi
-          if [ "$healthy" != true ]; then
-            if [ -n "$previous" ]; then
-              point_current_at "$previous"
-            else
-              rm -f "$site/data.js" "$site/macro-data.js" "$store/current"
-            fi
-            rm -rf "$store/$release"
-            echo 'nginx does not serve the published data. The previous indexes are back in place.' >&2
-            exit 1
-          fi
-          # Keep this release and the one before it, for a manual rollback. Remove older ones.
-          find "$store" -mindepth 1 -maxdepth 1 -type d ! -name "$release" ! -name "$previous" -exec rm -rf -- {} +

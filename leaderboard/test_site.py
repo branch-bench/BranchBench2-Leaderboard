@@ -2249,8 +2249,7 @@ class AwsRunnerLifecycle(Board):
 
         artifacts = self.runs / "pr-results" / ("a" * 40)
         with mock.patch.object(self.aws_runner, "restore_records") as restore, \
-                mock.patch.object(self.aws_runner.site, "assemble") as assemble, \
-                mock.patch.object(self.aws_runner, "publish_frontend") as publish:
+                mock.patch.object(self.aws_runner.site, "assemble") as assemble:
             rc = self.aws_runner.run_benchmarks(
                 aws=aws, identity=self.identity, systems="new_database", engine_commit="a" * 40,
                 machine="aws-alpha-t3a.xlarge-pr1-aaaaaaaaaaaa", deploy_site_after=False,
@@ -2258,7 +2257,6 @@ class AwsRunnerLifecycle(Board):
             )
             restore.assert_not_called()
             assemble.assert_not_called()
-            publish.assert_not_called()
         self.assertEqual(rc, 1, "preserve benchmark failure after artifact collection and cleanup")
         worker = next(cmd for cmd in commands if "leaderboard.aws_worker" in cmd[-1])
         self.assertEqual(worker[0], "ssh")
@@ -2292,101 +2290,23 @@ class AwsRunnerLifecycle(Board):
 
     def test_run_archives_the_site_and_leaves_frontend_publication_to_the_workflow(self):
         with mock.patch.object(self.aws_runner, "up"), \
-                mock.patch.object(self.aws_runner, "run_benchmarks", return_value=0) as run, \
-                mock.patch.object(self.aws_runner, "publish_frontend") as publish:
+                mock.patch.object(self.aws_runner, "run_benchmarks", return_value=0) as run:
             rc = self.aws_runner.main([
                 "run", "--daplab-project", "ai-forking", "--owner", "ik2619",
                 "--daplab-account-id", "123456789012", "--systems", "dolt_mysql",
             ])
         self.assertEqual(rc, 0)
         self.assertTrue(run.call_args.kwargs["deploy_site_after"], "the run still archives the site in S3")
-        self.assertFalse({"publish_frontend_after", "frontend_ssh_cidr"} & run.call_args.kwargs.keys(),
-                         "a run opens no SSH session to the frontend")
-        publish.assert_not_called()
 
-    def test_publish_frontend_pushes_only_data_and_closes_ssh(self):
-        import subprocess
-
-        result = self.write(self.payload(execution_profile="economic_single_vm"))
-        self.aws_runner.site.assemble("alpha", self.board)
-        self.cloud["instances"].append(
-            {
-                "InstanceId": "i-frontend",
-                "State": {"Name": "running"},
-                "PublicIpAddress": "198.51.100.80",
-                "SecurityGroups": [{"GroupId": "sg-frontend"}],
-                "Tags": [
-                    {"Key": "Name", "Value": "ai-forking-ik2619-prod-frontend"},
-                    {"Key": "project", "Value": "ai-forking"},
-                    {"Key": "billing-tag1", "Value": "ik2619"},
-                ],
-            }
-        )
-        self.cloud["sgs"].append({"GroupId": "sg-frontend"})
-        commands: list[list[str]] = []
-        published: list[str] = []
-
-        def fake_command(cmd: list[str], **_kwargs):
-            commands.append(cmd)
-            for argument in cmd:
-                if argument.startswith("--files-from="):
-                    published.extend(
-                        Path(argument.removeprefix("--files-from=")).read_text().splitlines()
-                    )
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        self.aws_runner.publish_frontend(
-            aws=aws,
-            identity=self.identity,
-            ssh_cidr="203.0.113.9/32",
-            board=self.board,
-            runs_dir=self.runs,
-            cmd_runner=fake_command,
-        )
-
-        self.assertEqual([command[0] for command in commands], ["ssh", "rsync"])
-        self.assertIn("data.js", published)
-        self.assertIn("macro-data.js", published)
-        self.assertIn(result.relative_to(self.board).as_posix(), published)
-        self.assertNotIn("index.html", published)
-        self.assertFalse(any(not rule["IsEgress"] for rule in self.cloud["rules"]))
-        self.assertTrue(any("authorize-security-group-ingress" in call for call in self.calls))
-        self.assertTrue(any("revoke-security-group-ingress" in call for call in self.calls))
-
-    def test_publish_frontend_closes_ssh_after_failure(self):
-        import subprocess
-
-        self.write(self.payload())
-        self.aws_runner.site.assemble("alpha", self.board)
-        self.cloud["instances"].append(
-            {
-                "InstanceId": "i-frontend",
-                "State": {"Name": "running"},
-                "PublicIpAddress": "198.51.100.80",
-                "SecurityGroups": [{"GroupId": "sg-frontend"}],
-                "Tags": [
-                    {"Key": "Name", "Value": "ai-forking-ik2619-prod-frontend"},
-                    {"Key": "project", "Value": "ai-forking"},
-                    {"Key": "billing-tag1", "Value": "ik2619"},
-                ],
-            }
-        )
-
-        def fail_ssh(cmd: list[str], **_kwargs):
-            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="failed")
-
-        aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)
-        with self.assertRaisesRegex(self.aws_runner.AwsError, "cannot SSH"):
-            self.aws_runner.publish_frontend(
-                aws=aws,
-                identity=self.identity,
-                ssh_cidr="203.0.113.9/32",
-                board=self.board,
-                runs_dir=self.runs,
-                cmd_runner=fail_ssh,
-            )
-        self.assertFalse(any(not rule["IsEgress"] for rule in self.cloud["rules"]))
+    def test_deploy_site_only_updates_the_standalone_archive(self):
+        with mock.patch.object(self.aws_runner, "deploy_site") as archive, \
+                mock.patch.object(self.aws_runner.AwsCli, "base_cmd", side_effect=AssertionError("unexpected AWS call")):
+            rc = self.aws_runner.main([
+                "deploy-site", "--daplab-project", "ai-forking", "--owner", "ik2619",
+                "--daplab-account-id", "123456789012", "--bucket", "standalone-archive",
+            ])
+        self.assertEqual(rc, 0)
+        self.assertEqual(archive.call_args.kwargs["bucket"], "standalone-archive")
 
     def test_restore_keeps_earlier_results_when_a_fresh_worker_deploys(self):
         aws = self.aws_runner.AwsCli(region="us-east-1", runner=self.fake_aws_runner)

@@ -164,7 +164,9 @@ describe('architecture and hardware documentation', () => {
   it('distinguishes three run phases from two site deployments and documents the default workload', () => {
     const product = read('../PRODUCT.md');
     expect(product).toContain('There are three run phases.');
-    expect(product).toContain('Alpha and Prod publish to the same AWS site.');
+    expect(product).toContain(
+      'Alpha and Prod publish to the same GitHub Pages site.',
+    );
     expect(architecture).toContain('5 stages across 2 site deployments');
     expect(architecture).not.toMatch(
       /path-alpha|AWS Alpha|m7a\.2xlarge|publish\.json/,

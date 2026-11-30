@@ -1721,135 +1721,6 @@ def deploy_site(
     return result
 
 
-def publish_frontend(
-    *,
-    aws: AwsCli,
-    identity: DaplabIdentity,
-    ssh_cidr: str = "",
-    board: Path = BOARD,
-    runs_dir: Path = RUNS,
-    cmd_runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
-    http_getter: Callable[[str], str] | None = None,
-) -> None:
-    """Push generated data to the AWS frontend without giving it AWS credentials."""
-    verify_region(aws)
-    require_caller_owner(aws, identity)
-    target = board / ".site" / "alpha"
-    relative_paths = [Path("data.js"), Path("macro-data.js")]
-    for name in system_catalog():
-        for kind in ("macro", "verbs"):
-            relative_paths.extend(
-                path.relative_to(target)
-                for path in sorted((target / name / kind).glob("*/*.json"))
-            )
-    missing = [path for path in relative_paths[:2] if not (target / path).is_file()]
-    if missing:
-        raise AwsError(f"site is not assembled: missing {', '.join(map(str, missing))}")
-
-    frontend_name = identity.resource_name("prod-frontend")
-    response = aws.call_json([
-        "ec2", "describe-instances", "--filters",
-        f"Name=tag:Name,Values={frontend_name}",
-        f"Name=tag:project,Values={identity.project}",
-        f"Name=tag:billing-tag1,Values={identity.owner}",
-    ])
-    instances = [
-        instance
-        for reservation in (response.get("Reservations") or [])
-        for instance in (reservation.get("Instances") or [])
-        if str((instance.get("State") or {}).get("Name") or "") == "running"
-    ]
-    if len(instances) != 1:
-        raise AwsError(
-            f"expected one running frontend named {frontend_name!r}, found {len(instances)}"
-        )
-    instance = instances[0]
-    public_ip = str(instance.get("PublicIpAddress") or "")
-    security_groups = instance.get("SecurityGroups") or []
-    if not public_ip or len(security_groups) != 1:
-        raise AwsError(
-            f"frontend {frontend_name!r} needs one security group and a public IPv4 address"
-        )
-    group_id = str(security_groups[0].get("GroupId") or "")
-    cidr = detect_caller_cidr(ssh_cidr, http_getter=http_getter)
-
-    rules = aws.call_json([
-        "ec2", "describe-security-group-rules", "--filters",
-        f"Name=group-id,Values={group_id}",
-    ]).get("SecurityGroupRules") or []
-    existing_rule = next((
-        rule for rule in rules
-        if not rule.get("IsEgress")
-        and str(rule.get("IpProtocol") or "") == "tcp"
-        and rule.get("FromPort") == 22
-        and rule.get("ToPort") == 22
-        and str(rule.get("CidrIpv4") or "") == cidr
-    ), None)
-    created_rule_id = ""
-    filelist_path: Path | None = None
-    try:
-        if existing_rule is None:
-            created = aws.call_json([
-                "ec2", "authorize-security-group-ingress",
-                "--group-id", group_id,
-                "--protocol", "tcp",
-                "--port", "22",
-                "--cidr", cidr,
-                "--tag-specifications",
-                tag_spec(
-                    "security-group-rule",
-                    "branchbench-prod-frontend",
-                    identity,
-                    identity.resource_name("prod-frontend-ssh"),
-                    phase="prod",
-                ),
-            ])
-            created_rules = created.get("SecurityGroupRules") or []
-            created_rule_id = str((created_rules[0] if created_rules else {}).get("SecurityGroupRuleId") or "")
-            if not created_rule_id:
-                raise AwsError("AWS did not return the temporary frontend SSH rule ID")
-
-        runs_dir.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(prefix="prod-frontend-files-", dir=runs_dir)
-        filelist_path = Path(temp_name)
-        with os.fdopen(fd, "w", encoding="utf-8") as filelist:
-            for path in relative_paths:
-                filelist.write(f"{path.as_posix()}\n")
-
-        ssh_opts = [
-            "-o", "BatchMode=yes",
-            "-o", "StrictHostKeyChecking=accept-new",
-            "-o", "ConnectTimeout=15",
-            "-o", "ConnectionAttempts=10",
-        ]
-        ssh_target = f"actions@{public_ip}"
-        if cmd_runner(["ssh", *ssh_opts, ssh_target, "test -w /var/www/html"]).returncode != 0:
-            raise AwsError(
-                "cannot SSH to the frontend or /var/www/html is not writable; "
-                "authorize the maintainer's public key for the frontend actions account"
-            )
-        ssh_rsh = f"ssh {' '.join(shlex.quote(option) for option in ssh_opts)}"
-        sync = [
-            "rsync", "-az",
-            f"--files-from={filelist_path}",
-            "-e", ssh_rsh,
-            f"{target}/",
-            f"{ssh_target}:/var/www/html/",
-        ]
-        if cmd_runner(sync).returncode != 0:
-            raise AwsError(f"failed to publish site data to {ssh_target}:/var/www/html/")
-        print(f"site data published to http://{public_ip}/", flush=True)
-    finally:
-        if filelist_path is not None:
-            filelist_path.unlink(missing_ok=True)
-        if created_rule_id:
-            aws.call_text([
-                "ec2", "revoke-security-group-ingress",
-                "--group-id", group_id,
-                "--security-group-rule-ids", created_rule_id,
-            ])
-
-
 def write_sync_filelist(runs_dir: Path, stack: str, root: Path = ROOT) -> Path:
     """Write an explicit allowlist of git-tracked regular files and safe git object/ref regular files (never untracked files or .git/config)."""
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -3188,7 +3059,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     dep = sub.add_parser("deploy-site", parents=[common], help="Assemble and publish the standalone leaderboard archive")
     dep.add_argument("--bucket", default="", help="Override target S3 bucket name")
-    dep.add_argument("--ssh-cidr", default="", help="Temporary frontend SSH IPv4 CIDR (default: auto-detect caller /32)")
 
     sub.add_parser("status", parents=[common], help="Inspect active AWS resources and local state for a stack")
 
@@ -3263,11 +3133,6 @@ def main(argv: list[str] | None = None) -> int:
                 stack=args.stack,
                 phase=args.phase,
                 bucket=args.bucket,
-            )
-            publish_frontend(
-                aws=aws,
-                identity=identity,
-                ssh_cidr=args.ssh_cidr,
             )
             return 0
         if args.command == "status":
