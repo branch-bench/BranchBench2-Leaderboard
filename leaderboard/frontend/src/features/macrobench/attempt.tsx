@@ -32,7 +32,9 @@ const scalar = (value: unknown): string =>
     ? ''
     : typeof value === 'object'
       ? JSON.stringify(value)
-      : String(value);
+      : typeof value === 'number'
+        ? fixed(value)
+        : String(value);
 const timeOf = (value: unknown) =>
   duration(value) ? seconds(value) : 'Not recorded';
 const workerTimeOf = (value: unknown) =>
@@ -381,12 +383,9 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
             )}
         {evidence.metrics !== null && typeof evidence.metrics === 'object' && (
           <Meta
-            items={Object.entries(record(evidence.metrics))
-              .filter(([, value]) => typeof value !== 'object')
-              .map(([key, value]) => [
-                key,
-                typeof value === 'number' ? Number(value.toFixed(4)) : value,
-              ])}
+            items={Object.entries(record(evidence.metrics)).filter(
+              ([, value]) => typeof value !== 'object',
+            )}
           />
         )}
       </Disclosure>
@@ -559,7 +558,7 @@ export function AttemptBody({ attempt }: { attempt: Attempt }) {
             [
               'Runtime cap',
               child
-                ? `${child.deadline_sec}s${ENDINGS[child.ended] ? `, ${ENDINGS[child.ended]}` : ''}`
+                ? `${seconds(child.deadline_sec)}${ENDINGS[child.ended] ? `, ${ENDINGS[child.ended]}` : ''}`
                 : null,
             ],
             ['Launch error', child?.error],

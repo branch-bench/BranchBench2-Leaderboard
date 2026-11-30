@@ -9,7 +9,7 @@ import {
 } from '../../components/evidence-drawer';
 import { MetaGrid } from '../../components/meta';
 import { OutcomeStatus } from '../../components/status';
-import { branchModeLabel } from '../../domain/format';
+import { branchModeLabel, fmt } from '../../domain/format';
 import type { VerbPoint } from '../macrobench/types';
 import {
   conditionText,
@@ -33,10 +33,6 @@ import {
 } from './model';
 import { isBatchAxis } from './operations';
 import { statisticOf, type Statistic } from './stats';
-
-const number = new Intl.NumberFormat('en-US', {
-  maximumFractionDigits: 3,
-});
 
 function TimedRuns({
   point,
@@ -130,7 +126,7 @@ export function BranchEvidencePanel({
           ['Failed runs', failedRuns(point)],
           [
             'Clients',
-            batch ? `${number.format(measurement.value)}, one per branch` : '1',
+            batch ? `${fmt(measurement.value)}, one per branch` : '1',
           ],
           ['Median storage overhead', storageText(storageMedian)],
           [

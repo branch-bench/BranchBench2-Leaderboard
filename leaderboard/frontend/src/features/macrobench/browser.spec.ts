@@ -130,7 +130,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(panel.locator('.facts')).toContainText(
     'Wall-clock elapsed, partial',
   );
-  await expect(panel.locator('.facts')).toContainText('73.500 s');
+  await expect(panel.locator('.facts')).toContainText('73.5 s');
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
@@ -139,7 +139,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   const result = panel.locator('.compact-result');
   await expect(result).toContainText('Not ranked');
   await expect(result).toContainText('Deadline reached');
-  await expect(result).toContainText('Partial elapsed 73.500s, not a full run');
+  await expect(result).toContainText('Partial elapsed 73.5s, not a full run');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
@@ -604,7 +604,7 @@ test('phone ranking shows elapsed seconds and recorded evidence', async ({
   await expect(page.locator('#host-note')).toHaveClass(/sr-only/);
   const row = page.locator('.rank-t tbody tr').first(),
     seconds = row.locator('td.num').first();
-  await expect(seconds).toHaveText('38.400');
+  await expect(seconds).toHaveText('38.4');
   const box = (await seconds.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   await expect(page.locator('#ranking-view .ops-t')).toHaveCount(0);
@@ -1010,10 +1010,10 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     page.getByRole('heading', { name: 'Imported engine runs' }),
   ).toHaveCount(0);
   const dolt = table.getByRole('button', {
-    name: /Dolt, Operations agent: 550\.250 seconds/,
+    name: /Dolt, Operations agent: 550\.25 seconds/,
   });
   const doltgres = table.getByRole('button', {
-    name: /Doltgres, Operations agent: 310\.250 seconds/,
+    name: /Doltgres, Operations agent: 310\.25 seconds/,
   });
   const failed = table.getByRole('button', {
     name: /Neon, Operations agent: Failed/,
@@ -1073,8 +1073,8 @@ test('uses the production timetable and color scale for the local BB2 archive', 
     page.locator('#hardware-controls [role="combobox"]'),
   ).toContainText('BB2 archive');
   await page.locator('#workflow-ops_agent').click();
-  await expect(page.locator('#workflow-results')).toContainText('550.250s');
-  await expect(page.locator('#workflow-results')).toContainText('310.250s');
+  await expect(page.locator('#workflow-results')).toContainText('550.25s');
+  await expect(page.locator('#workflow-results')).toContainText('310.25s');
   await expect(page.locator('#workflow-results')).toContainText(
     'BB2 archive macro_20261110',
   );
@@ -1176,7 +1176,7 @@ test('work-counter-flagged S5 attempt still ranks by Table 5 correctness while s
   const s5Cell = page
     .locator('#macro-table button.cell[id$="-ops_agent"]')
     .first();
-  await expect(s5Cell).toHaveText('42.500');
+  await expect(s5Cell).toHaveText('42.5');
   await expect(s5Cell.locator('..')).toHaveClass(/\bh[1-5]\b/);
   await s5Cell.click();
   const panel = page.locator('.ev-drawer');
@@ -1317,12 +1317,12 @@ test('different versions of the same system appear as separate rows with distinc
   await page.locator('#cell-dg150001-rl_env').click();
   const drawer = page.locator('dialog.ev-drawer');
   await expect(drawer.locator('#ev-title')).toHaveText('Doltgres v1.5.0');
-  await expect(drawer.locator('.reading')).toContainText('21.250');
+  await expect(drawer.locator('.reading')).toContainText('21.25');
   await page.keyboard.press('Escape');
 
   await page.locator('#cell-dg140001-rl_env').click();
   await expect(drawer.locator('#ev-title')).toHaveText('Doltgres v1.4.0');
-  await expect(drawer.locator('.reading')).toContainText('44.500');
+  await expect(drawer.locator('.reading')).toContainText('44.5');
   await page.keyboard.press('Escape');
 
   // Rank chart and Figure 5 distinguish both Doltgres versions.

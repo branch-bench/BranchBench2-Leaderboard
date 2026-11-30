@@ -11,7 +11,7 @@ import { Heatmap } from '../../components/heatmap';
 import { Ramp } from '../../components/marks';
 import { MetaGrid } from '../../components/meta';
 import { OutcomeMark, OutcomeStatus } from '../../components/status';
-import { fmt, shortVersion, systemLabel } from '../../domain/format';
+import { fixed, fmt, shortVersion, systemLabel } from '../../domain/format';
 import {
   DATA_OPERATIONS,
   dataLatency,
@@ -33,7 +33,6 @@ import { count, latencyParts, latencyText, storageText } from './format';
 import { MatrixCell, SystemHead } from './matrix-cell';
 import { STATISTICS, statisticOf, type Statistic } from './stats';
 
-const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 const rate = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 
 const DATAOPS_EXECUTION_MODE =
@@ -139,7 +138,7 @@ export function DataOpsEvidencePanel({
               : 'Timed interval, with storage readings',
             point.interval_sec === null
               ? 'Not recorded'
-              : `${number.format(point.interval_sec)} s`,
+              : `${fixed(point.interval_sec)} s`,
           ],
           [
             'Throughput',

@@ -5,6 +5,7 @@ import { OutcomeChip } from '../../components/status';
 import type { EvidenceView, MacroEvidence } from '../../data/types';
 import {
   branchModeLabel,
+  fixed,
   gib,
   ordinal,
   PROFILE_LABELS,
@@ -57,7 +58,7 @@ export function CampaignDetails({
     ['Platform', campaign.platform],
     ['CPU', campaign.environment?.cpu ?? 'unknown'],
     ['Logical CPUs', campaign.environment?.cpus ?? 'unknown'],
-    ['Memory', gib(campaign.environment?.memory_bytes, 1) ?? 'unknown'],
+    ['Memory', gib(campaign.environment?.memory_bytes) ?? 'unknown'],
     ['Started', campaign.started],
     ['Finished', campaign.finished],
     ['Execution mode', branchModeLabel(campaign.native_only)],
@@ -65,7 +66,7 @@ export function CampaignDetails({
   ];
   const verdict =
       rank && time !== null
-        ? `${ordinal(rank)} of ${stats.timed.length} by ${name}: ${seconds(time)}${stats.timed.length === 1 ? ', the only completed time in this comparison' : time === stats.fastest ? ', the fastest' : stats.fastest !== null && stats.fastest > 0 ? `, ×${(time / stats.fastest).toFixed(2)} the fastest` : ''}.`
+        ? `${ordinal(rank)} of ${stats.timed.length} by ${name}: ${seconds(time)}${stats.timed.length === 1 ? ', the only completed time in this comparison' : time === stats.fastest ? ', the fastest' : stats.fastest !== null && stats.fastest > 0 ? `, ×${fixed(time / stats.fastest)} the fastest` : ''}.`
         : `Not ranked by ${name}: ${outcomeLabel(attempt)}${attempt.outcome.reasons[0] ? `, ${attempt.outcome.reasons[0]}` : ''}.`,
     selectedDetails = (
       <>

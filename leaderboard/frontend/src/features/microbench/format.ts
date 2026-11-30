@@ -1,16 +1,16 @@
-const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+import { fixed, fmt } from '../../domain/format';
+
 const bytesNumber = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 1,
 });
-const tickNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 /** A latency split into its figure and unit, or null when there is no latency to show. */
 export const latencyParts = (seconds: number | null | undefined) =>
   seconds === null || seconds === undefined
     ? null
     : seconds < 1
-      ? { value: number.format(seconds * 1000), unit: 'ms' }
-      : { value: number.format(seconds), unit: 's' };
+      ? { value: fixed(seconds * 1000), unit: 'ms' }
+      : { value: fixed(seconds), unit: 's' };
 
 export const latencyText = (
   seconds: number | null | undefined,
@@ -41,8 +41,7 @@ export const storageText = (bytes: number | null | undefined) => {
 export const conditionValue = (
   axis: { readonly name: string },
   value: number,
-) =>
-  axis.name === 'scale' ? `W = ${number.format(value)}` : number.format(value);
+) => (axis.name === 'scale' ? `W = ${fmt(value)}` : fmt(value));
 
 /** Compact condition endpoint for figure headings (for example, "10k" or "8"). */
 export const compactConditionValue = (
@@ -51,7 +50,7 @@ export const compactConditionValue = (
 ) => {
   if (Number.isInteger(value) && value >= 1_000 && value % 1_000 === 0)
     return `${value / 1_000}k`;
-  return number.format(value);
+  return fmt(value);
 };
 
 /** Compact binary byte label for chart axes (for example, "−64 MB", "0", "4 KB", "4 MB"). */
@@ -67,14 +66,12 @@ export const axisBytesText = (bytes: number): string => {
         : size >= 2 ** 10
           ? [size / 2 ** 10, 'KB']
           : [size, 'B'];
-  return `${sign}${tickNumber.format(value)} ${unit}`;
+  return `${sign}${fmt(value)} ${unit}`;
 };
 
 /** Compact latency label for chart axes (for example, "1 ms", "10 ms", "1 s"). */
 export const axisLatencyText = (seconds: number): string =>
-  seconds < 1
-    ? `${tickNumber.format(seconds * 1000)} ms`
-    : `${tickNumber.format(seconds)} s`;
+  seconds < 1 ? `${fixed(seconds * 1000)} ms` : `${fixed(seconds)} s`;
 
 export const count = (n: number, one: string, many = `${one}s`) =>
-  `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+  `${fmt(n)} ${n === 1 ? one : many}`;

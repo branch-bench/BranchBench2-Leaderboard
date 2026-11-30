@@ -240,7 +240,7 @@ export function formatAxisTick(value: number): string {
 export function formatLiveMs(ms: number): string {
   if (ms >= 100) return `${Math.round(ms)} ms`;
   if (ms >= 10) return `${Number(ms.toFixed(1))} ms`;
-  return `${Number(ms.toFixed(2))} ms`;
+  return `${fixed(ms)} ms`;
 }
 
 /** What one bar says below the system and scenario: its value, or why it has none. */

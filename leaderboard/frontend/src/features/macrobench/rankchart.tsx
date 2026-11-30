@@ -218,7 +218,7 @@ function DotTip<Row extends TimetableRow>({
       {capitalize(ordinal(stats.rank.get(row) ?? 0))} of {stats.timed.length} in{' '}
       {fixed(time)} s
       {low !== null && low > 0
-        ? `, ×${(time / low).toFixed(2)} the fastest.`
+        ? `, ×${fixed(time / low)} the fastest.`
         : time <= 0
           ? ', fastest (ratio undefined at 0.00 s).'
           : ', ratio undefined (fastest recorded at 0.00 s).'}
@@ -566,7 +566,7 @@ export function RankChart<Row extends TimetableRow>({
                         : mode === 'rank'
                           ? fixed(time)
                           : low !== null && low > 0
-                            ? `×${(time / low).toFixed(2)}`
+                            ? `×${fixed(time / low)}`
                             : time <= 0
                               ? '×1.00'
                               : '—'}

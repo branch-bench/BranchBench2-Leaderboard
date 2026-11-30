@@ -529,7 +529,7 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
   const skewed = singleCell('Point update');
   await expect(skewed).toContainText('2.25 ms');
   await page.getByRole('button', { name: 'Mean', exact: true }).click();
-  await expect(skewed).toContainText('4.223 ms');
+  await expect(skewed).toContainText('4.22 ms');
   expect(
     (await new AxeBuilder({ page }).include('#data-operations').analyze())
       .violations,

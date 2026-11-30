@@ -1,6 +1,7 @@
 /** Numeric, byte, and name formatting shared across suites. */
 
-export const fmt = (n: number) => n.toLocaleString('en-US');
+export const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+  .format;
 export const plural = (n: number, word: string, many = `${word}s`) =>
   `${fmt(n)} ${n === 1 ? word : many}`;
 export const ordinal = (n: number) =>
@@ -13,21 +14,24 @@ export const branchModeLabel = (nativeOnly: unknown) =>
     : nativeOnly === false
       ? 'Simulation enabled'
       : 'Not recorded';
-/** A time in seconds with three to six decimals and no unit, as the Microbench tables print it. */
-export const figure = (value: number) =>
-  value.toLocaleString('en-US', {
-    minimumFractionDigits: 3,
-    maximumFractionDigits: 6,
-    useGrouping: false,
-  });
+const decimal = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+/** Format a measurement in its stated unit without turning a small nonzero reading into zero. */
+export function fixed(value: number): string {
+  if (value === 0) return '0';
+  if (Math.abs(value) < 0.005) return value > 0 ? '<0.01' : '>−0.01';
+  return decimal.format(value);
+}
 export const seconds = (value: number | null) =>
-  value === null ? 'Failed' : `${figure(value)}s`;
-/** A time in seconds to three decimals, without a unit, as the timetables print it. */
-export const fixed = (value: number, digits = 3) => value.toFixed(digits);
+  value === null ? 'Failed' : `${fixed(value)}s`;
 export const presetLabel = (preset: string) =>
   preset === 'full' ? 'Full' : preset === 'mini' ? 'Quick (mini)' : preset;
-export const gib = (bytes: number | undefined, digits = 1) =>
-  typeof bytes === 'number' ? `${(bytes / 2 ** 30).toFixed(digits)} GiB` : null;
+export const gib = (bytes: number | undefined) =>
+  typeof bytes === 'number'
+    ? `${Number((bytes / 2 ** 30).toFixed(1))} GiB`
+    : null;
 export function formatBytes(bytes: number | null | undefined): string | null {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes)) return null;
   const sign = bytes < 0 ? '−' : '';

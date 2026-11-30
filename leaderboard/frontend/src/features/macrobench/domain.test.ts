@@ -1,5 +1,5 @@
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
-import { branchModeLabel, formatBytes } from '../../domain/format';
+import { branchModeLabel, fixed, formatBytes } from '../../domain/format';
 import { describe, expect, it } from 'vitest';
 import {
   analysisWorkerTime,
@@ -99,6 +99,31 @@ describe('macro outcomes and ranks', () => {
       summaryDiagram: null,
       diagram: null,
     });
+  });
+  it('rounds the display to at most two places without creating rank ties', () => {
+    expect([0, 0.004, -0.004, 0.005, 1.005, 42.5, 42].map(fixed)).toEqual([
+      '0',
+      '<0.01',
+      '>−0.01',
+      '0.01',
+      '1.01',
+      '42.5',
+      '42',
+    ]);
+    const rows = [2.001, 2.004].map((value) =>
+      campaign(
+        String(value),
+        attempt({
+          outcome: { status: 'verified', reasons: [], completion_sec: value },
+        }),
+      ),
+    );
+    const stats = groupStats(rows, 'rl_env');
+    expect(rows.map((row) => fixed(completion(row, 'rl_env')!))).toEqual([
+      '2',
+      '2',
+    ]);
+    expect(rows.map((row) => stats.rank.get(row))).toEqual([1, 2]);
   });
   it('ranks only verified completion times and preserves competition ties', () => {
     const fast = campaign(
