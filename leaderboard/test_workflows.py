@@ -8,10 +8,12 @@ stand-in aws, uv and curl commands."""
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import tomllib
@@ -126,6 +128,7 @@ class Roles(unittest.TestCase):
         reader, publisher = workflow.split("\n  read-progress:\n", 1)[1].split("\n  publish-progress:\n", 1)
         self.assertIn("needs: [import, publish]\n    if: ${{ !cancelled() }}", reader)
         self.assertIn("if: ${{ !cancelled() && needs['read-progress'].result == 'success' }}", publisher.split("\n  publish:\n")[0])
+        self.assertIn("needs: publish-progress\n    if: ${{ !cancelled() && needs['publish-progress'].result == 'success' }}", publisher)
 
     def test_the_ui_deploy_builds_on_the_controller_and_only_copies_on_the_frontend_host(self) -> None:
         workflow = (WORKFLOWS / "prod-frontend.yml").read_text()
@@ -215,6 +218,57 @@ echo changed=true >> "$GITHUB_OUTPUT"
         result = self.shell(self.script, **self.environment, FAKE_AWS_FAILS="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.seen.exists())
+        self.assertFalse(self.output.exists())
+
+
+class PagesStep(Scratch):
+    def setUp(self) -> None:
+        super().setUp()
+        workflow = (WORKFLOWS / "import-results.yml").read_text()
+        self.file_list = step_script(workflow, "List the public files for GitHub Pages")
+        self.site = self.root / "nginx"
+        self.stage = step_script(workflow, "Stage the public nginx files for GitHub Pages").replace(
+            "/var/www/html", shlex.quote(str(self.site)))
+        self.stub("uv", f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -\n")
+        self.output = self.root / "output"
+        self.env = {"SITE_URL": str(self.site), "RUNNER_TEMP": str(self.root),
+                    "GITHUB_OUTPUT": str(self.output), "PYTHONPATH": str(ROOT)}
+        self.public = {name: name for name in site.PAGES["prod"]}
+        self.public.update({"progress.json": "current report", VERBS: "micro", CAMPAIGN: "macro", RECORD: "attempt"})
+        write(self.site, {**self.public, "run.html": "local UI", "dolt/verbs/20261111/bb_00000009.json": "retired"})
+        verbs = [{"source": VERBS}]
+        campaigns = [{"source": CAMPAIGN, "attempts": {"s1": {"source": RECORD}}}]
+        self.indexes = {
+            "data.js": f"const verbs = {json.dumps(verbs)};\n",
+            "macro-data.js": f"const macroCampaigns = {json.dumps(campaigns)};\n",
+        }
+        write(self.site / "_data" / "current", self.indexes)
+        for name in self.indexes:
+            (self.site / name).symlink_to(Path("_data/current") / name)
+        (self.root / "benchmark-progress").mkdir()
+
+    def stage_files(self) -> subprocess.CompletedProcess:
+        shutil.copyfile(self.root / "pages-files.txt", self.root / "benchmark-progress" / "pages-files.txt")
+        return self.shell(self.stage, **self.env)
+
+    def test_snapshot_contains_only_served_ui_indexes_progress_and_linked_records(self) -> None:
+        listing = self.shell(self.file_list, **self.env)
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        staged = self.stage_files()
+        self.assertEqual(staged.returncode, 0, staged.stderr)
+        folder = Path(self.output.read_text().strip().removeprefix("path="))
+        self.assertEqual(tree(folder), {**self.public, **self.indexes})
+        self.assertFalse(any(path.is_symlink() for path in folder.rglob("*")))
+
+        self.output.unlink()
+        (self.site / RECORD).unlink()
+        self.assertNotEqual(self.stage_files().returncode, 0)
+        self.assertFalse(self.output.exists(), "a missing linked attempt must not produce a Pages artifact")
+
+    def test_an_invalid_index_cannot_publish_an_unrelated_file(self) -> None:
+        (self.site / "data.js").write_text('const verbs = [{"source":"run.html"}];\n')
+        self.assertNotEqual(self.shell(self.file_list, **self.env).returncode, 0)
+        self.assertNotEqual(self.stage_files().returncode, 0)
         self.assertFalse(self.output.exists())
 
 

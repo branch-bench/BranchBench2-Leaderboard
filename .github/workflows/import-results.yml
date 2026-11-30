@@ -88,11 +88,32 @@ jobs:
             --runs "$HOME/.branchbench/submit-runs" --state "$HOME/.branchbench/import-results" \
             --live "$SITE_URL" --out "$RUNNER_TEMP/progress.json"
 
-      - name: Hand the progress file to nginx
+      - name: List the public files for GitHub Pages
+        # An unreadable index must not prevent nginx from receiving the progress report.
+        continue-on-error: true
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          uv run --frozen --no-dev python - > "$RUNNER_TEMP/pages-files.txt" <<'PY'
+          import os
+          from leaderboard import import_results, site
+
+          indexes = {name: import_results.read_live(os.environ["SITE_URL"], name) for name in import_results.INDEXES}
+          if not all(indexes.values()):
+              raise SystemExit("An nginx leaderboard index is missing or empty.")
+          records = import_results.linked_records(indexes)
+          if not all(import_results.FILE_RE.fullmatch(path) for path in records):
+              raise SystemExit("An nginx index links to a path outside the public record layout.")
+          print(*site.PAGES["prod"], *import_results.INDEXES, "progress.json", *sorted(records), sep="\n")
+          PY
+
+      - name: Hand the progress report and Pages file list to nginx
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-progress
-          path: ${{ runner.temp }}/progress.json
+          path: |
+            ${{ runner.temp }}/progress.json
+            ${{ runner.temp }}/pages-files.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -113,6 +134,39 @@ jobs:
         run: |
           install -m 644 "$RUNNER_TEMP/benchmark-progress/progress.json" /var/www/html/progress.json.next
           mv -f /var/www/html/progress.json.next /var/www/html/progress.json
+
+      - name: Stage the public nginx files for GitHub Pages
+        id: stage
+        run: |
+          set -euo pipefail
+          files="$RUNNER_TEMP/benchmark-progress/pages-files.txt"
+          if [ ! -s "$files" ]; then
+            echo "No Pages file list. The nginx progress report is already published." >&2
+            exit 1
+          fi
+          pages=$(mktemp -d "$RUNNER_TEMP/pages.XXXXXX")
+          tar -chf - -C /var/www/html -T "$files" | tar -xf - -C "$pages"
+          echo "path=$pages" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ steps.stage.outputs.path }}
+
+  deploy-pages:
+    needs: publish-progress
+    if: ${{ !cancelled() && needs['publish-progress'].result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the leaderboard and progress report
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   publish:
     needs: import
