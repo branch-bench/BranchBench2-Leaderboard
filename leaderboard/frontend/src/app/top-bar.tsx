@@ -16,7 +16,7 @@ function useSameHash() {
 }
 
 export function TopBar() {
-  const { bootstrap, state, hash } = useApp(),
+  const { bootstrap, state, hash, goHome } = useApp(),
     view = viewFor(hash),
     local = bootstrap.phase === 'local',
     sameHash = useSameHash(),
@@ -60,8 +60,19 @@ export function TopBar() {
       <div className="bar-in">
         <a
           className="brand"
-          href={board}
-          onClick={sameHash}
+          href="./"
+          onClick={(event) => {
+            if (
+              event.button === 0 &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              goHome();
+            }
+          }}
           aria-label="BranchBench2 home"
         >
           <svg viewBox="0 0 28 28" aria-hidden="true">

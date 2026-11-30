@@ -63,6 +63,15 @@ export const PROFILE_LABELS: Readonly<Record<string, string>> = {
   economic_single_vm: 'Economic single-VM',
   paper_separated_vms: 'Separate driver and server VMs',
 };
+/** Compact engine version for narrow table headers; full build/distro strings stay in the detail panel. */
+export function shortVersion(version: string): string {
+  const trimmed = version.trim();
+  if (!trimmed) return '';
+  const base = trimmed.replace(/\s*\(.*$/, '').trim();
+  const tagged = base.match(/[- ]v(\d[\w.-]*)$/i);
+  const core = tagged ? tagged[1] : base.replace(/^v(?=\d)/i, '');
+  return core || trimmed;
+}
 export const HOSTING: Readonly<Record<string, string>> = {
   no: 'Self-hosted',
   yes: 'Managed service',

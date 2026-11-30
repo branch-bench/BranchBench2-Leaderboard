@@ -335,10 +335,10 @@ test('the workflow diagram leads the panel and the table controls stay with the 
 }) => {
   await page.goto('/#agent-workflows');
   await expect(page.locator('#leaderboard-title')).toHaveText(
-    'BranchBench2 Leaderboard',
+    'Is your database really agent-ready?',
   );
   await expect(page.locator('#page-description')).toHaveText(
-    'BranchBench2 evaluates database branching across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',
+    'AI agents branch, rewind, and merge state at machine speed. BranchBench2 tests databases across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',
   );
   await expect(page.locator('#leaderboard-title')).toHaveCSS(
     'font-size',

@@ -45,6 +45,7 @@ export function CampaignDetails({
   const others =
     [...slots.values()].find((slot) => slot.includes(campaign)) ?? [];
   const provenance: readonly (readonly [string, unknown])[] = [
+    ['Version', campaign.version],
     ['Run ID', campaign.campaign_id],
     ['Comparison group', campaign.group],
     ['Run phase', campaign.phase],

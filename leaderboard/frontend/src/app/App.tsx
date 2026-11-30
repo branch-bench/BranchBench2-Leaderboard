@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { TipProvider } from '../components/tip';
 import type { Bootstrap, Evidence } from '../data/types';
 import {
@@ -84,11 +84,16 @@ function Shell() {
 
 export function App({ bootstrap }: { bootstrap: Bootstrap }) {
   const [evidence, setEvidence] = useState<Evidence | null>(null);
+  const closeEvidence = useCallback(() => setEvidence(null), []);
   return (
-    <AppProvider bootstrap={bootstrap} openEvidence={setEvidence}>
+    <AppProvider
+      bootstrap={bootstrap}
+      openEvidence={setEvidence}
+      closeEvidence={closeEvidence}
+    >
       <TipProvider>
         <Shell />
-        <EvidenceDialog evidence={evidence} onClose={() => setEvidence(null)} />
+        <EvidenceDialog evidence={evidence} onClose={closeEvidence} />
       </TipProvider>
     </AppProvider>
   );

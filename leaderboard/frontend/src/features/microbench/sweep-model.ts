@@ -1,4 +1,4 @@
-import { branchModeLabel } from '../../domain/format';
+import { branchModeLabel, shortVersion } from '../../domain/format';
 import {
   heatByGroup,
   valueCell,
@@ -55,7 +55,7 @@ export function sweepColumnHeads(
       key,
       system: record.system,
       meta: [
-        `v${record.version}`,
+        record.version ? `v${shortVersion(record.version)}` : null,
         showMachine ? record.machine : null,
         sharedProtocol === null ? count(record.reps, 'run') : null,
       ]

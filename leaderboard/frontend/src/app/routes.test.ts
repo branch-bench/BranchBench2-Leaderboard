@@ -5,6 +5,7 @@ import type {
   VerbRecord,
   WorkflowKey,
 } from '../features/macrobench/types';
+import { shortVersion } from '../domain/format';
 import { hostsFor } from '../domain/host';
 import { applyHash, boardHash, parseHash, routeHash, viewFor } from './routes';
 import { appReducer, initialState } from './state';
@@ -354,5 +355,29 @@ describe('state transitions', () => {
       ...reduce(older, { type: 'run', slot, campaign: 'newest' }).macro
         .campaign,
     ]).toEqual([]);
+  });
+
+  it('resets suite, search, and filters back to the main page on home', () => {
+    const away = applyHash(
+      initial,
+      '#microbench?op=branch&q=Alpha&mode=native',
+      bootstrap,
+    );
+    expect(away.suite).toBe('micro');
+    expect(away.micro.search).toBe('Alpha');
+    expect(reduce(away, { type: 'home' })).toEqual(initialState(bootstrap));
+  });
+
+  it('formats compact engine versions for narrow table cells', () => {
+    expect(shortVersion('0.2.0a1 (pg 18.7 (Ubuntu 18.7-1.pgdg24.04+5))')).toBe(
+      '0.2.0a1',
+    );
+    expect(shortVersion('18.7 (Ubuntu 18.7-1.pgdg24.04+5)')).toBe('18.7');
+    expect(shortVersion('1.4.0')).toBe('1.4.0');
+    expect(shortVersion('2.4.2')).toBe('2.4.2');
+    expect(shortVersion('8.0.30-MatrixOne-v4.2.5')).toBe('4.2.5');
+    expect(shortVersion('5.7.25-OceanBase seekdb-v1.4.1.0')).toBe('1.4.1.0');
+    expect(shortVersion('v2.0')).toBe('2.0');
+    expect(shortVersion('')).toBe('');
   });
 });

@@ -24,9 +24,12 @@ export interface AppContextValue {
   readonly state: AppState;
   /** The location hash, which names the view. */
   readonly hash: string;
+  /** Increments on explicit Home navigation so views reset local panel state too. */
+  readonly homeCount: number;
   /** Applies a reader's change and writes its URL once React commits it. */
   readonly dispatch: (action: AppAction) => void;
   readonly navigate: (hash: string) => void;
+  readonly goHome: () => void;
   readonly openEvidence: (evidence: Evidence) => void;
 }
 const AppContext = createContext<AppContextValue | null>(null);
@@ -43,16 +46,19 @@ export function AppProvider({
   bootstrap,
   children,
   openEvidence,
+  closeEvidence,
 }: {
   bootstrap: Bootstrap;
   children: ReactNode;
   openEvidence: (evidence: Evidence) => void;
+  closeEvidence: () => void;
 }) {
   const reducer = useMemo(() => appReducer(bootstrap), [bootstrap]);
   const [state, apply] = useReducer(reducer, bootstrap, (bootstrap) =>
     applyHash(initialState(bootstrap), location.hash, bootstrap),
   );
   const [hash, setHash] = useState(location.hash);
+  const [homeCount, setHomeCount] = useState(0);
   const writeRequested = useRef(false),
     titleRequested = useRef(false);
   const dispatch = useCallback((action: AppAction) => {
@@ -73,7 +79,8 @@ export function AppProvider({
     const changed = () => {
       const next = location.hash;
       writeRequested.current = false;
-      apply({ type: 'route', hash: next });
+      if (next) apply({ type: 'route', hash: next });
+      else apply({ type: 'home' });
       setHash(next);
       titleRequested.current = true;
       window.scrollTo({ top: 0 });
@@ -95,9 +102,41 @@ export function AppProvider({
       if (viewFor(next) !== 'leaderboard') window.scrollTo({ top: 0 });
     }
   }, []);
+  /** Always returns to the main landing page at `/` with default state. */
+  const goHome = useCallback(() => {
+    writeRequested.current = false;
+    closeEvidence();
+    apply({ type: 'home' });
+    setHomeCount((count) => count + 1);
+    if (location.hash) {
+      history.pushState(null, '', `${location.pathname}${location.search}`);
+    }
+    setHash('');
+    titleRequested.current = true;
+    window.scrollTo({ top: 0 });
+    focusTitle();
+  }, [closeEvidence]);
   const value = useMemo(
-    () => ({ bootstrap, state, hash, dispatch, navigate, openEvidence }),
-    [bootstrap, state, hash, dispatch, navigate, openEvidence],
+    () => ({
+      bootstrap,
+      state,
+      hash,
+      homeCount,
+      dispatch,
+      navigate,
+      goHome,
+      openEvidence,
+    }),
+    [
+      bootstrap,
+      state,
+      hash,
+      homeCount,
+      dispatch,
+      navigate,
+      goHome,
+      openEvidence,
+    ],
   );
   return <AppContext value={value}>{children}</AppContext>;
 }

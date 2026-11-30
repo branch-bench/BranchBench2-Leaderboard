@@ -1,5 +1,5 @@
 import type { PublishedRecord } from '../data/types';
-import { HOSTING } from '../domain/format';
+import { HOSTING, shortVersion } from '../domain/format';
 
 /** The system's name over its version and hosting, as each timetable row prints it. */
 export function SystemName({
@@ -11,13 +11,14 @@ export function SystemName({
   name?: string;
 }) {
   const hosting = HOSTING[row.hosted];
+  const version = row.version ? shortVersion(row.version) : '';
   return (
     <>
       <span className="nm">{name}</span>{' '}
       <span className="meta">
-        {row.version ? (
+        {version ? (
           <>
-            v{row.version}
+            v{version}
             <span className="mh">, {hosting?.toLowerCase()}</span>
           </>
         ) : (

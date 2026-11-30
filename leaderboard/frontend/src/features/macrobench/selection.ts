@@ -13,7 +13,7 @@ export interface MacroSelection {
   readonly onHost: readonly MacroRecord[];
   /**
    * Every comparison on the host, the default first: a Prod comparison before an Alpha one, both before runs
-   * without a phase, and the largest first within each.
+   * without a phase, Simulation enabled before Native only, and the largest first within each.
    */
   readonly comparisons: readonly MacroGroup[];
   /** The comparison shown: the chosen one when the host has it, otherwise the default. */
@@ -46,6 +46,8 @@ export function macroSelection(
   const onHost = chosen.filter((campaign) => hostKey(campaign) === host);
   const groupRank = (group: MacroGroup) =>
     Math.min(...group.rows.map(phaseRank));
+  const modeRank = (group: MacroGroup) =>
+    group.rows.every((row) => row.native_only) ? 1 : 0;
   const comparisons = [
     ...groupsOf(
       onHost.map((campaign) => ({
@@ -53,7 +55,7 @@ export function macroSelection(
         group: macroComparisonKey(campaign),
       })),
     ),
-  ].sort((a, b) => groupRank(a) - groupRank(b));
+  ].sort((a, b) => groupRank(a) - groupRank(b) || modeRank(a) - modeRank(b));
   const defaultComparison = comparisons[0]?.group ?? '';
   const comparison = comparisons.some(
     (group) => group.group === macro.comparison,

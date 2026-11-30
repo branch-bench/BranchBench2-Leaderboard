@@ -170,6 +170,35 @@ describe('the comparison shown on load', () => {
     expect(alpha.comparisons).toHaveLength(4);
   });
 
+  it('prefers Simulation enabled over Native only within the same phase', () => {
+    const prodNative = (system: string, started: string) =>
+      campaign(
+        system,
+        'macro-1.4/prod/full/native-only/aws-prod-c8i.4xlarge-us-east-1',
+        started,
+        {
+          phase: 'prod',
+          preset: 'full',
+          native_only: true,
+          machine: 'aws-prod-c8i.4xlarge-us-east-1',
+          environment: prodHost,
+        },
+      );
+    const bootstrap = bootstrapOf([
+      currentProd('Chronos', '2026-11-30T04:00:00+00:00'),
+      currentProd('Dolt', '2026-11-30T05:00:00+00:00'),
+      // Native-only runs later and sorts alphabetically earlier ("native-only" < "simulation").
+      prodNative('Chronos', '2026-11-30T06:00:00+00:00'),
+      prodNative('Dolt', '2026-11-30T07:00:00+00:00'),
+    ]);
+    const selection = shown(bootstrap);
+    expect(selection.group.nativeOnly).toBe(false);
+    expect(selection.comparisons.map((group) => group.group)).toEqual([
+      'macro-1.4/prod/full/simulation/aws-prod-c8i.4xlarge-us-east-1:economic_single_vm:false',
+      'macro-1.4/prod/full/native-only/aws-prod-c8i.4xlarge-us-east-1:economic_single_vm:true',
+    ]);
+  });
+
   it('never ranks an Alpha run with a Prod run on one host', () => {
     const sameHost = { machine: 'shared', environment: prodHost };
     const bootstrap = bootstrapOf([

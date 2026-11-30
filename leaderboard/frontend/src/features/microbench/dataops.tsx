@@ -11,7 +11,7 @@ import { Heatmap } from '../../components/heatmap';
 import { Ramp } from '../../components/marks';
 import { MetaGrid } from '../../components/meta';
 import { OutcomeMark, OutcomeStatus } from '../../components/status';
-import { fmt } from '../../domain/format';
+import { fmt, shortVersion } from '../../domain/format';
 import {
   DATA_OPERATIONS,
   dataLatency,
@@ -377,7 +377,7 @@ export function DataOperations({
     key: record.source,
     head: (
       <SystemHead system={record.system}>
-        v{record.version}
+        v{shortVersion(record.version)}
         {columns.filter((other) => other.system === record.system).length > 1
           ? `, ${record.machine}, ${record.date}`
           : ''}

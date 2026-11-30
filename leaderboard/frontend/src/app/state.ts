@@ -75,6 +75,8 @@ export function initialState(bootstrap: Bootstrap): AppState {
 export type AppAction =
   /** A followed link or browser navigation replaced the hash. */
   | { readonly type: 'route'; readonly hash: string }
+  /** Return to the default landing view and clear filters, search, and overrides. */
+  | { readonly type: 'home' }
   | { readonly type: 'suite'; readonly suite: SuiteName }
   /** Another host starts from its own default comparison, newest runs and first pages. */
   | { readonly type: 'host'; readonly host: string }
@@ -129,6 +131,8 @@ export const appReducer =
     switch (action.type) {
       case 'route':
         return applyHash(state, action.hash, bootstrap);
+      case 'home':
+        return initialState(bootstrap);
       case 'suite':
         return { ...state, suite: action.suite };
       case 'host':

@@ -9,8 +9,8 @@ const HEADINGS = {
     'Progress counts finished measurements, including failures. It is not a time estimate.',
   ],
   leaderboard: [
-    'BranchBench2 Leaderboard',
-    'BranchBench2 evaluates database branching across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',
+    'Is your database really agent-ready?',
+    'AI agents branch, rewind, and merge state at machine speed. BranchBench2 tests databases across six end-to-end agent scenarios and eight branch operations, measuring wall-clock time, worker time, correctness, and storage.',
   ],
   workflows: [
     'Six scenarios',
