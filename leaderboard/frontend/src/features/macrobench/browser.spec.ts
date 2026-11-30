@@ -1237,6 +1237,13 @@ test('a newly published system is shown on load and the Runs selector reaches th
       .violations,
   ).toEqual([]);
 
+  await page.setViewportSize({ width: 320, height: 800 });
+  const field = page.locator('.table-tools > .select-field.host');
+  const fieldBox = (await field.boundingBox())!;
+  const controlBox = (await field.locator('.ts-control').boundingBox())!;
+  expect(fieldBox.height).toBeCloseTo(controlBox.height + 2, 0);
+  expect(fieldBox.x + fieldBox.width).toBeLessThanOrEqual(320);
+
   await runs.click();
   await page.getByRole('option', { name: /Dolt/ }).click();
   await expect(rows).toHaveCount(2);

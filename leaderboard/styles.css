@@ -1323,7 +1323,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
     .table-tools .table-caption { flex-basis: auto; }
     .table-tools .board-controls { width: 100%; }
     .table-tools .filter-bar { justify-content: flex-start; }
-    .select-field.host { width: 100%; }
+    .select-field.host { flex-basis: auto; width: 100%; }
     .select-field.host .ts-wrapper.benchmark-select.single .ts-control { line-height: 1.35; padding-block: var(--s-2); }
     .select-field.host .ts-control > .item { white-space: normal; overflow: visible; text-overflow: clip; }
     .wf-tabs { flex-wrap: nowrap; overflow-x: auto; }
