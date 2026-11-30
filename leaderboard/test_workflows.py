@@ -123,7 +123,7 @@ class Roles(unittest.TestCase):
         for source in ("leaderboard/frontend/src/app/App.tsx", "package-lock.json", ".github/workflows/prod-frontend.yml"):
             self.assertTrue(matches(source), source)
         for other in ("leaderboard/import_results.py", "leaderboard/build_macro.py", ".github/workflows/import-results.yml",
-                      "README.md", "leaderboard/dolt/macro/20261111/bb_00000001.json", "pyproject.toml"):
+                      "docs/README.md", "leaderboard/dolt/macro/20261111/bb_00000001.json", "pyproject.toml"):
             self.assertFalse(matches(other), other)
 
 

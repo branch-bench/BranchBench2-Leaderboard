@@ -162,7 +162,7 @@ describe('architecture and hardware documentation', () => {
   });
 
   it('distinguishes three run phases from two site deployments and documents the default workload', () => {
-    const product = read('../PRODUCT.md');
+    const product = read('../docs/PRODUCT.md');
     expect(product).toContain('There are three run phases.');
     expect(product).toContain(
       'Alpha and Prod publish to the same GitHub Pages site.',

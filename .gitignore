@@ -26,6 +26,8 @@ playwright-report/
 .playwright-mcp/
 
 # Local agent and design-tool scratch
+/*-PLAN.md
+/*-REVIEW.md
 .agents/
 .claude/
 .hallmark/
