@@ -35,13 +35,6 @@ export function SiteFooter() {
             <li>
               <a href={SOURCE}>Engine source</a>
             </li>
-            {bootstrap.phase === 'local' && (
-              <li>
-                <a id="doc-footer" href="architecture.html">
-                  Architecture
-                </a>
-              </li>
-            )}
             <li>
               <a href={DAPLAB}>DAPLab, Columbia University</a>
             </li>

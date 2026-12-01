@@ -25,7 +25,7 @@ export function MicroMethodology() {
   const localPhase = bootstrap.phase === 'local';
   return (
     <div id="micro-methodology">
-      <section className="paper-micro">
+      <section className="micro-guide">
         <h2>Microbenchmark</h2>
         <dl className="rule-list">
           <div>
@@ -132,7 +132,7 @@ export function MicroMethodology() {
       </section>
       {(bootstrap.dataOps.length > 0 ||
         bootstrap.dataOpsExcluded.length > 0) && (
-        <section className="paper-micro" id="dataops-methodology">
+        <section className="micro-guide" id="dataops-methodology">
           <h2>Point and range reads and updates</h2>
           <dl className="rule-list">
             <div>

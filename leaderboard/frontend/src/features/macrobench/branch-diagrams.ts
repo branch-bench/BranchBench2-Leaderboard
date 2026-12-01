@@ -55,8 +55,8 @@ const frame = (marks: readonly BranchMark[]): BranchSpec => ({
   marks,
 });
 
-/** Small vector instances of the six branch shapes in Figure 1. */
-export const PAPER_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> = {
+/** Small vector instances of the six scenario branch shapes. */
+export const BRANCH_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> = {
   rl_env: frame([
     path('M18 86L54 46', 0.02, 0.16),
     path('M18 86L54 126', 0.02, 0.16),
@@ -360,7 +360,7 @@ export const PAPER_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> = {
   ]),
 };
 
-/** Compact Figure 1 readings for the leaderboard. Repetition is collapsed with an ellipsis. */
+/** Compact scenario branch readings for the leaderboard. Repetition is collapsed with an ellipsis. */
 export const SUMMARY_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> =
   {
     rl_env: frame([
@@ -405,7 +405,7 @@ export const SUMMARY_DIAGRAMS: Readonly<Record<KnownWorkflowKey, BranchSpec>> =
       label(234, 85, 0.68, 'diff vs t_1', { variant: 'variable' }),
       label(248, 111, 0.84, 'after scoring'),
     ]),
-    context_mgmt: PAPER_DIAGRAMS.context_mgmt,
+    context_mgmt: BRANCH_DIAGRAMS.context_mgmt,
     multi_agent: frame([
       path('M20 90H340', 0.02, 0.86, { tone: 'main' }),
       path('M65 90L112 34H165', 0.14, 0.46),

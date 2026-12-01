@@ -149,17 +149,6 @@ export function MacroMethodology() {
               <dd>{STATUS_RULES.missing}</dd>
             </div>
           </dl>
-          {bootstrap.phase === 'local' && (
-            <p className="fine">
-              <a
-                className="text-link"
-                id="doc-macro"
-                href="architecture.html#what-we-test"
-              >
-                Suites and cohorts
-              </a>
-            </p>
-          )}
         </div>
       </details>
       {excluded.length > 0 && (

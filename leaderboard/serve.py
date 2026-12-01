@@ -9,7 +9,7 @@ All assemble the phase's site first (leaderboard.site), then serve only that
 directory. Production serves index.html, styles.css, the two data
 files, the page scripts and the published raw records.
 It has no wizard or launcher routes. Alpha serves the same pages with every validated
-record and no launcher routes. Local adds run.html, architecture.html and the launcher.
+record and no launcher routes. Local adds run.html and the launcher.
 """
 
 import argparse
@@ -30,7 +30,16 @@ from leaderboard.validate_macro import ATTEMPT_RE, CAMPAIGN_FILE_RE, PRESETS
 
 ROOT = BOARD.parent
 PYTHON = str(ROOT / ".venv/bin/python") if (ROOT / ".venv/bin/python").exists() else sys.executable
-STATIC = {phase: {"/", "/data.js", "/macro-data.js", *(f"/{rel}" for rel in site.PAGES[phase])} for phase in site.PHASES}
+STATIC = {
+    phase: {
+        "/",
+        "/data.js",
+        "/macro-data.js",
+        *(f"/{rel}" for rel in site.PAGES[phase]),
+        *(("/architecture.html",) if phase == "local" else ()),
+    }
+    for phase in site.PHASES
+}
 BUILD = ["-m", "leaderboard.site", "--phase", "local"]  # the wizard only runs in the local phase
 
 

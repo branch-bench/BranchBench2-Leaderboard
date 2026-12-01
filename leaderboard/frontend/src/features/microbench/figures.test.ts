@@ -54,7 +54,7 @@ const fullPaperGrid: readonly VerbAxis[] = [
     label: 'branches deleted at once',
     values: [1, 2, 4, 8, 16, 32],
   },
-  // Non-paper engine axis should never enter branch scaling charts.
+  // Non-canonical engine axis should never enter branch scaling charts.
   {
     verb: 'delete',
     name: 'live',
@@ -121,7 +121,7 @@ describe('Latency vs. storage overhead plots', () => {
     expect(matchOperationCondition('reset', 'commit:rows')).toBe('distance');
   });
 
-  it('uses exact paper series marker shapes including plus for SeekDB and cross for Neon', () => {
+  it('uses distinct series marker shapes including plus for SeekDB and cross for Neon', () => {
     const col = (system: string) => ({
       key: system,
       record: makeRecord({ system }),
@@ -492,8 +492,6 @@ describe('Concurrent branch deletion plot and shared latency scale', () => {
     expect(html).toContain('>Storage Overhead<');
     expect(html).toContain('Branches deleted at once (log)');
     expect(html).toContain('+4 KB');
-    expect(html).not.toContain('Figure 3');
-    expect(html).not.toContain('Figure 4');
     expect(html).not.toContain('Simulation enabled');
     expect(html).not.toContain('KiB');
 

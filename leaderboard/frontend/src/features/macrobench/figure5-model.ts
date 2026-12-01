@@ -282,7 +282,7 @@ export function figure5CellLabel(
   }
 }
 
-/** Builds the 18 independent (metric, scenario) panels for Paper Figure 5. */
+/** Builds the 18 independent (metric, scenario) panels for the performance breakdown chart. */
 export function figure5Panels(
   rows: readonly TimetableRow[],
 ): readonly Figure5Panel[] {

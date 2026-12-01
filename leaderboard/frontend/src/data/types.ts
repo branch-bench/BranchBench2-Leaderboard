@@ -58,7 +58,7 @@ export interface Bootstrap {
     readonly values: readonly number[];
   }[];
   readonly verbsExcluded: readonly ExcludedRecord[];
-  /** The point and range data-operation records, an extension lane beside the paper's branch operations. */
+  /** The point and range data-operation records, an extension lane beside the eight branch operations. */
   readonly dataOps: readonly DataOpsRecord[];
   readonly dataOpsExcluded: readonly ExcludedRecord[];
   readonly macroSuite: {

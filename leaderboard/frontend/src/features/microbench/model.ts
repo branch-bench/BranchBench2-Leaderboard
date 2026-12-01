@@ -71,7 +71,7 @@ export const branchProtocolKey = (
 
 const POINT_ID = /^([a-z_]+):([a-z_]+)=(-?(?:\d+(?:\.\d+)?|\.\d+))$/;
 
-/** Filter an engine grid down to the exact 21 paper branch axes (excluding `delete:live` and `control`). */
+/** Filter an engine grid down to the exact 21 canonical branch axes (excluding `delete:live` and `control`). */
 export const paperAxes = <
   T extends { readonly verb: string; readonly name: string },
 >(
@@ -119,7 +119,7 @@ export function axisFilterOptions(
   return [...seen.entries()].map(([name, label]) => ({ name, label }));
 }
 
-/** Filter paper branch axes by operation and condition axis name. */
+/** Filter branch axes by operation and condition axis name. */
 export function filterGridAxes(
   grid: readonly VerbAxis[],
   operation: BranchOperation | 'all',
@@ -254,8 +254,8 @@ const newer = (left: Measurement, right: Measurement) =>
   );
 
 /**
- * Measurements for the paper's 21 branch axes (20 single-client pairs plus Figure 4's `delete:parallel`).
- * Non-paper engine points (`delete:live`, `control`) are excluded unconditionally.
+ * Measurements for the 21 canonical branch axes (20 single-client pairs plus `delete:parallel`).
+ * Extra engine points (`delete:live`, `control`) are excluded unconditionally.
  * Records with different execution modes or sampling stay in separate columns.
  */
 export function measurementsFor(

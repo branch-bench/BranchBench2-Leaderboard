@@ -706,7 +706,7 @@ def run_batch(
     if profile_mode not in ("economic", "economic_single_vm"):
         print(
             f"error: aws_worker implements the single-VM colocated economic topology (--profile-mode economic), not {profile_mode!r}; "
-            "separated client/server paper topology requires dedicated VMs",
+            "separated client/server topology requires dedicated VMs",
             file=sys.stderr,
         )
         return 2
@@ -1069,7 +1069,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile-mode",
         default=os.environ.get("DBFORK_EXECUTION_PROFILE", "economic"),
         choices=("economic", "paper"),
-        help="Execution profile: 'economic' (default 1-VM sequential) or 'paper' (paper scale>=10 contract)",
+        help="Execution profile: 'economic' (default 1-VM sequential) or 'paper' (separated-VM scale>=10 contract)",
     )
     parser.add_argument(
         "--out",

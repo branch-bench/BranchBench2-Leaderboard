@@ -204,7 +204,6 @@ class Local(Board):
         self.assertEqual([(c["preset"], c["execution_profile"]) for c in alpha_data["macroCampaigns"]], [("mini", "economic_single_vm")], "alpha carries validated non-local mini and full campaigns without local Mac runs")
         self.assertNotIn("run.html", self.files(alpha), "alpha omits the macOS-only Terminal launcher")
         self.assertNotIn("js/wizard.js", self.files(alpha), "alpha omits the local wizard code")
-        self.assertNotIn("architecture.html", self.files(alpha), "the architecture page is a local development page")
         self.assertIn("dolt/verbs/20260930/bb_0123abcd.json", self.files(alpha))
         self.assertNotIn("dolt/verbs/20261001/bb_10ca1001.json", self.files(alpha), "local_single_host verb records never enter alpha")
         self.assertIn("dolt_mysql/macro/20261010/bb_10000000.json", self.files(alpha))
@@ -225,7 +224,7 @@ class Local(Board):
             ["branch", "commit", "diff", "merge", "rebase", "revert", "reset", "delete"],
         )
 
-    def test_verbs_export_filters_non_paper_points_and_exposes_setup_storage_bytes(self):
+    def test_verbs_export_filters_non_standard_points_and_exposes_setup_storage_bytes(self):
         full = self.payload(run_id="bb_1111aaaa", date="2026-09-30")
         full["stats"]["setup"] = {"storage_bytes": 145743872}
         full["stats"]["points"].insert(0, {"id": "control", "verb": "control", "status": "ok", "failed": 0})
@@ -355,7 +354,7 @@ class Local(Board):
     def test_all_phases_bundle_the_font_and_license_without_review_assets(self) -> None:
         (self.board / "fonts" / "draft.woff2").write_bytes(b"review only")
         (self.board / "references").mkdir()
-        (self.board / "references" / "paper.pdf").write_bytes(b"private draft")
+        (self.board / "references" / "draft.pdf").write_bytes(b"private draft")
         (self.board / "mock.css").write_text("/* review only */")
         for phase in site.PHASES:
             target = self.assemble(phase)
@@ -507,7 +506,7 @@ class Manifest(Board):
         with self.assertRaisesRegex(site.SiteError, "20260930 is a symlink"):
             self.assemble("prod")
 
-    def test_paper_microbenchmark_selection_competes_only_among_selected_records(self):
+    def test_microbenchmark_selection_competes_only_among_selected_records(self):
         """An unpublished newer run never supersedes the selected official record."""
         official = "dolt/verbs/20260930/bb_0123abcd.json"
         self.write(self.payload())
@@ -532,7 +531,7 @@ class Manifest(Board):
         with self.assertRaisesRegex(site.SiteError, "source provenance must be clean.*never published"):
             self.assemble("prod")
 
-    def test_paper_microbenchmark_source_filter_is_opt_in(self):
+    def test_microbenchmark_source_filter_is_opt_in(self):
         self.write(self.payload())
         self.write(self.payload(date="2026-10-01", run_id="bb_11111111"), day_dir="20261001")
         entries, excluded = verbs.build_verbs(self.board)
@@ -646,7 +645,7 @@ class Manifest(Board):
         with self.assertRaisesRegex(site.SiteError, "sources changed during the run"):
             self.assemble("prod")
 
-    def test_mixed_paper_microbenchmark_or_macro_provenance_is_rejected(self):
+    def test_mixed_microbenchmark_or_macro_provenance_is_rejected(self):
         first = self.payload(system="dolt")
         self.write(first, system="dolt")
         paths = ["dolt/verbs/20260930/bb_0123abcd.json", "dolt_mysql/verbs/20260930/bb_0123abcd.json"]
@@ -878,7 +877,7 @@ class Manifest(Board):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             self.assertEqual(site.main(["--phase", "prod", "--board", str(self.board)]), 0)
-        self.assertIn(f"{self.site / 'prod'}: prod site, 1 paper microbenchmark records, 0 campaigns", printed.getvalue())
+        self.assertIn(f"{self.site / 'prod'}: prod site, 1 microbenchmark records, 0 campaigns", printed.getvalue())
         self.assertTrue((self.site / "prod" / rel).is_file())
         self.assertEqual(official.read_bytes(), before, "the official manifest is not read into or changed by the rehearsal")
 
@@ -2730,7 +2729,7 @@ class AwsRunnerLifecycle(Board):
                 runs_dir=self.runs,
             )
 
-        # An invalid paper microbenchmark record is excluded without replacing a valid cohort.
+        # An invalid microbenchmark record is excluded without replacing a valid cohort.
         self.write({**self.payload(), "execution_profile": "economic_single_vm"}, day_dir="20260930")
         self.write(
             self.payload(

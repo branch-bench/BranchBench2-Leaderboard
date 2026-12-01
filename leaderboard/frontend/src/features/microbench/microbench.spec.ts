@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await installVerbFixture(page);
 });
 
-test('uses horizontal operation tabs with Overview, eight branch operations, and Data ops without internal paper wording', async ({
+test('uses horizontal operation tabs with Overview, eight branch operations, and Data ops without internal runner identifiers', async ({
   page,
 }) => {
   await page.goto('/#microbench');
@@ -51,9 +51,9 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
     ).toBeVisible();
   }
 
-  // No internal paper figure/section numbering or arrow-range clutter appears in the public UI.
+  // No internal runner identifiers or arrow-range clutter appear in the public UI.
   await expect(view).not.toContainText(
-    /Figure 3|Figure 4|§5\.3|§4\.2|microbench\.verbs|delete:parallel|delete:live|1 → 10k|1 → 128/,
+    /microbench\.verbs|delete:parallel|delete:live|1 → 10k|1 → 128/,
   );
 
   // Overview renders all 8 operations in a 1x8 strip with plain-English glosses and an equal-height focus stage.
@@ -98,7 +98,7 @@ test('uses horizontal operation tabs with Overview, eight branch operations, and
   // No redundant intro copy block appears above the operation tabs.
   await expect(view.locator('.micro-intro-copy')).toHaveCount(0);
 
-  // Native radio condition cards switch conditions cleanly using exact paper wording ("Behind head", "Warehouses").
+  // Native radio condition cards switch conditions cleanly ("Behind head", "Warehouses").
   const behindHeadRadio = overview.getByRole('radio', {
     name: /Behind head/,
   });
@@ -201,7 +201,7 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await commitDiagram.getByRole('button', { name: 'Replay' }).click();
   await expect(commitDiagram).toHaveClass(/\bplay\b/);
 
-  // Condition plots show only the paper condition name, never repeating "commit".
+  // Condition plots show only the condition name, never repeating "commit".
   const plateBtns = sheet.locator('.micro-plate-btn');
   await expect(plateBtns).toHaveCount(2);
   await expect(plateBtns.nth(0)).toHaveText('Rows changed');
@@ -236,7 +236,7 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await expect(branchSheet.getByRole('table')).toContainText('12.5 ms');
   await expect(branchSheet.getByRole('table')).toContainText('+4 KB');
 
-  // Delete tab excludes non-paper delete:live and shows Branches deleted at once batch axis.
+  // Delete tab excludes delete:live and shows Branches deleted at once batch axis.
   await tablist.getByRole('tab', { name: 'delete', exact: true }).click();
   const deleteSheet = view.locator('#micro-sheet-delete');
   await expect(deleteSheet.locator('figure.micro-op-diagram')).toHaveAttribute(
@@ -607,7 +607,7 @@ test('links inline Measurement rules to the methodology page', async ({
     'Neon runs as a hosted service in us-east-1',
   );
   await expect(methodology).not.toContainText(
-    /Figure 3|Figure 4|§4\.2|§5\.3|data operations|\bexec\b|delete:parallel|delete:live|\bcontrol\b|microbench\.verbs/i,
+    /data operations|\bexec\b|delete:parallel|delete:live|\bcontrol\b|microbench\.verbs/i,
   );
   const extension = page.locator('#dataops-methodology');
   await expect(extension).toContainText('An extension lane');

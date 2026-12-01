@@ -2,7 +2,7 @@ import {
   KNOWN_WORKFLOW_KEYS,
   type KnownWorkflowKey,
 } from '../../domain/workflows';
-import { PAPER_DIAGRAMS, SUMMARY_DIAGRAMS } from './paper-diagrams';
+import { BRANCH_DIAGRAMS, SUMMARY_DIAGRAMS } from './branch-diagrams';
 import type { BranchSpec, WorkflowKey } from './types';
 
 export type Scenarios = Readonly<Record<string, string>>;
@@ -74,7 +74,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     story:
       'The retailer trains an operations agent using Group Relative Policy Optimization (GRPO) to repair database errors (e.g., inconsistent inventory).',
     summaryDiagram: SUMMARY_DIAGRAMS.rl_env,
-    diagram: PAPER_DIAGRAMS.rl_env,
+    diagram: BRANCH_DIAGRAMS.rl_env,
   },
   context_mgmt: {
     name: 'Agent context management',
@@ -105,7 +105,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     story:
       'For long-running agents, they periodically run compaction when the context exceeds the finite context-window.',
     summaryDiagram: SUMMARY_DIAGRAMS.context_mgmt,
-    diagram: PAPER_DIAGRAMS.context_mgmt,
+    diagram: BRANCH_DIAGRAMS.context_mgmt,
   },
   multi_agent: {
     name: 'Multi-agent collaboration',
@@ -135,7 +135,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     story:
       'Motivated by multi-agent systems like Beads and Gastown, N agents manage tasks, assignments, and other shared state.',
     summaryDiagram: SUMMARY_DIAGRAMS.multi_agent,
-    diagram: PAPER_DIAGRAMS.multi_agent,
+    diagram: BRANCH_DIAGRAMS.multi_agent,
   },
   dev_agent: {
     name: 'Agentic development',
@@ -165,7 +165,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     story:
       'The main branch is constantly under heavy production traffic, which may result in a rebase conflict for the dev branch.',
     summaryDiagram: SUMMARY_DIAGRAMS.dev_agent,
-    diagram: PAPER_DIAGRAMS.dev_agent,
+    diagram: BRANCH_DIAGRAMS.dev_agent,
   },
   ops_agent: {
     name: 'Operations agent',
@@ -198,7 +198,7 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     story:
       'An operations agent investigates when corruption began and identifies a recovery point.',
     summaryDiagram: SUMMARY_DIAGRAMS.ops_agent,
-    diagram: PAPER_DIAGRAMS.ops_agent,
+    diagram: BRANCH_DIAGRAMS.ops_agent,
   },
   data_agent: {
     name: 'Data agent',
@@ -228,11 +228,11 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
     story:
       'Data pipeline agents ingest B batches of M order rows each, with up to C concurrent batches, while analysts run heavy analytical queries on the main branch of the retailer’s warehouse.',
     summaryDiagram: SUMMARY_DIAGRAMS.data_agent,
-    diagram: PAPER_DIAGRAMS.data_agent,
+    diagram: BRANCH_DIAGRAMS.data_agent,
   },
 };
 
-/** The paper's scenario titles. A published suite may add scenarios, which keep their published titles. */
+/** Canonical scenario titles. A published suite may add scenarios, which keep their published titles. */
 export const SCENARIOS: Readonly<Record<KnownWorkflowKey, string>> = {
   rl_env: 'S1 Agentic RL environment',
   context_mgmt: 'S2 Agent context management',
@@ -242,7 +242,7 @@ export const SCENARIOS: Readonly<Record<KnownWorkflowKey, string>> = {
   data_agent: 'S6 Data agent',
 };
 
-/** The published suite's workflows in their published order, or the paper's six when the suite names none. */
+/** The published suite's workflows in their published order, or the six canonical workflows when the suite names none. */
 export const workflowKeys = (scenarios: Scenarios): readonly WorkflowKey[] =>
   Object.keys(scenarios).length ? Object.keys(scenarios) : KNOWN_WORKFLOW_KEYS;
 

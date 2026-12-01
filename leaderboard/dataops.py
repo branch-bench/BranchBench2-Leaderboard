@@ -1,6 +1,6 @@
 """Run the BranchBench2 point and range data operations on one system.
 
-An extension lane, separate from the paper's branch-operation grid. It measures
+An extension lane, separate from the 8-operation branch-operation grid. It measures
 point read, range read, point update and range update on one table of the
 engine's bundled CH-benCHmark sample. Each operation runs once with one client,
 for latency, and once with several clients, for throughput. Every point is one

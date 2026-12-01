@@ -64,7 +64,7 @@ WORKER_TIME_SPINE_LABELS = frozenset({"spine", "spine_update"})
 
 
 def worker_time_bucket(op_name: object, label: object) -> str | None:
-    """Which Figure 5 worker-time bucket a trace row belongs to, or None when excluded."""
+    """Which performance-breakdown worker-time bucket a trace row belongs to, or None when excluded."""
     if not isinstance(op_name, str) or op_name in WORKER_TIME_EXCLUDED_OPS or label == "invariant":
         return None
     if isinstance(label, str) and label in WORKER_TIME_SPINE_LABELS:

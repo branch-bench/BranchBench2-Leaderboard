@@ -1206,7 +1206,7 @@ class ChildProcess(unittest.TestCase):
             self.assertEqual(ev_s6_bad["work"], {"expected": 12, "succeeded": 9, "failed": 0, "skipped": 0})
             self.assertEqual(validate_macro.classify(ev_s6_bad, CHILD)[0], "failed")
 
-    def test_paper_diagnostics_fields_are_preserved_and_validated(self):
+    def test_diagnostics_fields_are_preserved_and_validated(self):
         from leaderboard import validate_macro
         ev = good_evidence(
             op_stall_sec=30.0,

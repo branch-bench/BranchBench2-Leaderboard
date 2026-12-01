@@ -127,7 +127,7 @@ class Archive(Board):
         pq.write_table(table, parquet_path)
         return parquet_path
 
-    def test_archive_preserves_storage_and_filters_implementation_to_paper_verbs(self):
+    def test_archive_preserves_storage_and_filters_implementation_to_branch_verbs(self):
         raw = summary(
             "NEON",
             "ops_agent",
@@ -162,7 +162,7 @@ class Archive(Board):
         self.assertNotIn("worker_time", ev, "without a sibling parquet trace, worker_time stays absent")
         self.assertFalse(any("storage" in p or "implementation" in p for p in evidence_problems(ev)))
 
-    def test_archive_computes_worker_time_from_sibling_parquet_using_figure_5_rules(self):
+    def test_archive_computes_worker_time_from_sibling_parquet_using_breakdown_rules(self):
         rows = [
             # Branch ops (all 11 branch op_names)
             {"op_name": "BRANCH", "label": "work", "latency": 0.1},
@@ -193,7 +193,7 @@ class Archive(Board):
             {"op_name": "UPDATE", "label": "spine_update", "latency": 1.5},
         ]
         # Non-S5 (dev_agent) and S5 (ops_agent) both keep data_sec strictly to non-spine agent SQL
-        # so Figure 5 adds spine_sec once for ops_agent without double-counting.
+        # so the breakdown chart adds spine_sec once for ops_agent without double-counting.
         dev_path = self.write_summary(summary("DOLT_MYSQL", "dev_agent"))
         dev_parquet = self._write_trace(dev_path, rows)
         ops_path = self.write_summary(summary("DOLT_MYSQL", "ops_agent"))

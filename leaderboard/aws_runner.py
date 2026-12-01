@@ -2107,7 +2107,7 @@ def run_benchmarks(
                 run_res = cmd_runner(ssh_run_cmd, input=env_stdin, text=True)
             else:
                 run_res = cmd_runner(ssh_run_cmd)
-            # 4. Pull macro and paper microbenchmark records back even if a step failed.
+            # 4. Pull macro and microbenchmark records back even if a step failed.
             board.mkdir(parents=True, exist_ok=True)
             pull_includes = (
                 [

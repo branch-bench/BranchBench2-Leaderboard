@@ -5,7 +5,6 @@
  * states: compatible results, no host, empty search, filtered, unsupported, excluded, evidence open
  * axes: light/grotesk-sans/chromatic-blue · posture: restrained · contrast: checked · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E4 S4 R5 V4 · weakest: specificity; keep the branch history and its measured workflow together instead of adding summary tiles */
-/* Hallmark · reworded "Stage 01" "Stage 02" "Stage 03" "Microbench lane" "Macrobench lane" "Verb scaling lane" "Stage 04" "Stage 05" "6. Phase Guide" · replace middle-dot separators with colons and commas in the same architecture headings (gate 63) */
 /* Hallmark · dismissed 49 · the ranking button explicitly uses nowrap. Matrix buttons include a separate screen-reader instruction, not a second line of visible button text. */
 /* Hallmark · dismissed F7 · matched corner radii group compact controls; selected tabs, plain icon buttons and the filled ranking action have different borders and fills */
 /* Hallmark · dismissed F25 · wide comparison tables retain their scroll regions and pinned system names; the single-workflow ranking is also available on phones */
@@ -667,7 +666,7 @@ td.h5 > .cell.sel, td.h5 > .cell.sel:hover, td.h5 > .cell:focus-visible { outlin
 .foot-nav a { display: inline-block; padding: 2px 0; text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; transition: text-decoration-color var(--dur-micro) var(--ease-out); }
 .foot-nav a:hover { color: var(--ink); text-decoration-color: var(--ink); }
 
-/* ---------------------------------------------------------------- Features: Microbench, the workflow explorer, methodology, the details dialog, the run wizard and the architecture page */
+/* ---------------------------------------------------------------- Features: Microbench, the workflow explorer, methodology, the details dialog, and the run wizard */
 /* ---------------------------------------------------------------- Base */
 summary:focus-visible, input:focus-visible, select:focus-visible, .arch-diagram-frame:focus-visible, .chart-point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 pre[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -783,12 +782,12 @@ pre[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .dataset-table thead th { color: var(--muted); font-weight: 600; }
 .dataset-table th:last-child, .dataset-table td { text-align: right; }
 .dataset-target-label { display: block; margin-top: 2px; color: var(--ink); font-size: var(--text-xs); }
-/* ---------------------------------------------------------------- The paper's branch-operation microbenchmark. */
-.paper-micro { padding-block: var(--s-5); }
-.paper-micro h2 { margin: 0 0 var(--s-3); font-size: var(--text-xl); }
-.paper-micro h2:not(:first-child) { margin-top: var(--s-7); }
-.paper-micro h3 { margin: var(--s-5) 0 var(--s-3); }
-.paper-micro p { max-width: 75ch; }
+/* ---------------------------------------------------------------- Branch-operation microbenchmark. */
+.micro-guide { padding-block: var(--s-5); }
+.micro-guide h2 { margin: 0 0 var(--s-3); font-size: var(--text-xl); }
+.micro-guide h2:not(:first-child) { margin-top: var(--s-7); }
+.micro-guide h3 { margin: var(--s-5) 0 var(--s-3); }
+.micro-guide p { max-width: 75ch; }
 .microbench { min-width: 0; padding-top: var(--s-6); }
 .micro-source { max-width: 72ch; margin: var(--s-1) 0 0; color: var(--muted); font-size: var(--text-xs); }
 .micro-heatmap .scroll-wrap { min-width: 0; }
@@ -1415,7 +1414,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .methodology-tabs a[aria-current="page"] { border-radius: var(--r-control); box-shadow: none; background: var(--heat-2); color: var(--accent); font-weight: 600; }
 #methodology-view > #macro-methodology { min-width: 0; padding: 0 var(--s-5); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); }
 #methodology-view > #micro-methodology { min-width: 0; padding: var(--s-5); border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--paper); }
-#micro-methodology > .paper-micro { padding-block: 0; }
+#micro-methodology > .micro-guide { padding-block: 0; }
 #micro-methodology > #dataops-methodology { margin-top: var(--s-6); padding-top: var(--s-6); border-top: 1px solid var(--rule); }
 #methodology-view .disclosure { margin: 0; }
 #methodology-view .disclosure > summary { padding-block: var(--s-4); font-size: var(--text-l); }
@@ -1526,7 +1525,7 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .measurement-note b { display: block; color: var(--ink); font-weight: 600; }
 .reading .v .reading-absent { color: var(--ink-2); font-size: var(--text-xl); font-weight: 500; letter-spacing: 0; }
 
-/* ---------------------------------------------------------------- Outcome marks, Figure 1 legend, and Paper Figure 5 */
+/* ---------------------------------------------------------------- Outcome marks, workflow legend, and performance breakdown */
 .outcome-mark { font-weight: 700; line-height: 1; }
 .outcome-fail { color: var(--bad); }
 .rank-status { display: inline-flex; align-items: center; gap: var(--s-1); }

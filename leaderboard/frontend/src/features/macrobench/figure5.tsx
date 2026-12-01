@@ -145,7 +145,7 @@ function BarRow({
 }
 
 /**
- * Paper Figure 5: End-to-end performance breakdown across Branch Intensive (S2, S3, S4)
+ * End-to-end performance breakdown across Branch Intensive (S2, S3, S4)
  * and Data Intensive (S1, S5, S6) scenarios. Three rows (branch ops worker-sec, data ops
  * worker-sec, elapsed wall-clock s), each panel on its own zero-based linear horizontal axis.
  */

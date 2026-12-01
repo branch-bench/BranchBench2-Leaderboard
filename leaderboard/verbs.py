@@ -1,4 +1,4 @@
-"""Run the paper's 8-verb scaling microbenchmark (microbench.verbs) on one system
+"""Run the 8-verb scaling microbenchmark (microbench.verbs) on one system
 under leaderboard server lifecycle, recovery journal, and provenance rules.
 
 From the repository root:
@@ -52,7 +52,7 @@ VERBS_SUITE = "verbs-1"
 VERBS_RE = re.compile(r"[a-z0-9_]+/verbs/\d{8}/bb_[0-9a-f]{8}\.json")
 LANE_FILE = "lane.json"
 STORAGE_SCOPES = ("database", "server", "project")
-# Exact 21 paper (verb, condition) pairs matching APPENDIX in plot_micro_tradeoff.py (excludes delete:live).
+# Exact 21 canonical (verb, condition) pairs matching plot_micro_tradeoff.py (excludes delete:live).
 PAPER_AXIS_KEYS: tuple[tuple[str, str], ...] = (
     ("branch", "scale"), ("branch", "age"), ("branch", "live"),
     ("commit", "rows"), ("commit", "scale"),

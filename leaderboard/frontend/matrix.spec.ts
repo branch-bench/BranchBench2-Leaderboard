@@ -19,7 +19,6 @@ test('classic bundles render directly from generated files', async ({
     for (const name of [
       'index.html',
       'run.html',
-      'architecture.html',
       'styles.css',
       'vendor-LICENSE.txt',
       'js',
@@ -106,7 +105,6 @@ test('skip links focus the current content without changing the leaderboard view
     ['/#workflows', '#main-content'],
     ['/#ranking', '#main-content'],
     ['/#methodology', '#main-content'],
-    ['/architecture.html', '#main-content'],
     ['/run.html#agent-workflows', '#wizard'],
   ]) {
     await page.goto(route);

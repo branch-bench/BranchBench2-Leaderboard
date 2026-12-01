@@ -231,7 +231,7 @@ export type BranchMark =
       readonly variant?: 'phase' | 'variable' | 'ellipsis';
     };
 
-/** A hand-authored small instance of one branch shape from Figure 1. */
+/** A hand-authored small instance of one scenario branch shape. */
 export interface BranchSpec {
   readonly width: number;
   readonly height: number;

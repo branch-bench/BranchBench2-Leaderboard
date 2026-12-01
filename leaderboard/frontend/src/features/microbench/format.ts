@@ -20,7 +20,7 @@ export const latencyText = (
   return parts ? `${parts.value} ${parts.unit}` : missing;
 };
 
-/** A signed storage overhead in binary byte units (paper B, KB, MB, GB labels). Unmeasured storage is never zero. */
+/** A signed storage overhead in binary byte units (B, KB, MB, GB labels). Unmeasured storage is never zero. */
 export const storageText = (bytes: number | null | undefined) => {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes))
     return 'Not measured';
@@ -37,7 +37,7 @@ export const storageText = (bytes: number | null | undefined) => {
   return `${bytes > 0 ? '+' : '−'}${bytesNumber.format(value)} ${unit}`;
 };
 
-/** Condition value formatted with the paper's warehouse scale symbol W. */
+/** Condition value formatted with the warehouse scale symbol W. */
 export const conditionValue = (
   axis: { readonly name: string },
   value: number,

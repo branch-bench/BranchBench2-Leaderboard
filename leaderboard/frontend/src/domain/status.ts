@@ -1,5 +1,5 @@
 /**
- * The word for every state a result or a check can show. Macrobenchmark cells follow Paper Table 5 and
+ * The word for every state a result or a check can show. Macrobenchmark cells
  * map strictly to Correct (verified) or the three unsuccessful states: Failed, Unsupported, and Timed out.
  */
 export const STATUS_LABELS = {

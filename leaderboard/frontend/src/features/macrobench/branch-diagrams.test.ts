@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
 import { DRIVER_TERMS, workflow } from './definitions';
-import { PAPER_DIAGRAMS, SUMMARY_DIAGRAMS } from './paper-diagrams';
+import { BRANCH_DIAGRAMS, SUMMARY_DIAGRAMS } from './branch-diagrams';
 import type { BranchMark, BranchNodeKind, BranchSpec } from './types';
 
 type PathMark = Extract<BranchMark, { readonly kind: 'path' }>;
@@ -122,9 +122,9 @@ const pointToSegmentDistance = (p: Point, seg: Segment): number => {
 
 const samePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
-describe('Figure 1 paper and summary branch diagrams', () => {
+describe('Workflow and summary branch diagrams', () => {
   it('keeps all coordinates inside viewBox and all animation timings ordered', () => {
-    for (const suite of [PAPER_DIAGRAMS, SUMMARY_DIAGRAMS]) {
+    for (const suite of [BRANCH_DIAGRAMS, SUMMARY_DIAGRAMS]) {
       for (const key of KNOWN_WORKFLOW_KEYS) {
         const spec = suite[key];
         for (const mark of spec.marks) {
@@ -146,7 +146,7 @@ describe('Figure 1 paper and summary branch diagrams', () => {
   });
 
   it('(a) S1 rl_env has zero merge arrows and positions S steps cleanly above its bracket', () => {
-    for (const spec of [PAPER_DIAGRAMS.rl_env, SUMMARY_DIAGRAMS.rl_env]) {
+    for (const spec of [BRANCH_DIAGRAMS.rl_env, SUMMARY_DIAGRAMS.rl_env]) {
       const arrows = pathsOf(spec).filter((mark) => mark.arrow);
       expect(arrows).toHaveLength(0);
 
@@ -160,15 +160,15 @@ describe('Figure 1 paper and summary branch diagrams', () => {
       expect(stepsLabel!.y).toBeLessThanOrEqual(bracketY - 5);
     }
 
-    expect(nodesOf(PAPER_DIAGRAMS.rl_env, 'read')).toHaveLength(6);
-    expect(nodesOf(PAPER_DIAGRAMS.rl_env, 'deleted')).toHaveLength(1);
+    expect(nodesOf(BRANCH_DIAGRAMS.rl_env, 'read')).toHaveLength(6);
+    expect(nodesOf(BRANCH_DIAGRAMS.rl_env, 'deleted')).toHaveLength(1);
     expect(nodesOf(SUMMARY_DIAGRAMS.rl_env, 'read')).toHaveLength(3);
     expect(nodesOf(SUMMARY_DIAGRAMS.rl_env, 'deleted')).toHaveLength(1);
   });
 
   it('(b) S2 context_mgmt has open branch B first, ends at revert B, and uses one dashed rebase arrow', () => {
-    expect(SUMMARY_DIAGRAMS.context_mgmt).toBe(PAPER_DIAGRAMS.context_mgmt);
-    const spec = PAPER_DIAGRAMS.context_mgmt;
+    expect(SUMMARY_DIAGRAMS.context_mgmt).toBe(BRANCH_DIAGRAMS.context_mgmt);
+    const spec = BRANCH_DIAGRAMS.context_mgmt;
 
     const dashedArrows = pathsOf(spec).filter(
       (mark) => mark.line === 'dash' && mark.arrow,
@@ -203,7 +203,7 @@ describe('Figure 1 paper and summary branch diagrams', () => {
   });
 
   it('(c) S3 multi_agent lands all 4 merge arrows on distinct main commits without crossing branch commits', () => {
-    const spec = PAPER_DIAGRAMS.multi_agent;
+    const spec = BRANCH_DIAGRAMS.multi_agent;
     const mainCommits = nodesOf(spec, 'main');
     const mergeArrows = pathsOf(spec).filter(
       (mark) => mark.arrow && mark.tone === 'branch' && mark.line === undefined,
@@ -251,7 +251,7 @@ describe('Figure 1 paper and summary branch diagrams', () => {
   });
 
   it('(d) S4 dev_agent points both rebase arrows from main onto dev branches and extends upper branch through review', () => {
-    const spec = PAPER_DIAGRAMS.dev_agent;
+    const spec = BRANCH_DIAGRAMS.dev_agent;
     const mainY = nodesOf(spec, 'start')[0]!.y;
     const mainPaths = pathsOf(spec).filter(
       (mark) => mark.tone === 'main' && mark.weight === 'heavy',
@@ -307,7 +307,10 @@ describe('Figure 1 paper and summary branch diagrams', () => {
   });
 
   it('(e) S5 ops_agent separates incident and head labels and resets backward on main', () => {
-    for (const spec of [PAPER_DIAGRAMS.ops_agent, SUMMARY_DIAGRAMS.ops_agent]) {
+    for (const spec of [
+      BRANCH_DIAGRAMS.ops_agent,
+      SUMMARY_DIAGRAMS.ops_agent,
+    ]) {
       const texts = labelsOf(spec).map((mark) => mark.text);
       expect(texts).toContain('incident');
       expect(texts).toContain('head');
@@ -324,7 +327,7 @@ describe('Figure 1 paper and summary branch diagrams', () => {
   });
 
   it('(f) S6 data_agent draws heavy batch edges, backward reset, rebases from main, and merges back to main', () => {
-    const spec = PAPER_DIAGRAMS.data_agent;
+    const spec = BRANCH_DIAGRAMS.data_agent;
     const mainY = nodesOf(spec, 'start')[0]!.y;
     const mainCommits = nodesOf(spec, 'main');
     const branchCommits = nodesOf(spec, 'branch');
@@ -403,10 +406,9 @@ describe('Figure 1 paper and summary branch diagrams', () => {
     expect(pathEndpoints(summaryMerges[0]!.d).end.y).toBe(summaryMainY);
   });
 
-  it('defines exec() from §2.2, states Table 3 defaults, and drops the duplicate Rollouts glossary entry', () => {
+  it('defines exec(), states scenario defaults, and drops the duplicate Rollouts glossary entry', () => {
     const terms = new Map(DRIVER_TERMS);
     expect(terms.get('exec()')).toContain('exec(O, S)');
-    expect(terms.get('exec()')).not.toContain('Appendix B');
     expect(terms.get('Data scale')).toContain('W = 1');
     expect(terms.get('Branch intensity')).toContain('1');
     expect(terms.get('Data intensity')).toContain('1');

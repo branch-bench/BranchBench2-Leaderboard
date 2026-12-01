@@ -329,7 +329,7 @@ function LaneComparisonBars({
   );
 }
 
-/** The extension lane beside the paper's branch operations: split side-by-side single-client and concurrent lanes. */
+/** The extension lane beside the eight branch operations: split side-by-side single-client and concurrent lanes. */
 export function DataOperations({
   records,
   statistic,

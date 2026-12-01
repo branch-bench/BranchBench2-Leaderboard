@@ -144,10 +144,10 @@ test('the microbenchmark script uses the branch-operation runner without sending
     if (req.url().includes('/api/')) requests.push(req.url());
   });
   await page.goto('/run.html#microbench');
-  await page.locator('#machine').fill('paper-run');
+  await page.locator('#machine').fill('local-run');
   for (const scale of [1, 2, 4, 8])
     await expect(page.locator('#run-command')).toContainText(
-      `leaderboard.verbs dolt_mysql --scale ${scale} --machine 'paper-run'`,
+      `leaderboard.verbs dolt_mysql --scale ${scale} --machine 'local-run'`,
     );
   await expect(page.locator('#run-benchmark')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Copy script' })).toBeEnabled();

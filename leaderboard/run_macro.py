@@ -784,7 +784,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run the agent-workflow scenarios on one local or hosted system.")
     parser.add_argument("system", choices=connector_names())
     parser.add_argument("--preset", choices=sorted(PRESETS), default="mini",
-                        help="mini: the upstream mini workloads, minutes per system, never published; full: the paper-size workloads, hours per system")
+                        help="mini: the upstream mini workloads, minutes per system, never published; full: the standard workloads, hours per system")
     parser.add_argument("--machine", default=os.environ.get("machine"), help="machine label; defaults to $machine")
     parser.add_argument("--out", type=Path, default=BOARD, help="directory that receives <system>/macro/")
     parser.add_argument("--deadline-min", type=float, help="per-scenario bound on setup and workflow "

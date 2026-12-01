@@ -249,7 +249,7 @@ test('the paired panel draws the sorted workflow, replays it and steps through w
   await expect(next).toBeFocused();
 });
 
-test('the workflows page uses the detailed Figure 1 shape and paper procedure', async ({
+test('the workflows page uses the detailed branch shape and scenario procedure', async ({
   page,
 }) => {
   await page.goto('/#workflows?workflow=rl_env');
@@ -1096,7 +1096,7 @@ test('uses the production timetable and color scale for the local BB2 archive', 
   ).toEqual([]);
 });
 
-test('opening evidence keeps Figure 5 below the timetable, filtered Figure 5 stays accessible, and methodology nests data ops in one column', async ({
+test('opening evidence keeps the breakdown chart below the timetable, filtered breakdown stays accessible, and methodology nests data ops in one column', async ({
   page,
 }) => {
   // The methodology page nests the data-operation panel only when a data-operation record exists.
@@ -1129,7 +1129,7 @@ test('opening evidence keeps Figure 5 below the timetable, filtered Figure 5 sta
   expect(dataopsBox.width).toBeGreaterThan(600);
 });
 
-test('work-counter-flagged S5 attempt still ranks by Table 5 correctness while surfacing runner audit', async ({
+test('work-counter-flagged S5 attempt still ranks by scenario correctness while surfacing runner audit', async ({
   page,
 }) => {
   await useFixture(page, (fixture) => {
@@ -1325,7 +1325,7 @@ test('different versions of the same system appear as separate rows with distinc
   await expect(drawer.locator('.reading')).toContainText('44.5');
   await page.keyboard.press('Escape');
 
-  // Rank chart and Figure 5 distinguish both Doltgres versions.
+  // Rank chart and performance breakdown distinguish both Doltgres versions.
   await expect(page.locator('.ranks')).toContainText('Doltgres v1.4.0');
   await expect(page.locator('.ranks')).toContainText('Doltgres v1.5.0');
   await expect(page.locator('#figure-5')).toContainText('Doltgres v1.4.0');

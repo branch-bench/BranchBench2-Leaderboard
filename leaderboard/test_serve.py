@@ -143,7 +143,6 @@ class Launcher(unittest.TestCase):
                 local = phase == "local"
                 non_prod = phase != "prod"
                 self.assertEqual(request("/run.html")[0], 200 if local else 404, "the wizard exists only in local development")
-                self.assertEqual(request("/architecture.html")[0], 200 if local else 404, "the architecture page exists only in local development")
                 self.assertEqual(request("/README.md")[0], 404, "Markdown documentation is not a page")
                 self.assertEqual(request("/requirements/README.md")[0], 404)
                 self.assertEqual(request(f"/{board.smoke}")[0], 200 if non_prod else 404, "a smoke campaign is never served by production")

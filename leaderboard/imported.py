@@ -8,7 +8,7 @@ and nothing here adds one. The heatmap preview uses the recorded elapsed time
 and correctness checks without using the runs for official results.
 
 When a sibling Parquet trace (<run>.parquet) is present next to the summary,
-worker_time is computed from it under the paper's Figure 5 rules. Parquet traces
+worker_time is computed from it under the standard breakdown rules. Parquet traces
 are never copied to the generated site.
 """
 
@@ -43,7 +43,7 @@ WORKER_TIME_COLUMNS = ("op_name", "label", "latency")
 
 
 def parquet_worker_time(parquet_path: Path) -> dict[str, float] | None:
-    """Compute Figure 5 worker-seconds from a sibling Parquet trace, or None when unavailable."""
+    """Compute breakdown worker-seconds from a sibling Parquet trace, or None when unavailable."""
     if parquet_path.is_symlink() or not parquet_path.is_file():
         return None
     try:

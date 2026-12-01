@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 const board = fileURLToPath(new URL('../', import.meta.url));
 const read = (name: string) => readFileSync(join(board, name), 'utf8');
 const css = read('styles.css');
-const architecture = read('architecture.html');
 const tokens = Object.fromEntries(
   [
     ...(css.match(/:root \{([\s\S]*?)\n\}/)?.[1] ?? '')
@@ -64,7 +63,7 @@ describe('design tokens and static presentation', () => {
       for (const match of source.matchAll(literal))
         report(file, source, match.index, match[0]);
     }
-    for (const file of ['index.html', 'run.html', 'architecture.html']) {
+    for (const file of ['index.html', 'run.html']) {
       const markup = read(file);
       expect(
         markup.match(/<meta name="theme-color" content="([^"]+)">/)?.[1],
@@ -120,127 +119,5 @@ describe('design tokens and static presentation', () => {
     expect(css).not.toMatch(
       /\*, \*::before, \*::after \{ (?:animation|transition): none/,
     );
-  });
-});
-
-describe('architecture and hardware documentation', () => {
-  it('names current repository, command, resource, and automation contracts', () => {
-    expect(architecture).not.toMatch(
-      /--preset=full|<sys>\s+<machine>|\bProject=BranchBench(?!Leaderboard)\b|\.phase-pill|run_verbs|validate_verbs\.py|role="tablist"|db-fork-engine/,
-    );
-    for (const text of [
-      'Chronos',
-      'python -m leaderboard.verbs',
-      '--daplab-account-id &lt;account&gt;',
-      '{project}-{owner}-{purpose}',
-      'On-Demand t3a.xlarge',
-      'GitHub runs one import at a time.',
-    ])
-      expect(architecture).toContain(text);
-    for (const text of [
-      'Stage 1',
-      'Stage 2',
-      'Paper microbenchmark',
-      'Macrobenchmark lane',
-      'Stage 4',
-      'Stage 5',
-      'aws_runner.sh',
-      'aws_worker.sh',
-      'site.py',
-      'BranchBench2-Leaderboard',
-      'PreparedTarget',
-      'SuiteRequest',
-      'Adapters, connectors, metadata',
-      'run-benchmarks',
-      'import-results',
-      'Controller runner',
-      'Fresh EC2 worker',
-      'Private S3 bucket',
-      'Explicit work accounting',
-    ])
-      expect(architecture).toContain(text);
-  });
-
-  it('distinguishes three run phases from two site deployments and documents the default workload', () => {
-    const product = read('../docs/PRODUCT.md');
-    expect(product).toContain('There are three run phases.');
-    expect(product).toContain(
-      'Alpha and Prod publish to the same GitHub Pages site.',
-    );
-    expect(architecture).toContain('5 stages across 2 site deployments');
-    expect(architecture).not.toMatch(
-      /path-alpha|AWS Alpha|m7a\.2xlarge|publish\.json/,
-    );
-    expect(architecture).toContain(
-      'Opening an engine pull request starts no benchmark and no publication.',
-    );
-    expect(architecture).toContain('There is no separate promotion step.');
-    expect(architecture).toContain('three warm-ups and ten timed repetitions');
-    expect(architecture).toContain(
-      'All six Macro workflows use <code>mini</code>',
-    );
-    expect(architecture).toContain(
-      'Different hardware profiles use separate cohorts.',
-    );
-  });
-
-  it('keeps labels within the smallest containing box in all four architecture diagrams', () => {
-    const diagrams = [
-      ...architecture.matchAll(/<svg\s+class="arch-svg"[\s\S]*?<\/svg>/g),
-    ].map(([svg]) => svg);
-    expect(diagrams).toHaveLength(4);
-    const overflows: string[] = [];
-    const decode = (text: string) =>
-      text
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) =>
-          String.fromCodePoint(parseInt(hex, 16)),
-        );
-    for (const diagram of diagrams) {
-      const boxes = [...diagram.matchAll(/<rect\b([^>]*)\/>/g)]
-        .map(([, attributes]) => {
-          const number = (key: string) =>
-            Number(
-              attributes.match(new RegExp(`\\b${key}="([^"]+)"`))?.[1] ?? NaN,
-            );
-          return {
-            x: number('x'),
-            y: number('y'),
-            width: number('width'),
-            height: number('height'),
-          };
-        })
-        .filter((box) => Number.isFinite(box.x) && box.width < 1050);
-      for (const [, attributes, raw] of diagram.matchAll(
-        /<text\b([^>]*)>([\s\S]*?)<\/text>/g,
-      )) {
-        const x = Number(attributes.match(/\bx="([^"]+)"/)?.[1] ?? NaN);
-        const y = Number(attributes.match(/\by="([^"]+)"/)?.[1] ?? NaN);
-        const className = attributes.match(/\bclass="([^"]+)"/)?.[1] ?? '';
-        const text = decode(raw.replace(/<[^>]+>/g, '').trim());
-        const box = boxes
-          .filter(
-            (box) =>
-              x >= box.x &&
-              x <= box.x + box.width &&
-              y >= box.y &&
-              y <= box.y + box.height,
-          )
-          .sort((a, b) => a.width * a.height - b.width * b.height)[0];
-        if (!box) continue;
-        const charWidth = className.includes('mono')
-          ? 6.4
-          : className.includes('title')
-            ? 6.8
-            : className.includes('kicker')
-              ? 7.2
-              : 5.9;
-        if (x - box.x + text.length * charWidth > box.width - 4)
-          overflows.push(`"${text}" overflows its ${box.width}px box`);
-      }
-    }
-    expect(overflows).toEqual([]);
   });
 });

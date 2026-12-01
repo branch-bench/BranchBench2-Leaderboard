@@ -88,7 +88,7 @@ export const coverageText = (
 ) =>
   `${keys.filter((key) => completion(campaign, key) !== null).length} of ${keys.length} scenarios correct`;
 
-/** Separate runner work-counter and accounting audit provenance, distinct from Table 5 correctness. */
+/** Separate runner work-counter and accounting audit provenance, distinct from scenario correctness. */
 export const runnerAudit = (attempt: Attempt): string =>
   attempt.outcome.status === 'verified'
     ? 'Passed'
@@ -229,7 +229,7 @@ export function checkSummary(attempt: Attempt): StackSummary {
 export const opCounts = (attempt: Attempt) =>
   opStatusCounts.safeParse(attempt.evidence?.op_status_counts).data ?? null;
 
-/** The successful calls of the paper's eight branch operations that the attempt measured, and their summed latency. */
+/** The successful calls of the eight branch operations that the attempt measured, and their summed latency. */
 export function branchOperations(attempt: Attempt) {
   const counts = opCounts(attempt);
   if (!counts) return null;
@@ -267,7 +267,7 @@ export const PAPER_OUTCOMES = {
 } as const;
 export type PaperOutcome = keyof typeof PAPER_OUTCOMES;
 
-/** Table 5 verdict text: ✓ for correct, ✗ alongside unsuccessful states, neither for unattempted Missing cells. */
+/** Verdict text: ✓ for correct, ✗ alongside unsuccessful states, neither for unattempted Missing cells. */
 export function paperOutcomeText(outcome: PaperOutcome): string {
   if (outcome === 'met') return `✓ ${PAPER_OUTCOMES[outcome]}`;
   if (outcome === 'missing') return PAPER_OUTCOMES[outcome];
@@ -275,14 +275,14 @@ export function paperOutcomeText(outcome: PaperOutcome): string {
 }
 
 /**
- * The paper's correctness outcome (Table 5): a run is correct (✓) if it completes (status === 'completed'),
+ * Scenario correctness outcome: a run is correct (✓) if it completes (status === 'completed'),
  * declares an empty unsupported_ops list, is not timed out or unsupported, evaluates at least one invariant check
  * (checked > 0), and passes every evaluated check (failed === 0, including runs with not_applicable checks).
  */
 export const paperOutcome = (attempt: Attempt): PaperOutcome =>
   evidenceOutcome(attempt.evidence);
 
-/** The paper's correctness outcome of engine evidence, whoever ran the engine. */
+/** Scenario correctness outcome of engine evidence, whoever ran the engine. */
 export function evidenceOutcome(evidence: Attempt['evidence']): PaperOutcome {
   if (!evidence) return 'missing';
   const checks = checkCounts(evidence),
@@ -425,7 +425,7 @@ export interface Table4VerbEntry {
   readonly note: string | null;
 }
 
-/** Table 4 per-operation support filtered strictly to the paper's 8 branch operations (excluding internal log). */
+/** Per-operation support filtered strictly to the 8 branch operations (excluding internal log). */
 export function table4VerbSupport(
   evidence: Attempt['evidence'],
 ): readonly Table4VerbEntry[] | null {

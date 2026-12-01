@@ -56,7 +56,7 @@ function labelContent(text: string): ReactNode {
   });
 }
 
-function Figure1Legend() {
+function BranchLegend() {
   const arrowId = `legend-arrow-${useId().replaceAll(':', '')}`;
   return (
     <ul className="diagram-legend" aria-label="Branch history legend">
@@ -251,7 +251,7 @@ function marks(spec: BranchSpec, markerBase: string, sweep: number) {
 }
 
 /**
- * A small Figure 1 instance of the workflow's branch history.
+ * A small vector instance of the workflow's branch history.
  * It draws once in scenario order whenever the workflow changes, and Replay draws it again.
  */
 export function BranchDiagram({
@@ -266,9 +266,9 @@ export function BranchDiagram({
   name: string;
   /** The history in words, for readers who cannot see the drawing. */
   description: string;
-  /** The verbatim Figure 1 caption belongs on the detailed workflow view. */
+  /** The scenario diagram caption belongs on the detailed workflow view. */
   showCaption?: boolean;
-  /** Full Figure 1 legend for the Workflows explorer view. */
+  /** Full branch legend for the Workflows explorer view. */
   showLegend?: boolean;
   /** A workflow view autoplays slowly and reports each commit-wise step. */
   stepwise?: boolean;
@@ -346,7 +346,7 @@ export function BranchDiagram({
         </defs>
         {marks(spec, markerBase, sweep)}
       </svg>
-      {showLegend && <Figure1Legend />}
+      {showLegend && <BranchLegend />}
       <figcaption className={clsx('fig-foot', !showCaption && 'controls-only')}>
         {showCaption && (
           <span>

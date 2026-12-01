@@ -90,10 +90,6 @@ export function Intro({ settings }: { settings: Settings }) {
         >
           {macro ? 'Scenario definitions' : 'Microbenchmark methodology'}
         </a>
-        ,{' '}
-        <a className="text-link" href="architecture.html">
-          Local and Prod architecture
-        </a>
         .
       </p>
     </header>
@@ -325,7 +321,7 @@ export function PresetSection({ settings, onChange }: SectionProps) {
             value: 'full',
             id: 'preset-full',
             title: 'Full',
-            text: 'Paper-size workloads. Compare Full results only with other Full results.',
+            text: 'Standard workloads. Compare Full results only with other Full results.',
           },
         ]}
       />

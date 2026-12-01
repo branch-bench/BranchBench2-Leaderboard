@@ -12,12 +12,12 @@ From the repository root:
 The phase is website configuration, never measurement provenance: it decides which
 records the generated site carries, and nothing a browser sends can change it.
 
-prod carries only the paper microbenchmark records and Full campaigns named in
+prod carries only the microbenchmark records and Full campaigns named in
      publish.json. It contains no generated examples or local launcher.
-alpha carries every validated non-local (AWS/worker) paper microbenchmark record
+alpha carries every validated non-local (AWS/worker) microbenchmark record
       and macro campaign on disk, including mini smoke campaigns, and omits local
       single-host development runs.
-local carries the same validated records plus the launcher and architecture page.
+local carries the same validated records plus the local launcher.
 local also carries the validated data-operation records. That extension lane is
 not in publish.json, and the Alpha worker does not transport its records yet, so
 prod and alpha carry none of them. local also lists the imported engine runs of
@@ -59,7 +59,7 @@ FONTS = (
 PAGES = {
     "prod": ("index.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
     "alpha": ("index.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
-    "local": ("index.html", "run.html", "js/wizard.js", "architecture.html", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
+    "local": ("index.html", "run.html", "js/wizard.js", "styles.css", *SCRIPTS, *FONTS, *VENDOR_ASSETS),
 }
 MACRO_RE = re.compile(r"[a-z0-9_]+/macro/\d{8}/campaign_[0-9a-f]{8}\.json")
 VERBS_RE = verbs_lane.VERBS_RE
@@ -81,7 +81,7 @@ def phase(value: str | None = None, env: dict = os.environ) -> str:
 
 
 def verbs_grid() -> list[dict]:
-    """The browser's 21-axis paper condition grid, read from the pinned benchmark engine."""
+    """The browser's 21-axis branch condition grid, read from the pinned benchmark engine."""
     return [
         {"verb": axis.verb, "name": axis.name, "label": axis.label, "values": list(axis.values)}
         for axis in verbs_lane.PAPER_AXES
@@ -185,7 +185,7 @@ def read_json(board: Path, rel: str, what: str) -> dict:
 
 
 def read_manifest(board: Path) -> dict[str, list[str]]:
-    """Read exact paths of official paper microbenchmark and macro records."""
+    """Read exact paths of official microbenchmark and macro records."""
     data = read_json(board, "publish.json", "publication manifest")
     if set(data) != {"verbs", "macro"} or not all(
         isinstance(v, list) and all(isinstance(s, str) for s in v) for v in data.values()
@@ -333,7 +333,8 @@ def assemble(phase: str, board: Path = BOARD) -> Path:
         records |= {item["source"] for item in archive_runs}
         if phase == "local":
             records |= {item["source"] for item in archive_excluded if not _has_sensitive_reason(item)}
-        for rel in [*PAGES[phase], *sorted(records)]:
+        extra_pages = ("architecture.html",) if phase == "local" and (board / "architecture.html").exists() else ()
+        for rel in [*PAGES[phase], *extra_pages, *sorted(records)]:
             (staging / rel).parent.mkdir(parents=True, exist_ok=True)
             if rel.endswith(".html"):
                 (staging / rel).write_text(stamped(board, plain_file(board, rel).read_text()))
@@ -382,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     data = json.loads(re.search(r"^const verbs = (.*?);\n^const", (target / "data.js").read_text(), re.S | re.M).group(1))
     campaigns = (target / "macro-data.js").read_text().count('"campaign_id":')
-    print(f"{target}: {chosen} site, {len(data)} paper microbenchmark records, {campaigns} campaigns")
+    print(f"{target}: {chosen} site, {len(data)} microbenchmark records, {campaigns} campaigns")
     return 0
 
 

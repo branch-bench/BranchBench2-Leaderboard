@@ -187,7 +187,7 @@ function makeArchiveRow(
   return { id: `archive-${system}`, system, runs };
 }
 
-describe('Figure 5 grouping, ordering, and panel metrics', () => {
+describe('Performance breakdown grouping, ordering, and panel metrics', () => {
   it('groups the 18 panels into Branch Intensive (S2, S3, S4) and Data Intensive (S1, S5, S6) across 3 rows', () => {
     expect(FIGURE5_GROUPS.map((g) => g.label)).toEqual([
       'Branch Intensive',

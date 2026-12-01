@@ -313,7 +313,7 @@ class AwsWorker(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "require --client-location"):
             aws_worker.resolve_systems("neon", "all", "", known)
 
-    def test_micro_lane_runs_the_paper_branch_operation_runner(self) -> None:
+    def test_micro_lane_runs_the_branch_operation_runner(self) -> None:
         commands: list[list[str]] = []
 
         def record_command(cmd, remaining, env):
@@ -599,8 +599,8 @@ class AwsWorker(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
-class PaperConformance(unittest.TestCase):
-    def test_paper_21_axes_match_appendix_and_exclude_delete_live(self) -> None:
+class AxisConformance(unittest.TestCase):
+    def test_21_axes_match_canonical_grid_and_exclude_delete_live(self) -> None:
         from leaderboard import site, validate_macro, verbs
 
         expected_pairs = (

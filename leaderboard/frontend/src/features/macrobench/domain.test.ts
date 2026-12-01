@@ -30,7 +30,7 @@ import {
 } from './domain';
 import type { Attempt, MacroRecord } from './types';
 import { scenarioName, workflow, workflowKeys } from './definitions';
-import { PAPER_DIAGRAMS, SUMMARY_DIAGRAMS } from './paper-diagrams';
+import { BRANCH_DIAGRAMS, SUMMARY_DIAGRAMS } from './branch-diagrams';
 
 function attempt(patch: Partial<Attempt> = {}): Attempt {
   return {
@@ -309,7 +309,7 @@ describe('raw evidence validation', () => {
   });
 });
 
-describe('paper correctness and leaderboard verification', () => {
+describe('scenario correctness and leaderboard verification', () => {
   const passed = {
     enabled: true,
     checked: 7,
@@ -326,7 +326,7 @@ describe('paper correctness and leaderboard verification', () => {
       outcome: { status: 'failed', reasons: [reason], elapsed_sec: 3 },
       evidence,
     });
-  it('ranks work-counter-flagged runs that meet Table 5 correctness while keeping runner audit transparent', () => {
+  it('ranks work-counter-flagged runs that meet scenario correctness while keeping runner audit transparent', () => {
     const overcount = rejected(
       {
         status: 'completed',
@@ -467,7 +467,7 @@ describe('paper correctness and leaderboard verification', () => {
     ).toBe('timed_out');
     expect(paperOutcome(attempt({ evidence: null }))).toBe('missing');
   });
-  it('treats completed runs with checked > 0, failed === 0, and not_applicable > 0 as Table 5 correct, and rejects zero-check runs', () => {
+  it('treats completed runs with checked > 0, failed === 0, and not_applicable > 0 as correct, and rejects zero-check runs', () => {
     const withNa = {
       status: 'completed',
       timed_out: false,
@@ -576,7 +576,7 @@ describe('imported engine evidence', () => {
       ],
     },
   };
-  it('judges the paper outcome from the evidence alone, without an attempt record', () => {
+  it('judges the correctness outcome from the evidence alone, without an attempt record', () => {
     expect(evidenceOutcome(summary)).toBe('invariant_failed');
     expect(
       evidenceOutcome({
@@ -740,14 +740,14 @@ describe('worker time', () => {
   });
 });
 
-describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', () => {
-  it('uses paper execution mode labels without legacy fallback terminology', () => {
+describe('execution mode labels, verb support filtering, and storage predicates', () => {
+  it('uses canonical execution mode labels without legacy fallback terminology', () => {
     expect(branchModeLabel(true)).toBe('Native only');
     expect(branchModeLabel(false)).toBe('Simulation enabled');
     expect(branchModeLabel(undefined)).toBe('Not recorded');
   });
 
-  it('filters Table 4 implementation.verbs strictly to the 8 paper branch operations and excludes log', () => {
+  it('filters implementation.verbs strictly to the 8 branch operations and excludes log', () => {
     const entries = table4VerbSupport({
       implementation: {
         verbs: {
@@ -793,7 +793,7 @@ describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', (
     expect(table4VerbSupport({})).toBeNull();
   });
 
-  it('applies §4.3 Macro storage predicates and never exposes after_cleanup', () => {
+  it('applies Macro storage predicates and never exposes after_cleanup', () => {
     const measured = macroStorageEvidence({
       storage: {
         scope: 'database',
@@ -861,8 +861,8 @@ describe('paper mode labels, Table 4 filtering, and §4.3 storage predicates', (
   });
 });
 
-describe('paper workflow symbols and Figure 1 diagrams', () => {
-  it('preserves exact BranchBench2 §3.1 and Table 3 symbols with zero OCR corruption', () => {
+describe('workflow symbols and branch diagrams', () => {
+  it('preserves exact BranchBench2 scenario symbols with zero corruption', () => {
     const s1 = workflow('rl_env');
     expect(s1.summary).toContain('T tasks');
     expect(s1.steps.join(' ')).toContain('G rollouts');
@@ -901,14 +901,14 @@ describe('paper workflow symbols and Figure 1 diagrams', () => {
     expect(s6.steps.join(' ')).toContain('fail T validations');
   });
 
-  it('uses exact Figure 1 labels without invented non-paper text', () => {
-    const labelTexts = (spec: (typeof PAPER_DIAGRAMS)['rl_env']) =>
+  it('uses exact diagram labels without invented text', () => {
+    const labelTexts = (spec: (typeof BRANCH_DIAGRAMS)['rl_env']) =>
       spec.marks
         .filter((mark) => mark.kind === 'label')
         .map((mark) => mark.text);
 
-    const allPaperLabels = KNOWN_WORKFLOW_KEYS.flatMap((key) =>
-      labelTexts(PAPER_DIAGRAMS[key]),
+    const allDiagramLabels = KNOWN_WORKFLOW_KEYS.flatMap((key) =>
+      labelTexts(BRANCH_DIAGRAMS[key]),
     );
     for (const forbidden of [
       'later interactions',
@@ -918,12 +918,12 @@ describe('paper workflow symbols and Figure 1 diagrams', () => {
       'high-volume writes, X after merge',
       'tₜ',
     ]) {
-      expect(allPaperLabels).not.toContain(forbidden);
+      expect(allDiagramLabels).not.toContain(forbidden);
     }
 
-    expect(labelTexts(PAPER_DIAGRAMS.rl_env)).toContain('t_1');
-    expect(labelTexts(PAPER_DIAGRAMS.rl_env)).toContain('t_T');
-    expect(labelTexts(PAPER_DIAGRAMS.data_agent)).toContain(
+    expect(labelTexts(BRANCH_DIAGRAMS.rl_env)).toContain('t_1');
+    expect(labelTexts(BRANCH_DIAGRAMS.rl_env)).toContain('t_T');
+    expect(labelTexts(BRANCH_DIAGRAMS.data_agent)).toContain(
       'high-volume writes, × after merge',
     );
     expect(labelTexts(SUMMARY_DIAGRAMS.data_agent)).toContain(

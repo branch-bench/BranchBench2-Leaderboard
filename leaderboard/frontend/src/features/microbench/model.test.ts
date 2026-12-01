@@ -112,7 +112,7 @@ const record = (
 });
 
 describe('engine-backed microbenchmark measurements', () => {
-  it('formats warehouse scale with W in heatmap cells, omits W= in figure headings, and uses paper KB/MB/GB byte units', () => {
+  it('formats warehouse scale with W in heatmap cells, omits W= in figure headings, and uses KB/MB/GB byte units', () => {
     expect(conditionValue({ name: 'scale' }, 1)).toBe('W = 1');
     expect(conditionValue({ name: 'scale' }, 8)).toBe('W = 8');
     expect(conditionValue({ name: 'rows' }, 1000)).toBe('1,000');
@@ -133,7 +133,7 @@ describe('engine-backed microbenchmark measurements', () => {
     expect(axisBytesText(-4 * 2 ** 20)).toBe('−4 MB');
   });
 
-  it('enforces the exact 21 paper branch axes and filters out delete:live and control', () => {
+  it('enforces the exact 21 canonical branch axes and filters out delete:live and control', () => {
     expect(PAPER_SINGLE_CLIENT_AXES).toHaveLength(20);
     expect(PAPER_BRANCH_AXES).toHaveLength(21);
     expect(PAPER_BRANCH_AXES.map((axis) => axis.key)).toEqual([
@@ -476,7 +476,7 @@ describe('engine-backed microbenchmark measurements', () => {
     ).toBe('failed');
   });
 
-  it('filters paper branch heatmap axes by operation and condition axis', () => {
+  it('filters branch heatmap axes by operation and condition axis', () => {
     expect(axisFilterOptions(grid, 'all').map((o) => o.name)).toEqual([
       'scale',
       'age',
