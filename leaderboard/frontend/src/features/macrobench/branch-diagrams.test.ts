@@ -406,12 +406,23 @@ describe('Workflow and summary branch diagrams', () => {
     expect(pathEndpoints(summaryMerges[0]!.d).end.y).toBe(summaryMainY);
   });
 
-  it('defines exec(), states scenario defaults, and drops the duplicate Rollouts glossary entry', () => {
+  it('defines exec(), states scenario defaults and symbols, and drops the duplicate Rollouts glossary entry', () => {
     const terms = new Map(DRIVER_TERMS);
     expect(terms.get('exec()')).toContain('exec(O, S)');
     expect(terms.get('Data scale')).toContain('W = 1');
     expect(terms.get('Branch intensity')).toContain('1');
     expect(terms.get('Data intensity')).toContain('1');
-    expect(workflow('rl_env').terms).toHaveLength(0);
+    expect(terms.get('spine')).toContain('main branch');
+    expect(terms.get('Invariant checks')).toContain('assertions');
+    expect(terms.get('GC')).toContain('Garbage collection');
+    const rlTerms = workflow('rl_env').terms;
+    expect(rlTerms.map(([symbol]) => symbol)).toEqual([
+      'T',
+      't_i',
+      'G',
+      'S',
+      'GRPO',
+    ]);
+    expect(new Map(rlTerms).has('Rollouts')).toBe(false);
   });
 });

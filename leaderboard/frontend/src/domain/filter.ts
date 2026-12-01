@@ -14,6 +14,8 @@ export type FilterKey = (typeof FILTER_KEYS)[number];
 
 const allOn = (values: readonly string[]): Toggles =>
   Object.fromEntries(values.map((value) => [value, true]));
+const allOff = (values: readonly string[]): Toggles =>
+  Object.fromEntries(values.map((value) => [value, false]));
 
 const systemFilterKey = (
   record: PublishedRecord,
@@ -34,16 +36,16 @@ function systemMatches(record: PublishedRecord, systems: Toggles): boolean {
   return Boolean(systems[record.system]);
 }
 
-/** Every filter switched on for the values that occur in the records. */
+/** Default filters: every single-valued facet on, and no required capability selected. */
 export const filtersFor = (
   records: readonly PublishedRecord[],
 ): RecordFilters => ({
-  hosted: allOn(['no', 'yes']),
+  hosted: allOn(uniq(records.map((record) => record.hosted))),
   systems: allOn(
     uniq(records.map((record) => systemFilterKey(record, records))),
   ),
   machines: allOn(uniq(records.map((record) => record.machine))),
-  tags: allOn(uniq(records.flatMap((record) => record.tags))),
+  tags: allOff(uniq(records.flatMap((record) => record.tags))),
 });
 export const mapFilters = (
   filters: RecordFilters,
@@ -55,11 +57,15 @@ export const mapFilters = (
   tags: change(filters.tags, 'tags'),
 });
 export const clearFilters = (filters: RecordFilters) =>
-  mapFilters(filters, (toggles) => allOn(Object.keys(toggles)));
-export const narrows = (toggles: Toggles) =>
-  Object.values(toggles).some((on) => !on);
+  mapFilters(filters, (toggles, key) =>
+    (key === 'tags' ? allOff : allOn)(Object.keys(toggles)),
+  );
+export const narrows = (toggles: Toggles, key?: FilterKey) =>
+  key === 'tags'
+    ? Object.values(toggles).some(Boolean)
+    : Object.values(toggles).some((on) => !on);
 export const activeFilterCount = (filters: RecordFilters) =>
-  FILTER_KEYS.filter((key) => narrows(filters[key])).length;
+  FILTER_KEYS.filter((key) => narrows(filters[key], key)).length;
 export const isFiltered = (filters: RecordFilters) =>
   activeFilterCount(filters) > 0;
 export function matchesFilters(
@@ -67,10 +73,11 @@ export function matchesFilters(
   filters: RecordFilters,
 ): boolean {
   return Boolean(
-    filters.hosted[record.hosted] &&
+    filters.hosted[record.hosted] !== false &&
     systemMatches(record, filters.systems) &&
-    filters.machines[record.machine] &&
-    (Object.values(filters.tags).every(Boolean) ||
-      record.tags.some((tag) => filters.tags[tag])),
+    filters.machines[record.machine] !== false &&
+    Object.entries(filters.tags).every(
+      ([tag, required]) => !required || record.tags.includes(tag),
+    ),
   );
 }

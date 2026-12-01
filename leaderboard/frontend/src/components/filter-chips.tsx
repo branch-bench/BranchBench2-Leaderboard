@@ -40,7 +40,9 @@ export function FilterChips({
         const toggles = filters[key],
           values = Object.keys(toggles),
           on = values.filter((value) => toggles[value]),
+          isTags = key === 'tags',
           all = on.length === values.length,
+          active = isTags ? on.length > 0 : !all,
           label = (value: string) =>
             key === 'hosted' ? HOSTING[value] : value;
         const set = (next: Readonly<Record<string, boolean>>) =>
@@ -49,33 +51,41 @@ export function FilterChips({
           <Chip
             key={key}
             id={`${chipPrefix}chip-${chip}`}
-            className={all ? '' : 'chip-active'}
+            className={active ? 'chip-active' : ''}
             summary={
               <>
                 <span className="chip-label">{name}</span>{' '}
                 <span className="chip-value">
-                  {all
-                    ? 'All'
-                    : on.length === 1
-                      ? label(on[0])
-                      : on.length
-                        ? `${on.length} of ${values.length}`
-                        : 'None'}
+                  {isTags
+                    ? on.length === 0
+                      ? 'Any'
+                      : on.length === 1
+                        ? label(on[0])
+                        : `${on.length} selected`
+                    : all
+                      ? 'All'
+                      : on.length === 1
+                        ? label(on[0])
+                        : on.length
+                          ? `${on.length} of ${values.length}`
+                          : 'None'}
                 </span>
               </>
             }
           >
             <div className="chip-menu" role="group" aria-label={name}>
-              <label className="chip-option">
-                <input
-                  type="checkbox"
-                  checked={all}
-                  onChange={() =>
-                    set(Object.fromEntries(values.map((v) => [v, !all])))
-                  }
-                />{' '}
-                All
-              </label>
+              {!isTags && (
+                <label className="chip-option">
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    onChange={() =>
+                      set(Object.fromEntries(values.map((v) => [v, !all])))
+                    }
+                  />{' '}
+                  All
+                </label>
+              )}
               {values.map((value) => (
                 <label key={value} className="chip-option">
                   <input

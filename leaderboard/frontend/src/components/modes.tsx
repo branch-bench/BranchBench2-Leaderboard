@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 /** A choice between two or more views. An underline or segmented thumb slides smoothly to the pressed option. */
 export function Modes<T extends string>({
@@ -6,12 +6,14 @@ export function Modes<T extends string>({
   options,
   value,
   variant = 'underline',
+  disabled,
   onChange,
 }: {
   label: string;
-  options: readonly (readonly [T, string])[];
+  options: readonly (readonly [T, ReactNode])[];
   value: T;
   variant?: 'underline' | 'segmented';
+  disabled?: T;
   onChange: (value: T) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
@@ -45,6 +47,7 @@ export function Modes<T extends string>({
           type="button"
           className="mode"
           data-mode={option}
+          disabled={option === disabled}
           aria-pressed={value === option}
           onClick={() => onChange(option)}
         >

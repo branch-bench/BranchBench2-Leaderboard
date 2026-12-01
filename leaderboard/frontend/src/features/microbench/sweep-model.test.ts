@@ -8,6 +8,7 @@ import {
   type VerbAxis,
 } from './model';
 import {
+  baselineRows,
   sharedProtocolSummary,
   sweepColumnHeads,
   sweepRows,
@@ -231,6 +232,144 @@ describe('branch sweep table', () => {
       'v1.4.0',
       'v1.5.0',
       'v1.10.0',
+    ]);
+  });
+
+  it('builds one W = 1 baseline row per branch operation and separates protocols and recorded parameters', () => {
+    const scaleGrid: readonly VerbAxis[] = [
+      {
+        verb: 'branch',
+        name: 'scale',
+        label: 'data size (warehouses)',
+        values: [1, 2, 4, 8],
+      },
+      {
+        verb: 'commit',
+        name: 'scale',
+        label: 'data size (warehouses)',
+        values: [1, 2, 4, 8],
+      },
+      {
+        verb: 'commit',
+        name: 'rows',
+        label: 'rows changed',
+        values: [1, 100],
+      },
+    ];
+    const records = [
+      record('Alpha', [
+        {
+          id: 'branch:scale=1',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.01 },
+          params: { scale: 1, live: 1 },
+        },
+        {
+          id: 'commit:scale=1',
+          verb: 'commit',
+          status: 'ok',
+          latency: { n: 10, p50: 0.02 },
+          params: { scale: 1, rows: 100 },
+        },
+      ]),
+      record('Beta', [
+        {
+          id: 'branch:scale=1',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.04 },
+          params: { scale: 1, live: 1 },
+        },
+        {
+          id: 'commit:scale=1',
+          verb: 'commit',
+          status: 'ok',
+          latency: { n: 10, p50: 0.005 },
+          params: { scale: 1, rows: 1 },
+        },
+      ]),
+    ];
+    const measurements = measurementsFor(records, scaleGrid);
+    const columns = columnsFor(measurements);
+    const rows = baselineRows(measurements, columns, scaleGrid, 'median');
+    expect(rows.map((row) => row.operation)).toEqual([
+      'branch',
+      'commit',
+      'reset',
+      'diff',
+      'merge',
+      'rebase',
+      'revert',
+      'delete',
+    ]);
+    // Matching W = 1 parameters share a heat scale.
+    expect(rows[0]!.cells).toMatchObject([
+      { kind: 'value', level: 5, fastest: true },
+      { kind: 'value', level: 1, fastest: false },
+    ]);
+    // Different recorded row counts (100 vs. 1) stay in separate heat scales.
+    expect(rows[1]!.cells).toMatchObject([
+      { kind: 'value', level: undefined, fastest: false },
+      { kind: 'value', level: undefined, fastest: false },
+    ]);
+    // Unrecorded operations show missing cells.
+    expect(rows[2]!.cells).toEqual([{ kind: 'missing' }, { kind: 'missing' }]);
+  });
+
+  it('preserves full-comparison heat shading and fastest highlights when visible columns are filtered by search', () => {
+    const scaleGrid: readonly VerbAxis[] = [
+      {
+        verb: 'branch',
+        name: 'scale',
+        label: 'data size (warehouses)',
+        values: [1, 2],
+      },
+    ];
+    const records = [
+      record('Alpha', [
+        {
+          id: 'branch:scale=1',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.01 },
+          params: { scale: 1, live: 1 },
+        },
+      ]),
+      record('Beta', [
+        {
+          id: 'branch:scale=1',
+          verb: 'branch',
+          status: 'ok',
+          latency: { n: 10, p50: 0.04 },
+          params: { scale: 1, live: 1 },
+        },
+      ]),
+    ];
+    const measurements = measurementsFor(records, scaleGrid);
+    const allColumns = columnsFor(measurements);
+    const betaOnly = allColumns.filter(
+      (column) => column.record.system === 'Beta',
+    );
+    const sweepFiltered = sweepRows(
+      scaleGrid[0]!,
+      measurements,
+      betaOnly,
+      'median',
+      allColumns,
+    );
+    expect(sweepFiltered[0]!.cells).toMatchObject([
+      { kind: 'value', level: 1, fastest: false },
+    ]);
+    const baselineFiltered = baselineRows(
+      measurements,
+      betaOnly,
+      scaleGrid,
+      'median',
+      allColumns,
+    );
+    expect(baselineFiltered[0]!.cells).toMatchObject([
+      { kind: 'value', level: 1, fastest: false },
     ]);
   });
 });

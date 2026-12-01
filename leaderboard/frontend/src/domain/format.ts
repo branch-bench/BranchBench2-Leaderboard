@@ -15,19 +15,24 @@ export const branchModeLabel = (nativeOnly: unknown) =>
       ? 'Simulation enabled'
       : 'Not recorded';
 const decimal = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
   maximumFractionDigits: 2,
   useGrouping: false,
 });
-/** Format a measurement in its stated unit without turning a small nonzero reading into zero. */
+/** Format a measurement to two decimal places without turning a small nonzero reading into zero. */
 export function fixed(value: number): string {
-  if (value === 0) return '0';
+  if (value === 0) return '0.00';
   if (Math.abs(value) < 0.005) return value > 0 ? '<0.01' : '>−0.01';
   return decimal.format(value);
 }
 export const seconds = (value: number | null) =>
   value === null ? 'Failed' : `${fixed(value)}s`;
 export const presetLabel = (preset: string) =>
-  preset === 'full' ? 'Full' : preset === 'mini' ? 'Quick (mini)' : preset;
+  preset === 'full'
+    ? 'Standard workload'
+    : preset === 'mini'
+      ? 'Reduced workload'
+      : preset;
 export const gib = (bytes: number | undefined) =>
   typeof bytes === 'number'
     ? `${Number((bytes / 2 ** 30).toFixed(1))} GiB`
@@ -108,8 +113,8 @@ export function systemLabel(
     : withVersion;
 }
 export const PROFILE_LABELS: Readonly<Record<string, string>> = {
-  local_single_host: 'Single host',
-  economic_single_vm: 'Economic single-VM',
+  local_single_host: 'Driver and server on one host',
+  economic_single_vm: 'Driver and server on one VM',
   paper_separated_vms: 'Separate driver and server VMs',
 };
 /** Compact engine version for narrow table headers; full build/distro strings stay in the detail panel. */

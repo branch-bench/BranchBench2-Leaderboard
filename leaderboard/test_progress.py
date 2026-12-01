@@ -8,7 +8,16 @@ from leaderboard import import_results, progress, submit
 
 
 def test_workload_uses_the_selected_lanes_scales_and_modes() -> None:
-    assert progress.workload(["--phase", "prod", "--lane", "all"])[1:] == (16, 6)
+    prod_label, prod_steps, prod_entries = progress.workload(["--phase", "prod", "--lane", "all"])
+    assert (prod_steps, prod_entries) == (16, 6)
+    assert prod_label == "Microbenchmark W=1,2,4,8 / Macrobenchmark Standard workload, Simulation enabled + Native only"
+    alpha_label, alpha_steps, alpha_entries = progress.workload(
+        ["--phase", "alpha", "--lane", "all", "--smoke"]
+    )
+    assert (alpha_steps, alpha_entries) == (7, 2)
+    assert alpha_label == (
+        "Microbenchmark W=1 (reduced repetitions) · scale / Macrobenchmark Reduced workload, Simulation enabled"
+    )
     assert progress.workload(["--phase", "prod", "--lane", "macro", "--macro-mode", "simulation"])[1:] == (6, 1)
     assert progress.workload(["--phase", "prod", "--lane", "all", "--scales", "1", "--macro-mode", "simulation"])[1:] == (7, 2)
     assert progress.workload(["--phase", "prod", "--lane", "micro", "--axes", "rows"])[1:] == (1, 1)

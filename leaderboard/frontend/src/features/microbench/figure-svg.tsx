@@ -1,6 +1,114 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { useTip } from '../../components/tip';
 import type { FigureSeriesStyle, MarkerShape } from './figure-data';
+
+const PATH_MORPH_MS = 260;
+const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+type PointCoords = ReadonlyMap<string, readonly [number, number]>;
+
+function useInterpolatedPoints(
+  series: readonly PlottedSeries[],
+): PointCoords | null {
+  const hasPaths = series.some((entry) => entry.marks.length >= 2);
+  const signature = hasPaths
+    ? JSON.stringify(
+        series.flatMap((entry) =>
+          entry.marks.map(
+            (mark) =>
+              [
+                `${entry.key}\0${mark.value}`,
+                Number(mark.x.toFixed(2)),
+                Number(mark.y.toFixed(2)),
+              ] as const,
+          ),
+        ),
+      )
+    : '';
+  const [frame, setFrame] = useState<PointCoords | null>(null);
+  const shownRef = useRef<PointCoords | null>(null);
+
+  useLayoutEffect(() => {
+    if (!signature) {
+      shownRef.current = null;
+      setFrame(null);
+      return;
+    }
+    const entries = JSON.parse(signature) as [string, number, number][];
+    const targets = new Map<string, readonly [number, number]>(
+      entries.map(([key, x, y]) => [key, [x, y] as const]),
+    );
+    const prev = shownRef.current;
+    if (!prev || prefersReducedMotion()) {
+      shownRef.current = targets;
+      setFrame(null);
+      return;
+    }
+    let moved = false;
+    for (const [key, [tx, ty]] of targets) {
+      const from = prev.get(key);
+      if (
+        from &&
+        (Math.abs(from[0] - tx) > 0.5 || Math.abs(from[1] - ty) > 0.5)
+      ) {
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) {
+      shownRef.current = targets;
+      setFrame(null);
+      return;
+    }
+    const from = new Map(prev);
+    const initial = new Map<string, readonly [number, number]>();
+    for (const [key, target] of targets)
+      initial.set(key, from.get(key) ?? target);
+    shownRef.current = initial;
+    setFrame(initial);
+
+    let raf = 0;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / PATH_MORPH_MS);
+      const k = easeOutCubic(t);
+      const next = new Map<string, readonly [number, number]>();
+      for (const [key, [tx, ty]] of targets) {
+        const origin = from.get(key);
+        next.set(
+          key,
+          origin
+            ? [
+                origin[0] + (tx - origin[0]) * k,
+                origin[1] + (ty - origin[1]) * k,
+              ]
+            : [tx, ty],
+        );
+      }
+      shownRef.current = next;
+      if (t < 1) {
+        setFrame(next);
+        raf = requestAnimationFrame(step);
+      } else {
+        setFrame(null);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [signature]);
+
+  return frame;
+}
 
 /** The drawing area of a plot inside its SVG box, in SVG units. */
 export interface PlotFrame {
@@ -235,22 +343,26 @@ export function SeriesMarks({
   onHoverValue?: (value: number | null) => void;
 }) {
   const tip = useTip();
+  const interpolated = useInterpolatedPoints(series);
   // The index of each series' first mark among the marks of the whole plot.
   const offsets = series.map((_, index) =>
     series
       .slice(0, index)
       .reduce((count, entry) => count + entry.marks.length, 0),
   );
+  const pointOf = (seriesKey: string, mark: PlottedMark) =>
+    interpolated?.get(`${seriesKey}\0${mark.value}`) ??
+    ([mark.x, mark.y] as const);
   return series.map(({ key, style, marks }, seriesIndex) => (
     <g key={key}>
       {marks.length >= 2 && (
         <path
           className="micro-fig-path"
           d={marks
-            .map(
-              ({ x, y }, index) =>
-                `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`,
-            )
+            .map((mark, index) => {
+              const [x, y] = pointOf(key, mark);
+              return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+            })
             .join(' ')}
           stroke={style.color}
           strokeDasharray={style.dashed ? '4 3' : undefined}
@@ -258,6 +370,7 @@ export function SeriesMarks({
       )}
       {marks.map((mark, markIndex) => {
         const index = offsets[seriesIndex]! + markIndex,
+          [x, y] = pointOf(key, mark),
           target = tip.target(mark.tip),
           leave = () => onHoverValue?.(null);
         return (
@@ -272,6 +385,9 @@ export function SeriesMarks({
             tabIndex={roving.activeIndex === index ? 0 : -1}
             role="img"
             aria-label={mark.title}
+            style={{
+              transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`,
+            }}
             onPointerEnter={(event) => {
               onHoverValue?.(mark.value);
               target.onPointerEnter(event);
@@ -300,21 +416,21 @@ export function SeriesMarks({
             <title>{mark.title}</title>
             <circle
               className="micro-fig-hl-ring"
-              cx={mark.x}
-              cy={mark.y}
+              cx={0}
+              cy={0}
               r={mark.r + 4.5}
               stroke={style.color}
             />
             <circle
               className="micro-fig-hit"
-              cx={mark.x}
-              cy={mark.y}
+              cx={0}
+              cy={0}
               r={Math.max(mark.r + 6, 15)}
             />
             <MarkerGraphic
               shape={style.shape}
-              cx={mark.x}
-              cy={mark.y}
+              cx={0}
+              cy={0}
               r={mark.r}
               color={style.color}
               hollow={style.hollow}

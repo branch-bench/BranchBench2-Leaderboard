@@ -173,7 +173,8 @@ export function WorkflowExplorer() {
               {current.settings.length > 0 && (
                 <section aria-labelledby={`workflow-settings-${key}`}>
                   <h3 id={`workflow-settings-${key}`}>
-                    Full driver settings (W = 1, intensity = 1)
+                    Standard driver settings (W = 1, branch and data intensities
+                    = 1)
                   </h3>
                   <dl className="driver-settings">
                     {current.settings.map(([term, value]) => (
@@ -211,10 +212,10 @@ export function WorkflowExplorer() {
               <div id="workflow-results">
                 {presetText && group && (
                   <p className="fine">
-                    Preset: <strong>{presetText}</strong> ·{' '}
+                    Workload: <strong>{presetText}</strong> ·{' '}
                     {branchModeLabel(group.nativeOnly)}.
                     {preset !== 'full' &&
-                      ` Measured times used the ${presetText} configuration rather than full workload settings.`}
+                      ` Measured times used the ${presetText.toLowerCase()} rather than standard driver settings.`}
                   </p>
                 )}
                 {effectiveParams.length > 0 && (

@@ -25,6 +25,8 @@ export interface BranchSweeps {
   readonly grid: readonly VerbAxis[];
   readonly measurements: readonly Measurement[];
   readonly columns: readonly SystemColumn[];
+  /** All columns before text search, so search hides columns without rescaling heatmaps. */
+  readonly allColumns: readonly SystemColumn[];
   /** The repetition protocol, when every column ran the same one. */
   readonly sharedProtocol: string | null;
   /** The latency and storage plot of every single-client sweep, by axis key. */
@@ -39,24 +41,37 @@ export function branchSweeps(
   records: readonly VerbRecord[],
   engineGrid: readonly VerbAxis[],
   statistic: Statistic = 'median',
+  visibleRecord?: (record: VerbRecord) => boolean,
 ): BranchSweeps {
   const grid = paperAxes(engineGrid),
-    measurements = measurementsFor(records, grid),
-    columns = columnsFor(measurements),
-    panels = PAPER_SINGLE_CLIENT_AXES.flatMap((meta) => {
+    allMeasurements = measurementsFor(records, grid),
+    allColumns = columnsFor(allMeasurements),
+    columns = visibleRecord
+      ? allColumns.filter((column) => visibleRecord(column.record))
+      : allColumns,
+    allPanels = PAPER_SINGLE_CLIENT_AXES.flatMap((meta) => {
       const axis = resolvePaperAxis(meta.key, grid);
       return axis
-        ? [buildFigure3Panel(axis, measurements, columns, statistic)]
+        ? [buildFigure3Panel(axis, allMeasurements, allColumns, statistic)]
         : [];
-    });
+    }),
+    panels = visibleRecord
+      ? PAPER_SINGLE_CLIENT_AXES.flatMap((meta) => {
+          const axis = resolvePaperAxis(meta.key, grid);
+          return axis
+            ? [buildFigure3Panel(axis, allMeasurements, columns, statistic)]
+            : [];
+        })
+      : allPanels;
   return {
     grid,
-    measurements,
+    measurements: allMeasurements,
     columns,
+    allColumns,
     sharedProtocol: sharedProtocolSummary(columns),
     panels: new Map(panels.map((panel) => [panel.meta.key, panel])),
-    sharedLatencyValues: sharedFigure3LatencyValues(panels),
-    concurrent: buildFigure4Data(measurements, columns, grid, statistic),
+    sharedLatencyValues: sharedFigure3LatencyValues(allPanels),
+    concurrent: buildFigure4Data(allMeasurements, columns, grid, statistic),
     concurrentAxis: resolvePaperAxis(CONCURRENT_DELETE_AXIS.key, grid)!,
   };
 }

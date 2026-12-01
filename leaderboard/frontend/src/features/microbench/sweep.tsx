@@ -23,7 +23,7 @@ const cellId = (scrollKey: string, measurement: Measurement) =>
   `micro-cell-${scrollKey}-${encodeURIComponent(sourceKey(measurement))}`;
 
 /** What one cell prints: the latency over the storage overhead, or the state of a condition without a latency. */
-function MeasurementReading({
+export function MeasurementReading({
   cell,
   statistic,
 }: {
@@ -42,7 +42,10 @@ function MeasurementReading({
     <>
       {measured ? (
         <>
-          <strong>
+          <strong
+            key={`${measured.value}${measured.unit}`}
+            className="micro-val-fade"
+          >
             {measured.value} <span>{measured.unit}</span>
           </strong>
           <small
@@ -56,7 +59,9 @@ function MeasurementReading({
           </small>
         </>
       ) : timed ? (
-        <small className="is-quiet">No {statistic} recorded</small>
+        <small key={`no-${statistic}`} className="is-quiet micro-val-fade">
+          No {statistic} recorded
+        </small>
       ) : (
         <OutcomeStatus kind={kind} />
       )}
@@ -78,6 +83,7 @@ export function SweepHeatmap({
   axis,
   measurements,
   columns,
+  scaleColumns = columns,
   statistic,
   selected,
   showOperationInHead = false,
@@ -90,6 +96,7 @@ export function SweepHeatmap({
   axis: VerbAxis;
   measurements: readonly Measurement[];
   columns: readonly SystemColumn[];
+  scaleColumns?: readonly SystemColumn[];
   statistic: Statistic;
   selected: Measurement | null;
   showOperationInHead?: boolean;
@@ -123,7 +130,13 @@ export function SweepHeatmap({
           {
             key: 'sweep',
             label: `${axis.verb} ${titleLabel}`,
-            rows: sweepRows(axis, measurements, columns, statistic),
+            rows: sweepRows(
+              axis,
+              measurements,
+              columns,
+              statistic,
+              scaleColumns,
+            ),
           },
         ]}
         isSelected={(measurement) =>

@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
+import { Disclosure } from '../../components/disclosure';
 import {
   EvidenceDrawer,
   EvidenceHead,
@@ -95,6 +96,25 @@ function WorkflowPanel({
                 Branching operations
               </h3>
               <p className="workflow-operation-summary">{spec.summary}</p>
+              {spec.terms.length > 0 && (
+                <Disclosure title="Symbols">
+                  <dl className="driver-terms">
+                    {spec.terms.map(([term, description]) => (
+                      <div key={term}>
+                        <dt>{term}</dt>
+                        <dd>{description}</dd>
+                      </div>
+                    ))}
+                    {workflowKey !== 'context_mgmt' &&
+                      workflowKey !== 'multi_agent' && (
+                        <div>
+                          <dt>W</dt>
+                          <dd>TPC-C warehouses (default W = 1)</dd>
+                        </div>
+                      )}
+                  </dl>
+                </Disclosure>
+              )}
             </section>
           )}
         </div>
@@ -142,7 +162,7 @@ function WorkflowPanel({
                 className="btn rank-action"
                 onClick={onRank}
               >
-                End-to-end performance
+                Scenario ranking
               </button>
             )}
           </div>

@@ -34,7 +34,7 @@ export interface MicroState extends Narrowing {
   readonly statistic: 'median' | 'mean';
   readonly simulation: boolean;
   readonly operation: string; // '' = Overview, BranchOperation, or 'data'
-  readonly condition: string; // axis name within operation, or 'verb:axis' on Overview
+  readonly condition: string; // axis name within operation, or verb:axis on Overview
 }
 export interface AppState {
   readonly host: string;

@@ -35,15 +35,16 @@ def workload(arguments: list[str]) -> tuple[str, int, int]:
         verbs = args.verbs.split(",") if args.verbs else []
         axes = args.axes.split(",") if args.axes else (["scale"] if args.phase == "alpha" else [])
         scales = [scale for scale in candidates if points_for_run(scale, verbs, axes)]
-        label = "Micro W=" + ",".join(map(str, scales))
+        label = "Microbenchmark W=" + ",".join(map(str, scales))
         if args.smoke:
-            label += " (smoke)"
+            label += " (reduced repetitions)"
         settings.append(" · ".join([label, *verbs, *axes]))
     if args.lane != "micro":
         mode = args.macro_mode or ("both" if args.phase == "prod" else "simulation")
         modes = ["simulation", "native-only"] if mode == "both" else [mode]
-        preset = "full" if args.phase == "prod" else "mini"
-        settings.append(f"Macro {preset}, {' + '.join(modes)}")
+        mode_labels = ["Simulation enabled" if m == "simulation" else "Native only" for m in modes]
+        preset = "Standard workload" if args.phase == "prod" else "Reduced workload"
+        settings.append(f"Macrobenchmark {preset}, {' + '.join(mode_labels)}")
     return " / ".join(settings), len(scales) + len(modes) * len(SCENARIOS), len(scales) + len(modes)
 
 

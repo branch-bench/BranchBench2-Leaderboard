@@ -203,9 +203,9 @@ function OperationEvidence({ attempt }: { attempt: Attempt }) {
       <Disclosure title="Operations, SQL breakdown and metrics">
         {table4 && (
           <p className="fine">
-            Recorded adapter support: N = Native, S = Simulated as declared by
-            the adapter. Engines whose native primitive differs from the
-            benchmark’s operation semantics are marked with †.
+            Adapter support: N = native, S = simulated (LR: LSN read, SC: SCN
+            read, SR: snapshot read, CR: checkpoint read, DC: DB clone, FT:
+            foreign table, DD: DB drop), † = native semantics differ.
           </p>
         )}
         <DetailTable

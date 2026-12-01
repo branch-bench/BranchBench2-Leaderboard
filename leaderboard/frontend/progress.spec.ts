@@ -5,7 +5,8 @@ const full = {
   id: '11111111111140008000000000000001',
   phase: 'prod',
   started: '2026-11-30T13:00:00Z',
-  settings: 'Micro W=1,2,4,8 / Macro full, simulation + native-only',
+  settings:
+    'Microbenchmark W=1,2,4,8 / Macrobenchmark Standard workload, Simulation enabled + Native only',
   steps: 16,
   active: true,
   workers: [

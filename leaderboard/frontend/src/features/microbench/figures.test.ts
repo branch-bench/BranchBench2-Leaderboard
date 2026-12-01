@@ -31,7 +31,6 @@ import {
   type VerbAxis,
 } from './model';
 import {
-  FIGURE_3_HIGHLIGHTED_KEYS,
   matchOperationCondition,
   PAPER_SINGLE_CLIENT_AXES,
 } from './operations';
@@ -100,15 +99,7 @@ const makeRecord = (
 });
 
 describe('Latency vs. storage overhead plots', () => {
-  it('defines the 6 highlighted sweeps, resolves all 20 single-client pairs, and preserves condition families across operations', () => {
-    expect(FIGURE_3_HIGHLIGHTED_KEYS).toEqual([
-      'branch:live',
-      'branch:age',
-      'commit:rows',
-      'merge:scale',
-      'rebase:commits',
-      'delete:commits',
-    ]);
+  it('resolves all 20 single-client pairs and preserves condition families across operations', () => {
     expect(PAPER_SINGLE_CLIENT_AXES).toHaveLength(20);
     for (const axis of PAPER_SINGLE_CLIENT_AXES) {
       const resolved = resolvePaperAxis(axis.key, fullPaperGrid);

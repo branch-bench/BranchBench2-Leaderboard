@@ -181,8 +181,8 @@ export function Figure5Chart<Row extends TimetableRow>({
   const togglePin = (id: string) => onPin(pin === id ? null : id);
   const orderSummary =
     ordering.mode === 'branch_live'
-      ? 'Ordered by single-branch creation latency (W = 1).'
-      : `Ordered by elapsed time in ${workflow(sorted).name}.`;
+      ? 'Worker-sec = sum of op latencies across concurrent workers. Ordered by W = 1 branch latency (ms).'
+      : `Worker-sec = sum of op latencies across concurrent workers. Ordered by ${workflow(sorted).name} elapsed time.`;
 
   return (
     <section
@@ -377,8 +377,8 @@ export function Figure5Chart<Row extends TimetableRow>({
           Failed, unsupported, or timed out (no bar)
         </p>
         <p>
-          Independent zero-based linear axes. S5 data ops include spine traffic.
-          S3, S4, and S6 exclude spine traffic.
+          Independent linear axes per panel. S5 data ops include main-branch
+          (spine) load; S3, S4, and S6 exclude it.
         </p>
       </div>
     </section>

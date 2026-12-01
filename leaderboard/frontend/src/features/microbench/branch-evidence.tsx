@@ -9,7 +9,12 @@ import {
 } from '../../components/evidence-drawer';
 import { MetaGrid } from '../../components/meta';
 import { OutcomeStatus } from '../../components/status';
-import { branchModeLabel, fmt } from '../../domain/format';
+import {
+  branchModeLabel,
+  fmt,
+  plural,
+  PROFILE_LABELS,
+} from '../../domain/format';
 import type { VerbPoint } from '../macrobench/types';
 import {
   conditionText,
@@ -135,7 +140,10 @@ export function BranchEvidencePanel({
               ? null
               : `${storageScopeText(measurement)} ${count(point.storage?.n ?? 0, 'reading')}.`,
           ],
-          ['Data size', `W = ${record.scale}`],
+          [
+            'Data size',
+            `W = ${record.scale} (${plural(record.scale, 'warehouse')})`,
+          ],
           ['Execution mode', branchModeLabel(record.native_only)],
           ['Version', record.version],
         ]}
@@ -162,7 +170,11 @@ export function BranchEvidencePanel({
               ['Engine commit', record.engine_commit],
               ['Source commit', record.commit],
               ['Machine', record.machine],
-              ['Execution profile', record.execution_profile],
+              [
+                'Execution profile',
+                PROFILE_LABELS[record.execution_profile] ??
+                  record.execution_profile,
+              ],
               ['Started', record.started ?? record.date],
             ]}
           />

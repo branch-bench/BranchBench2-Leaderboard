@@ -52,7 +52,7 @@ export const viewFor = (hash: string): ViewName => {
         : 'leaderboard';
 };
 
-/** A listed filter parameter switches on only its values; an absent one keeps every value on. */
+/** A listed filter parameter switches on only its values; an absent one keeps its default (all on, or no required capabilities). */
 const readFilters = (filters: RecordFilters, params: Params) =>
   mapFilters(filters, (toggles, key) => {
     const param = FILTER_PARAMS[key];
@@ -60,7 +60,7 @@ const readFilters = (filters: RecordFilters, params: Params) =>
     return Object.fromEntries(
       Object.keys(toggles).map((value) => [
         value,
-        !selected || selected.has(value),
+        selected ? selected.has(value) : key !== 'tags',
       ]),
     );
   });
@@ -89,7 +89,13 @@ function readMacro(
 
 function readMicro(micro: MicroState, params: Params): MicroState {
   const op =
-    params.op === 'data' || isBranchOperation(params.op) ? params.op : '';
+    params.op === 'data' ||
+    params.op === 'explorer' ||
+    isBranchOperation(params.op)
+      ? params.op
+      : params.cond?.includes(':')
+        ? 'explorer'
+        : '';
   return {
     ...micro,
     filters: readFilters(micro.filters, params),
@@ -230,7 +236,7 @@ export function boardHash(
   add('q', shown.search);
   for (const key of FILTER_KEYS) {
     const toggles = shown.filters[key];
-    if (narrows(toggles))
+    if (narrows(toggles, key))
       parts.push([
         FILTER_PARAMS[key],
         Object.keys(toggles)

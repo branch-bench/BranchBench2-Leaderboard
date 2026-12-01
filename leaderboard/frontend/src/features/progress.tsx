@@ -48,6 +48,10 @@ function DatabaseRuns({ batch }: { batch: Report['batches'][number] }) {
         </span>
       </header>
       <p className="batch-settings">{batch.settings}</p>
+      <p className="fine">
+        Standard batch: 16 steps (4 scales + 6 scenarios × 2 modes), 6 result
+        files.
+      </p>
       <table
         className="progress-table database-runs"
         aria-label={'Database progress for batch ' + shortId}
@@ -55,8 +59,8 @@ function DatabaseRuns({ batch }: { batch: Report['batches'][number] }) {
         <thead>
           <tr>
             <th scope="col">Database</th>
-            <th scope="col">Progress</th>
-            <th scope="col">On leaderboard</th>
+            <th scope="col">Measurement steps finished</th>
+            <th scope="col">Result files on leaderboard</th>
           </tr>
         </thead>
         <tbody>
@@ -208,7 +212,7 @@ export function ProgressView() {
         <p className="progress-checked" aria-busy={refreshing}>
           <Icon kind="refresh" />
           <span>
-            Last checked{' '}
+            Latest report{' '}
             <time dateTime={report.checked}>{timestamp(report.checked)}</time>
           </span>
         </p>

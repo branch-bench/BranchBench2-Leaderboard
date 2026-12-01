@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Bootstrap } from '../data/types';
-import { matchesFilters } from '../domain/filter';
+import { clearFilters, matchesFilters } from '../domain/filter';
+import { matchesSearch } from '../domain/search';
 import { SCENARIOS } from '../features/macrobench/definitions';
 import type { DataOpsRecord } from '../features/microbench/dataops-model';
 import { appReducer, initialState } from './state';
@@ -69,5 +70,50 @@ describe('microbenchmark filters', () => {
       operation: 'branch',
       condition: 'live',
     });
+  });
+
+  it('matches displayed version, host CPU, hosting, profile, and required capabilities', () => {
+    const dolt: DataOpsRecord = {
+      ...dataRecord,
+      system: 'Dolt',
+      version: '2.4.2',
+      tags: ['Go', 'MySQL protocol', 'Git-style branches'],
+      environment: { cpu: 'Apple M5', cpus: 10, memory_bytes: 32 * 2 ** 30 },
+    };
+    const doltgres: DataOpsRecord = {
+      ...dataRecord,
+      system: 'Doltgres',
+      version: '1.4.0',
+      tags: ['Go', 'Postgres protocol', 'Git-style branches'],
+      environment: { cpu: 'Apple M5', cpus: 10, memory_bytes: 32 * 2 ** 30 },
+    };
+    expect(matchesSearch(dolt, 'v2.4.2')).toBe(true);
+    expect(matchesSearch(dolt, 'Apple M5')).toBe(true);
+    expect(matchesSearch(dolt, 'Self-hosted')).toBe(true);
+    expect(matchesSearch(dolt, 'Driver and server')).toBe(true);
+    expect(matchesSearch(doltgres, 'v2.4.2')).toBe(false);
+
+    const bootstrap: Bootstrap = {
+      phase: 'local',
+      macroCampaigns: [],
+      macroExcluded: [],
+      macroArchive: [],
+      verbs: [],
+      verbsGrid: [],
+      verbsExcluded: [],
+      dataOps: [dolt, doltgres],
+      dataOpsExcluded: [],
+      macroSuite: { scenarios: SCENARIOS },
+    };
+    const filters = initialState(bootstrap).micro.filters;
+    expect(matchesFilters(dolt, filters)).toBe(true);
+    expect(matchesFilters(doltgres, filters)).toBe(true);
+    const mysqlOnly = {
+      ...filters,
+      tags: { ...filters.tags, 'MySQL protocol': true },
+    };
+    expect(matchesFilters(dolt, mysqlOnly)).toBe(true);
+    expect(matchesFilters(doltgres, mysqlOnly)).toBe(false);
+    expect(matchesFilters(doltgres, clearFilters(mysqlOnly))).toBe(true);
   });
 });

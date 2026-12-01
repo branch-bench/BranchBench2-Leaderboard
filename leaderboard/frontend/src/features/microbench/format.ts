@@ -71,7 +71,7 @@ export const axisBytesText = (bytes: number): string => {
 
 /** Compact latency label for chart axes (for example, "1 ms", "10 ms", "1 s"). */
 export const axisLatencyText = (seconds: number): string =>
-  seconds < 1 ? `${fixed(seconds * 1000)} ms` : `${fixed(seconds)} s`;
+  seconds < 1 ? `${fmt(seconds * 1000)} ms` : `${fmt(seconds)} s`;
 
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${fmt(n)} ${n === 1 ? one : many}`;

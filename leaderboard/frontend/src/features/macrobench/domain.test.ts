@@ -100,15 +100,15 @@ describe('macro outcomes and ranks', () => {
       diagram: null,
     });
   });
-  it('rounds the display to at most two places without creating rank ties', () => {
+  it('formats measurements to two decimal places without creating rank ties', () => {
     expect([0, 0.004, -0.004, 0.005, 1.005, 42.5, 42].map(fixed)).toEqual([
-      '0',
+      '0.00',
       '<0.01',
       '>−0.01',
       '0.01',
       '1.01',
-      '42.5',
-      '42',
+      '42.50',
+      '42.00',
     ]);
     const rows = [2.001, 2.004].map((value) =>
       campaign(
@@ -120,8 +120,8 @@ describe('macro outcomes and ranks', () => {
     );
     const stats = groupStats(rows, 'rl_env');
     expect(rows.map((row) => fixed(completion(row, 'rl_env')!))).toEqual([
-      '2',
-      '2',
+      '2.00',
+      '2.00',
     ]);
     expect(rows.map((row) => stats.rank.get(row))).toEqual([1, 2]);
   });

@@ -34,7 +34,7 @@ export const DRIVER_TERMS: readonly (readonly [string, string])[] = [
   ],
   [
     'Data scale',
-    'The data scale W (number of TPC-C warehouses; default W = 1) sets how large the database is.',
+    'The data scale W (number of TPC-C warehouses; default W = 1) sets how large the database is. S2 and S3 use scenario-specific schemas without W.',
   ],
   [
     'Branch intensity',
@@ -43,6 +43,18 @@ export const DRIVER_TERMS: readonly (readonly [string, string])[] = [
   [
     'Data intensity',
     'The data intensity multiplier (default 1) sets how much SQL runs on each branch.',
+  ],
+  [
+    'spine',
+    'The main branch serving concurrent background production or analytical load.',
+  ],
+  [
+    'Invariant checks',
+    'Post-operation assertions checking that branch rows and schemas match expected state.',
+  ],
+  [
+    'GC',
+    'Garbage collection reclaiming unreferenced storage after branches are deleted.',
   ],
 ];
 
@@ -68,7 +80,16 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
         'Per rollout: 30 exec() steps; per step: 4 reads + 4 writes + 10% probability of schema change',
       ],
     ],
-    terms: [],
+    terms: [
+      ['T', 'tasks (one error-seeded branch each)'],
+      ['t_i', 'initial root state of task i (t_1 … t_T)'],
+      ['G', 'rollouts explored per task'],
+      ['S', 'exec() steps from root t_i to each rollout leaf'],
+      [
+        'GRPO',
+        'Group Relative Policy Optimization reward query across G leaves',
+      ],
+    ],
     ops: ['branch', 'commit', 'diff', 'delete'],
     alt: 'It generates T tasks, each in a separate branch, and initializes the branch with injected errors. The agent in each branch executes tree-based exploration to generate G rollouts of S steps from roots t_1 through t_T. Each task computes diffs between its G leaves and the initial state t_i, and deletes the task’s branches after scoring.',
     story:
@@ -99,7 +120,10 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
         'Per cycle: 100 exec() on spine (1 write + 1 read each), 50% probability of index/view creation on a candidate branch',
       ],
     ],
-    terms: [],
+    terms: [
+      ['N', 'candidate branches forked per compaction cycle (A, B, and C)'],
+      ['ff', 'fast-forward merge of the selected branch into main'],
+    ],
     ops: ['branch', 'commit', 'merge', 'rebase', 'revert', 'delete'],
     alt: 'At the start of compaction, the agent forks N branches (A, B, and C) to try alternative strategies. The agent commits each branch, tentatively selects B, and fast-forwards (ff) into main. The agent reverts B and rebases the later interactions onto branch A, deleting C past the retention period.',
     story:
@@ -129,7 +153,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
         'Per round: 1 exec() on each agent branch (5 writes + 3 reads, 30% of edits on shared keys), 200 spine exec() (1 write each)',
       ],
     ],
-    terms: [],
+    terms: [
+      ['N', 'concurrent agents per round'],
+      ['R', 'collaboration rounds'],
+      ['K', 'shared keys with overlapping row updates'],
+      ['λ', 'concurrent update rate on main'],
+    ],
     ops: ['branch', 'commit', 'merge', 'delete'],
     alt: 'Over R rounds, N agents branch from a common checkpoint and perform small batches of reads and writes overlapping on K keys while main updates at rate λ. Agents merge into main individually, resolve conflicts, and delete their branches after merge.',
     story:
@@ -159,7 +188,10 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       ],
       ['Spine workers', '8'],
     ],
-    terms: [],
+    terms: [
+      ['N', 'total feature branches'],
+      ['M', 'maximum concurrent feature branches'],
+    ],
     ops: ['branch', 'commit', 'rebase', 'delete'],
     alt: 'Agents create N feature branches with M concurrent. Each branch makes many schema and data changes during development, periodically rebases to main under heavy production traffic, then enters a quieter review phase before development branches are deleted.',
     story:
@@ -192,7 +224,12 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       ],
       ['Spine workers', '8'],
     ],
-    terms: [],
+    terms: [
+      ['H', 'commits generated on main'],
+      ['F', 'commits before head where corruption was injected'],
+      ['B', 'investigation branches created'],
+      ['W_h', 'recent commit window searched on main'],
+    ],
     ops: ['branch', 'commit', 'diff', 'reset', 'delete'],
     alt: 'The workload generates a dense history of H main commits and places a corrupting deployment F commits before the head. It creates B investigation branches from historical commits within the most recent W_h commits, runs diff() against the current head, hard-resets main, and deletes the branches.',
     story:
@@ -222,7 +259,13 @@ const WORKFLOWS: Readonly<Record<KnownWorkflowKey, WorkflowDefinition>> = {
       ],
       ['Spine workers', '4'],
     ],
-    terms: [],
+    terms: [
+      ['B', 'ingestion batches'],
+      ['M', 'order rows per batch'],
+      ['C', 'maximum concurrent batch branches'],
+      ['S', 'exec() steps per batch'],
+      ['T', 'failed validations before reset and resume'],
+    ],
     ops: ['branch', 'commit', 'merge', 'rebase', 'reset', 'delete'],
     alt: 'Data pipeline agents ingest B batches of M order rows with up to C concurrent batches over S execution steps. Pipelines may fail T validations, reset to an earlier commit, rebase onto main, resolve conflicts, merge, and delete their branches after merge.',
     story:

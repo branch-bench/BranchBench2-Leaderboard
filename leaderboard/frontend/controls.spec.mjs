@@ -31,11 +31,11 @@ test('library dropdown keeps one CPU configuration across both suites and shared
     await expect(rows.first()).not.toHaveAttribute('data-id', eight);
     const sixteen = await rows.first().getAttribute('data-id');
     await page.getByRole('tab', {name: 'Microbench'}).click();
-    await expect(page.getByRole('tablist', {name: 'Branch operations'}).getByRole('tab')).toHaveCount(9);
+    await expect(page.getByRole('tablist', {name: 'Branch operations'}).getByRole('tab')).toHaveCount(10);
     await expect(host).toContainText('16 logical CPUs');
     await page.reload();
     await expect(host).toContainText('16 logical CPUs');
-    await expect(page.getByRole('tablist', {name: 'Branch operations'}).getByRole('tab')).toHaveCount(9);
+    await expect(page.getByRole('tablist', {name: 'Branch operations'}).getByRole('tab')).toHaveCount(10);
     await page.getByRole('tab', {name: 'Macrobench'}).click();
     await expect(host).toContainText('16 logical CPUs');
     await expect(rows.first()).toHaveAttribute('data-id', sixteen);
@@ -48,11 +48,12 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await macro.press('ArrowRight');
     await expect(micro).toBeFocused();
     await expect(micro).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tablist', {name: 'Branch operations'}).getByRole('tab')).toHaveCount(10);
+    await expect(page.getByRole('tablist', {name: 'Branch operations'}).getByRole('tab')).toHaveCount(11);
     await micro.press('Home');
     await expect(macro).toBeFocused();
     await expect(macro).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
+    await expect(page).toHaveURL(/#agent-workflows$/);
 
     // Focus opens the host menu on the selected option, and each arrow moves the highlight.
     const host = page.getByRole('combobox', {name: 'Host CPU configuration', exact: true});
@@ -65,13 +66,14 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await expect(host).toHaveAttribute('aria-expanded', 'false');
     await expect(host).toContainText('8 logical CPUs');
     await page.reload();
+    await expect(macro).toHaveAttribute('aria-selected', 'true');
     await host.focus();
     await host.press('ArrowDown');
     await host.press('Enter');
     await expect(host).toContainText('16 logical CPUs');
     await expect(page).toHaveURL(/host=/);
 
-    await page.locator('.pair').getByRole('button', {name: 'End-to-end performance'}).click();
+    await page.locator('.pair').getByRole('button', {name: 'Scenario ranking'}).click();
     const workflows = page.getByRole('tablist', {name: 'Workflow'});
     const first = workflows.getByRole('tab', {name: 'Agentic RL environment', exact: true});
     const second = workflows.getByRole('tab', {name: 'Agent context management', exact: true});

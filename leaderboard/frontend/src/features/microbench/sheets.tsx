@@ -1,5 +1,6 @@
 import { clsx } from 'clsx';
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Heatmap } from '../../components/heatmap';
 import { collectLegendEntries } from './figure-data';
 import {
   ConcurrentDeletePlot,
@@ -7,7 +8,8 @@ import {
   SeriesLegend,
 } from './figures';
 import { count } from './format';
-import { resolvePaperAxis, type Measurement } from './model';
+import { resolvePaperAxis, sourceKey, type Measurement } from './model';
+import { MatrixCell, SystemHead } from './matrix-cell';
 import {
   OperationDagGlyph,
   OperationDagKey,
@@ -17,17 +19,18 @@ import {
   axisKey,
   axisNote,
   BRANCH_OPERATIONS,
-  OPERATION_DESCRIPTIONS,
-  OPERATION_GLOSSES,
-  operationAxesMeta,
   OVERVIEW_DEFAULT_KEYS,
   overviewOperationAxes,
   paperAxisMetaByKey,
+  OPERATION_DESCRIPTIONS,
+  OPERATION_GLOSSES,
+  operationAxesMeta,
   type BranchOperation,
   type PaperAxisMeta,
 } from './operations';
 import type { Statistic } from './stats';
-import { HeatmapKey, SweepHeatmap } from './sweep';
+import { HeatmapKey, MeasurementReading, SweepHeatmap } from './sweep';
+import { baselineRows, sweepColumnHeads } from './sweep-model';
 import { omittedStorage, panelsOf, type BranchSweeps } from './sweeps';
 
 /** What every branch-operation sheet reads and reports. */
@@ -134,6 +137,7 @@ export function OverviewSheet({
     heatmap = {
       measurements: sweeps.measurements,
       columns: sweeps.columns,
+      scaleColumns: sweeps.allColumns,
       statistic,
       selected,
       onOpen,
@@ -160,7 +164,7 @@ export function OverviewSheet({
   };
 
   return (
-    <div className="micro-overview" id="micro-overview">
+    <div className="micro-overview">
       <div className="micro-atlas-top">
         <p className="micro-atlas-prompt">
           Select one of the eight branch operations to inspect its conditions
@@ -350,6 +354,112 @@ export function OverviewSheet({
   );
 }
 
+const baselineCellId = (measurement: Measurement) =>
+  `micro-cell-baseline-${encodeURIComponent(sourceKey(measurement))}`;
+
+/** All eight branch operations compared at the W = 1 baseline, each linking to its dedicated sweep tab. */
+export function BaselineSheet({
+  sweeps,
+  statistic,
+  selected,
+  onOpen,
+  onSelectOperation,
+}: {
+  readonly sweeps: BranchSweeps;
+  readonly statistic: Statistic;
+  readonly selected: Measurement | null;
+  readonly onOpen: (
+    measurement: Measurement,
+    opener: HTMLButtonElement,
+  ) => void;
+  readonly onSelectOperation: (operation: BranchOperation) => void;
+}) {
+  if (!sweeps.columns.length) return null;
+  const rows = baselineRows(
+    sweeps.measurements,
+    sweeps.columns,
+    sweeps.grid,
+    statistic,
+    sweeps.allColumns,
+  );
+  return (
+    <section
+      className="micro-baseline"
+      aria-labelledby="micro-baseline-heading"
+    >
+      <header className="micro-sheet-head">
+        <h2 id="micro-baseline-heading">Baseline latency by operation</h2>
+        <p className="micro-op-desc">
+          At W = 1 (1 warehouse): per-call latency and median storage delta.
+        </p>
+      </header>
+      <div
+        className="micro-baseline-table"
+        style={{ '--micro-cols': sweeps.columns.length } as CSSProperties}
+      >
+        <Heatmap
+          variant="matrix"
+          regionLabel={`Baseline latency by operation at W = 1: ${statistic} latency and storage overhead`}
+          remember={{ group: 'micro-sweep', key: 'overview-baseline' }}
+          aria-labelledby="micro-baseline-heading"
+          corner="Operation (W = 1)"
+          columns={sweepColumnHeads(sweeps.columns).map(
+            ({ key, system, meta, label }) => ({
+              key,
+              label,
+              head: <SystemHead system={system}>{meta}</SystemHead>,
+            }),
+          )}
+          groups={[
+            {
+              key: 'baseline',
+              label: 'Branch operations at W = 1',
+              rows: rows.map(({ operation, cells }) => {
+                const sweepCount = operationAxesMeta(operation).length;
+                return {
+                  key: operation,
+                  head: (
+                    <button
+                      type="button"
+                      className="micro-op-row-btn"
+                      onClick={() => onSelectOperation(operation)}
+                    >
+                      <span className="micro-op-row-main">
+                        <span className="micro-op-row-name">{operation}</span>
+                        <span className="micro-op-row-gloss">
+                          {OPERATION_GLOSSES[operation]}
+                        </span>
+                      </span>
+                      <span className="micro-op-row-sweeps">
+                        {count(sweepCount, 'sweep')} →
+                      </span>
+                    </button>
+                  ),
+                  cells,
+                };
+              }),
+            },
+          ]}
+          isSelected={(measurement) =>
+            selected !== null && sourceKey(selected) === sourceKey(measurement)
+          }
+          renderCell={(cell, open) => (
+            <MatrixCell
+              id={baselineCellId(cell.subject)}
+              fastest={cell.kind === 'value' && cell.fastest}
+              selected={open}
+              onOpen={(opener) => onOpen(cell.subject, opener)}
+            >
+              <MeasurementReading cell={cell} statistic={statistic} />
+            </MatrixCell>
+          )}
+        />
+      </div>
+      <HeatmapKey sharedProtocol={sweeps.sharedProtocol} />
+    </section>
+  );
+}
+
 /** One branch operation: a plot per condition, and the measurements of the selected condition. */
 export function OperationSheet({
   sweeps,
@@ -383,13 +493,14 @@ export function OperationSheet({
         <div className="micro-sheet-head-copy">
           <h2>{operation}</h2>
           <p className="micro-op-desc">{OPERATION_DESCRIPTIONS[operation]}</p>
-          <SeriesLegend
-            entries={legend}
-            showSizeKey={panels.some((panel) => panel.series.length > 0)}
-          />
         </div>
         <OperationDiagram operation={operation} />
       </div>
+
+      <SeriesLegend
+        entries={legend}
+        showSizeKey={panels.some((panel) => panel.series.length > 0)}
+      />
 
       <div className={clsx('micro-plate-grid', `is-cols-${metas.length}`)}>
         {metas.map((meta) => {
@@ -437,6 +548,20 @@ export function OperationSheet({
         })}
       </div>
       <OmittedStorageNote points={omittedStorage(panels)} />
+      <p className="micro-fig-note">
+        {active.kind === 'concurrent' ? (
+          <>
+            Concurrent deletion: one client deletes each branch. The plot shows
+            the {statistic} time for all deletions to finish.
+          </>
+        ) : (
+          <>
+            Single-client plots show {statistic} latency against the median
+            change in storage after each call. Larger points represent larger
+            condition values.
+          </>
+        )}
+      </p>
 
       {axis && (
         <section className="micro-sweep-section" key={axisKey(axis)}>
@@ -449,6 +574,7 @@ export function OperationSheet({
             axis={axis}
             measurements={sweeps.measurements}
             columns={sweeps.columns}
+            scaleColumns={sweeps.allColumns}
             statistic={statistic}
             selected={selected}
             hoverValue={hoverValue}

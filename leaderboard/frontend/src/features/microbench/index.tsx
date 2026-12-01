@@ -2,34 +2,29 @@ import { useEffect, useMemo, useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
+import { ExecutionModeControl } from '../../components/execution-mode';
 import { Modes } from '../../components/modes';
 import type { PublishedRecord } from '../../data/types';
-import { matchesFilters } from '../../domain/filter';
+import { clearFilters, isFiltered, matchesFilters } from '../../domain/filter';
 import { hostKey } from '../../domain/host';
 import { matchesSearch } from '../../domain/search';
 import { BranchEvidencePanel } from './branch-evidence';
 import { DataOperations, DataOpsEvidencePanel } from './dataops';
 import { dataOpsKey, type DataOpsMeasurement } from './dataops-model';
-import { sourceKey, type Measurement } from './model';
+import { configurationKey, sourceKey, type Measurement } from './model';
 import {
   axisKey,
-  CONCURRENT_DELETE_AXIS,
+  OVERVIEW_DEFAULT_KEYS,
+  paperAxisMetaByKey,
   isBranchOperation,
   matchOperationCondition,
   operationAxesMeta,
-  OVERVIEW_DEFAULT_KEYS,
-  paperAxisMetaByKey,
 } from './operations';
-import { OperationSheet, OverviewSheet } from './sheets';
+import { BaselineSheet, OperationSheet, OverviewSheet } from './sheets';
 import { STATISTICS, type Statistic } from './stats';
+import { SummaryView } from './summary';
 import { branchSweeps } from './sweeps';
-import {
-  microTabs,
-  OperationTabBar,
-  SimulationCheckbox,
-  tabId,
-  type MicroTab,
-} from './tabs';
+import { microTabs, OperationTabBar, tabId, type MicroTab } from './tabs';
 
 export { MicroMethodology } from './methodology';
 
@@ -53,55 +48,61 @@ export function MicrobenchView() {
   };
 
   const { host } = state;
-  const shownOnHost = useMemo(() => {
-    const shown = (record: PublishedRecord) =>
-      hostKey(record) === host &&
-      matchesFilters(record, filters) &&
-      matchesSearch(record, search);
+  const filteredOnHost = useMemo(() => {
+    const onHost = (record: PublishedRecord) =>
+      hostKey(record) === host && matchesFilters(record, filters);
     return {
-      verbs: bootstrap.verbs.filter(shown),
-      dataOps: bootstrap.dataOps.filter(shown),
+      verbs: bootstrap.verbs.filter(onHost),
+      dataOps: bootstrap.dataOps.filter(onHost),
     };
-  }, [bootstrap, host, filters, search]);
+  }, [bootstrap, host, filters]);
+  const shownDataOps = useMemo(
+    () =>
+      filteredOnHost.dataOps.filter((record) => matchesSearch(record, search)),
+    [filteredOnHost.dataOps, search],
+  );
+  const matchingVerbs = useMemo(
+    () =>
+      filteredOnHost.verbs.filter((record) => matchesSearch(record, search)),
+    [filteredOnHost.verbs, search],
+  );
   const hostHasRecords = bootstrap.verbs.some(
       (record) => hostKey(record) === host,
     ),
     hostHasDataOps = bootstrap.dataOps.some(
       (record) => hostKey(record) === host,
     ),
-    otherModeExists = shownOnHost.verbs.some(
+    otherModeExists = matchingVerbs.some(
       (record) => record.native_only === simulation,
     );
   const sweeps = useMemo(
     () =>
       branchSweeps(
-        shownOnHost.verbs.filter((record) => record.native_only !== simulation),
+        filteredOnHost.verbs.filter(
+          (record) => record.native_only !== simulation,
+        ),
         bootstrap.verbsGrid,
         statistic,
+        search.trim() ? (record) => matchesSearch(record, search) : undefined,
       ),
-    [shownOnHost, simulation, bootstrap.verbsGrid, statistic],
+    [filteredOnHost.verbs, simulation, bootstrap.verbsGrid, statistic, search],
   );
 
   const activeTab: MicroTab =
     operation === 'data' && hostHasDataOps
       ? 'data'
-      : isBranchOperation(operation)
-        ? operation
-        : '';
+      : operation === 'explorer'
+        ? 'explorer'
+        : isBranchOperation(operation)
+          ? operation
+          : '';
   const overviewKey =
     paperAxisMetaByKey(condition)?.key ?? OVERVIEW_DEFAULT_KEYS.branch;
   const operationAxis =
-    activeTab === '' || activeTab === 'data'
+    activeTab === '' || activeTab === 'explorer' || activeTab === 'data'
       ? null
       : (operationAxesMeta(activeTab).find((meta) => meta.name === condition) ??
         operationAxesMeta(activeTab)[0]!);
-  /** The axes whose measurements the active sheet shows as cells. */
-  const shownAxes =
-    activeTab === ''
-      ? [overviewKey, CONCURRENT_DELETE_AXIS.key]
-      : operationAxis
-        ? [operationAxis.key]
-        : [];
 
   const selectTab = (next: MicroTab) => {
     clearHover();
@@ -109,14 +110,11 @@ export function MicrobenchView() {
       type: 'microView',
       patch: {
         operation: next,
-        // A branch operation keeps the condition family of the sheet that the reader leaves.
+        // Keep the condition family when moving between Explorer and operation sheets.
         condition:
-          next === '' || next === 'data'
+          next === '' || next === 'explorer' || next === 'data'
             ? ''
-            : matchOperationCondition(
-                next,
-                activeTab === '' ? overviewKey : (operationAxis?.key ?? null),
-              ),
+            : matchOperationCondition(next, operationAxis?.key ?? overviewKey),
       },
     });
   };
@@ -124,13 +122,22 @@ export function MicrobenchView() {
   // Evidence stays open only while its cell is on the active sheet.
   const onSheet = (selection: MicroSelection) =>
     selection.lane === 'branch'
-      ? sweeps.measurements.some(
+      ? sweeps.columns.some(
+          (column) =>
+            column.key === configurationKey(selection.measurement.record),
+        ) &&
+        sweeps.measurements.some(
           (measurement) =>
             sourceKey(measurement) === sourceKey(selection.measurement) &&
-            shownAxes.includes(axisKey(measurement.axis)),
+            (activeTab === ''
+              ? measurement.axis.name === 'scale' && measurement.value === 1
+              : activeTab === 'explorer'
+                ? axisKey(measurement.axis) === overviewKey
+                : operationAxis !== null &&
+                  axisKey(measurement.axis) === operationAxis.key),
         )
       : activeTab === 'data' &&
-        shownOnHost.dataOps.includes(selection.measurement.record);
+        shownDataOps.includes(selection.measurement.record);
   const open = evidence.selection,
     selected = open && onSheet(open) ? open : null,
     dismissEvidence = evidence.dismiss;
@@ -138,14 +145,93 @@ export function MicrobenchView() {
     if (open && !selected) dismissEvidence();
   }, [dismissEvidence, open, selected]);
 
+  const openBranchEvidence = (
+    measurement: Measurement,
+    opener: HTMLButtonElement,
+  ) => evidence.open({ lane: 'branch', measurement }, opener);
+
+  const filtered = isFiltered(filters);
+  const hasSearch = search.trim().length > 0;
+  const resetFilters = () =>
+    dispatch({
+      type: 'filters',
+      suite: 'micro',
+      filters: clearFilters(filters),
+    });
+  const clearSearch = () => {
+    dispatch({ type: 'search', suite: 'micro', search: '' });
+    document.getElementById('matrix-search')?.focus();
+  };
+  const narrowedOut =
+    hostHasRecords && !matchingVerbs.length && (hasSearch || filtered);
+
+  const emptyBranchState = (
+    <div className="micro-empty" role="status">
+      <strong>
+        {narrowedOut
+          ? hasSearch
+            ? `No system matches “${search.trim()}”.`
+            : 'No system matches these filters.'
+          : otherModeExists
+            ? simulation
+              ? 'No simulation records for this host.'
+              : 'No native-only records for this host.'
+            : 'No verified engine results.'}
+      </strong>
+      <span>
+        {!hostHasRecords
+          ? 'No branch-operation records are published for this host configuration.'
+          : narrowedOut
+            ? 'Clear the search or reset the filters to show all recorded systems on this host.'
+            : simulation
+              ? 'No simulation-enabled branch-operation records are published for this host configuration.'
+              : 'No native-only branch-operation records are published for this host configuration.'}
+      </span>
+      {narrowedOut ? (
+        <div className="micro-empty-actions">
+          {hasSearch && (
+            <button type="button" className="link" onClick={clearSearch}>
+              Clear the search
+            </button>
+          )}
+          {filtered && (
+            <button type="button" className="link" onClick={resetFilters}>
+              Reset the filters
+            </button>
+          )}
+        </div>
+      ) : otherModeExists ? (
+        <button
+          type="button"
+          className="link"
+          onClick={() =>
+            dispatch({
+              type: 'microView',
+              patch: { simulation: !simulation },
+            })
+          }
+        >
+          {simulation
+            ? 'View native-only runs'
+            : 'View simulation-enabled runs'}
+        </button>
+      ) : (
+        bootstrap.phase === 'local' && (
+          <a className="link" href="run.html#microbench">
+            Run the microbenchmark
+          </a>
+        )
+      )}
+    </div>
+  );
+
   const sheet = {
     sweeps,
     statistic,
     selected: selected?.lane === 'branch' ? selected.measurement : null,
     hoverValue,
     onHoverValue: setHoverValue,
-    onOpen: (measurement: Measurement, opener: HTMLButtonElement) =>
-      evidence.open({ lane: 'branch', measurement }, opener),
+    onOpen: openBranchEvidence,
     onView: (patch: { operation?: string; condition: string }) =>
       dispatch({ type: 'microView', patch }),
   };
@@ -172,8 +258,8 @@ export function MicrobenchView() {
             />
           </div>
           {activeTab !== 'data' && (
-            <SimulationCheckbox
-              checked={simulation}
+            <ExecutionModeControl
+              simulation={simulation}
               onChange={(next) => {
                 clearHover();
                 dispatch({ type: 'microView', patch: { simulation: next } });
@@ -194,69 +280,56 @@ export function MicrobenchView() {
 
       <div
         className="micro-stage"
-        key={activeTab || 'overview'}
+        id={
+          activeTab === ''
+            ? 'micro-overview'
+            : activeTab === 'explorer'
+              ? 'micro-explorer'
+              : undefined
+        }
+        key={`${activeTab || 'overview'}-${activeTab === 'data' ? 'data' : simulation ? 'sim' : 'native'}`}
         role="tabpanel"
         aria-labelledby={tabId(activeTab)}
       >
         {activeTab === 'data' ? (
           <DataOperations
-            records={shownOnHost.dataOps}
+            records={shownDataOps}
             statistic={statistic}
             selected={selected?.lane === 'data' ? selected.measurement : null}
             onOpen={(measurement, opener) =>
               evidence.open({ lane: 'data', measurement }, opener)
             }
+            onClearSearch={hasSearch ? clearSearch : undefined}
+            onResetFilters={filtered ? resetFilters : undefined}
           />
-        ) : !sweeps.measurements.length ? (
-          <div className="micro-empty" role="status">
-            <strong>
-              {otherModeExists
-                ? simulation
-                  ? 'No simulation records for this host.'
-                  : 'No native-only records for this host.'
-                : 'No verified engine results.'}
-            </strong>
-            <span>
-              {!hostHasRecords
-                ? 'No branch-operation records are published for this host configuration.'
-                : !shownOnHost.verbs.length
-                  ? 'No branch-operation records match the search and filters.'
-                  : simulation
-                    ? 'No simulation-enabled branch-operation records are published for this host configuration.'
-                    : 'No native-only branch-operation records are published for this host configuration.'}
-            </span>
-            {otherModeExists ? (
-              <button
-                type="button"
-                className="link"
-                onClick={() =>
-                  dispatch({
-                    type: 'microView',
-                    patch: { simulation: !simulation },
-                  })
-                }
-              >
-                {simulation
-                  ? 'Switch to native-only runs'
-                  : 'Enable simulation'}
-              </button>
-            ) : (
-              bootstrap.phase === 'local' && (
-                <a className="link" href="run.html#microbench">
-                  Run the microbenchmark
-                </a>
-              )
-            )}
-          </div>
+        ) : activeTab === '' ? (
+          narrowedOut && !shownDataOps.length ? (
+            emptyBranchState
+          ) : (
+            <div className="micro-overview-grid">
+              <SummaryView />
+              {sweeps.columns.length > 0 ? (
+                <BaselineSheet {...sheet} onSelectOperation={selectTab} />
+              ) : (
+                emptyBranchState
+              )}
+            </div>
+          )
+        ) : activeTab === 'explorer' ? (
+          !sweeps.columns.length ? (
+            emptyBranchState
+          ) : (
+            <OverviewSheet {...sheet} activeKey={overviewKey} />
+          )
+        ) : !sweeps.columns.length ? (
+          emptyBranchState
         ) : operationAxis ? (
           <OperationSheet
             {...sheet}
             operation={operationAxis.verb}
             active={operationAxis}
           />
-        ) : (
-          <OverviewSheet {...sheet} activeKey={overviewKey} />
-        )}
+        ) : null}
       </div>
 
       {selected?.lane === 'branch' && (

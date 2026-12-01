@@ -49,7 +49,6 @@ export function CampaignDetails({
     ['Version', campaign.version],
     ['Run ID', campaign.campaign_id],
     ['Comparison group', campaign.group],
-    ['Run phase', campaign.phase],
     ['Engine commit', macroEngineCommit(campaign)],
     ['Git commit', campaign.commit],
     ['Source SHA-256', campaign.source_sha256],
@@ -66,7 +65,7 @@ export function CampaignDetails({
   ];
   const verdict =
       rank && time !== null
-        ? `${ordinal(rank)} of ${stats.timed.length} by ${name}: ${seconds(time)}${stats.timed.length === 1 ? ', the only completed time in this comparison' : time === stats.fastest ? ', the fastest' : stats.fastest !== null && stats.fastest > 0 ? `, ×${fixed(time / stats.fastest)} the fastest` : ''}.`
+        ? `${ordinal(rank)} of ${stats.timed.length} by ${name}: ${seconds(time)}${stats.timed.length === 1 ? ', the only completed time in this comparison' : time === stats.fastest ? ', the fastest' : stats.fastest !== null && stats.fastest > 0 ? `, ${fixed(time / stats.fastest)}× the fastest time` : ''}.`
         : `Not ranked by ${name}: ${outcomeLabel(attempt)}${attempt.outcome.reasons[0] ? `, ${attempt.outcome.reasons[0]}` : ''}.`,
     selectedDetails = (
       <>

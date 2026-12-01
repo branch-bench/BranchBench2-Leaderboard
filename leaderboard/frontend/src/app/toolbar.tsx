@@ -7,12 +7,27 @@ import { useCatalog } from '../features/macrobench/hooks';
 import { BRANCH_OPERATIONS } from '../features/microbench/operations';
 import { useApp } from './context';
 import type { SuiteName, ViewName } from './state';
+import { transitionSuite } from './suite-transition';
 
 function SuiteTabs() {
   const { bootstrap, state, dispatch } = useApp();
-  const switchSuite = (suite: SuiteName) => {
-    dispatch({ type: 'suite', suite });
-    document.getElementById(`tab-${suite}`)?.focus();
+  const switchSuite = (suite: SuiteName, moveFocus = false) => {
+    const focusTab = moveFocus
+      ? () =>
+          document
+            .getElementById(`tab-${suite}`)
+            ?.focus({ preventScroll: true })
+      : undefined;
+    if (suite === state.suite) {
+      focusTab?.();
+      return;
+    }
+    transitionSuite(
+      state.suite,
+      suite,
+      () => dispatch({ type: 'suite', suite }),
+      focusTab,
+    );
   };
   return (
     <div
@@ -38,6 +53,7 @@ function SuiteTabs() {
               event.preventDefault();
               switchSuite(
                 key === 'ArrowLeft' || key === 'Home' ? 'macro' : 'micro',
+                true,
               );
             }
           }}

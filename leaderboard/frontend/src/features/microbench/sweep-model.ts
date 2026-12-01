@@ -11,10 +11,13 @@ import {
   branchLatency,
   branchProtocolKey,
   measurementLookup,
+  recordedSettings,
+  resolvePaperAxis,
   type Measurement,
   type SystemColumn,
   type VerbAxis,
 } from './model';
+import { BRANCH_OPERATIONS, type BranchOperation } from './operations';
 import { statisticOf, type Statistic } from './stats';
 
 const protocolText = (record: SystemColumn['record']) =>
@@ -94,9 +97,13 @@ export function sweepRows(
   measurements: readonly Measurement[],
   columns: readonly SystemColumn[],
   statistic: Statistic,
+  scaleColumns: readonly SystemColumn[] = columns,
 ): readonly HeatmapRow<Measurement>[] {
   const lookup = measurementLookup(measurements),
-    protocols = columns.map((column) => branchProtocolKey(column.record));
+    protocols = columns.map((column) => branchProtocolKey(column.record)),
+    scaleProtocols = scaleColumns.map((column) =>
+      branchProtocolKey(column.record),
+    );
   return axis.values.map((value) => {
     const row = columns.map((column) => lookup(column, axis, value)),
       // The latency of a point without a successful timed run is empty, so its value is null.
@@ -105,7 +112,13 @@ export function sweepRows(
           ? statisticOf(branchLatency(measurement.point), statistic)
           : null,
       ),
-      heat = heatByGroup(values, protocols);
+      scaleValues = scaleColumns.map((column) => {
+        const measurement = lookup(column, axis, value);
+        return measurement
+          ? statisticOf(branchLatency(measurement.point), statistic)
+          : null;
+      }),
+      heat = heatByGroup(scaleValues, scaleProtocols);
     return {
       key: String(value),
       head: conditionValue(axis, value),
@@ -115,6 +128,72 @@ export function sweepRows(
               measurement,
               values[index] ?? null,
               heat.get(protocols[index]!)!,
+            )
+          : { kind: 'missing' },
+      ),
+    };
+  });
+}
+
+/** One row of the Overview baseline matrix: one branch operation at W = 1 (`<op>:scale=1`). */
+export interface BaselineRow {
+  readonly operation: BranchOperation;
+  readonly cells: readonly HeatCell<Measurement>[];
+}
+
+/**
+ * The eight branch operations at the canonical W = 1 single-client baseline (`<op>:scale=1`).
+ * Within each row, heat scales compare only columns that share execution mode, repetition protocol,
+ * and recorded operation parameters.
+ */
+export function baselineRows(
+  measurements: readonly Measurement[],
+  columns: readonly SystemColumn[],
+  grid: readonly VerbAxis[],
+  statistic: Statistic,
+  scaleColumns: readonly SystemColumn[] = columns,
+): readonly BaselineRow[] {
+  const lookup = measurementLookup(measurements);
+  return BRANCH_OPERATIONS.map((operation) => {
+    const axis = resolvePaperAxis(`${operation}:scale`, grid);
+    const groupOf = (
+      column: SystemColumn,
+      measurement: Measurement | undefined,
+    ) => {
+      const settings = measurement
+        ? (recordedSettings(measurement, grid) ?? '')
+        : '';
+      return `${branchProtocolKey(column.record)}\u0000${settings}`;
+    };
+    const row = columns.map((column) =>
+      axis ? lookup(column, axis, 1) : undefined,
+    );
+    const groups = columns.map((column, index) => groupOf(column, row[index]));
+    const values = row.map((measurement) =>
+      measurement
+        ? statisticOf(branchLatency(measurement.point), statistic)
+        : null,
+    );
+    const scaleRow = scaleColumns.map((column) =>
+      axis ? lookup(column, axis, 1) : undefined,
+    );
+    const scaleGroups = scaleColumns.map((column, index) =>
+      groupOf(column, scaleRow[index]),
+    );
+    const scaleValues = scaleRow.map((measurement) =>
+      measurement
+        ? statisticOf(branchLatency(measurement.point), statistic)
+        : null,
+    );
+    const heat = heatByGroup(scaleValues, scaleGroups);
+    return {
+      operation,
+      cells: row.map((measurement, index) =>
+        measurement
+          ? sweepCell(
+              measurement,
+              values[index] ?? null,
+              heat.get(groups[index]!)!,
             )
           : { kind: 'missing' },
       ),

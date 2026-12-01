@@ -301,7 +301,7 @@ describe('engine-backed microbenchmark measurements', () => {
     expect(sweeps).toHaveLength(7);
     // No number comes before the sentence that names it as the default.
     for (const axis of sweeps)
-      expect(`${axis.shortDescription} ${axis.description}`).toMatch(
+      expect(axis.description).toMatch(
         /^\D*The default is [^.]*\d[^.]*\. The evidence shows the recorded settings\.$/,
       );
   });

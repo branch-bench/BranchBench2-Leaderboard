@@ -218,7 +218,7 @@ function DotTip<Row extends TimetableRow>({
       {capitalize(ordinal(stats.rank.get(row) ?? 0))} of {stats.timed.length} in{' '}
       {fixed(time)} s
       {low !== null && low > 0
-        ? `, ×${fixed(time / low)} the fastest.`
+        ? `, ${fixed(time / low)}× the fastest time.`
         : time <= 0
           ? ', fastest (ratio undefined at 0.00 s).'
           : ', ratio undefined (fastest recorded at 0.00 s).'}
@@ -452,7 +452,7 @@ export function RankChart<Row extends TimetableRow>({
                   y={scale.yGap(step) + 4}
                   textAnchor="end"
                 >
-                  ×{step}
+                  {step}×
                 </text>
               </g>
             ))}
@@ -566,9 +566,9 @@ export function RankChart<Row extends TimetableRow>({
                         : mode === 'rank'
                           ? fixed(time)
                           : low !== null && low > 0
-                            ? `×${fixed(time / low)}`
+                            ? `${fixed(time / low)}×`
                             : time <= 0
-                              ? '×1.00'
+                              ? '1.00×'
                               : '—'}
                     </text>
                   );
@@ -600,7 +600,11 @@ export function RankChart<Row extends TimetableRow>({
       <div className="key">
         <p>
           <span className="dot-key" aria-hidden="true" />
-          Each dot takes the color of its cell in the table
+          Each dot matches its table cell color.
+        </p>
+        <p>
+          Gap to fastest = <code>time / fastest</code> (<code>1×</code> =
+          fastest, log scale).
         </p>
         <p>Select a system name or line to keep that system highlighted.</p>
         <p>

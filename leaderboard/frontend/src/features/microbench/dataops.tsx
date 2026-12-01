@@ -205,7 +205,10 @@ function PointReading({
       ) : (
         <>
           {latency ? (
-            <strong>
+            <strong
+              key={`${latency.value}${latency.unit}`}
+              className="micro-val-fade"
+            >
               {latency.value} <span>{latency.unit}</span>
             </strong>
           ) : (
@@ -265,9 +268,8 @@ function LaneComparisonBars({
             <span className="dataops-bar-op">{row.label}</span>
             <div className="dataops-bar-stack">
               {row.entries.map((entry) => {
-                const valueText = entry.zeroSuccess
-                  ? 'Failed'
-                  : lane.kind === 'concurrent'
+                const valueText =
+                  lane.kind === 'concurrent'
                     ? throughputText(entry.value)
                     : latencyText(entry.value);
                 return (
@@ -309,7 +311,9 @@ function LaneComparisonBars({
                         </>
                       ) : (
                         <>
-                          {valueText}
+                          <span key={valueText} className="micro-val-fade">
+                            {valueText}
+                          </span>
                           {entry.failed > 0 && (
                             <span className="dataops-bar-warn">
                               ({fmt(entry.failed)} failed)
@@ -335,11 +339,15 @@ export function DataOperations({
   statistic,
   selected,
   onOpen,
+  onClearSearch,
+  onResetFilters,
 }: {
   records: readonly DataOpsRecord[];
   statistic: Statistic;
   selected: DataOpsMeasurement | null;
   onOpen: (measurement: DataOpsMeasurement, opener: HTMLButtonElement) => void;
+  onClearSearch?: () => void;
+  onResetFilters?: () => void;
 }) {
   const columns = dataOpsColumns(records),
     first = columns[0]?.workload,
@@ -366,6 +374,20 @@ export function DataOperations({
           Adjust the system search or filters to view point and range SQL
           operations.
         </span>
+        {(onClearSearch || onResetFilters) && (
+          <div className="micro-empty-actions">
+            {onClearSearch && (
+              <button type="button" className="link" onClick={onClearSearch}>
+                Clear the search
+              </button>
+            )}
+            {onResetFilters && (
+              <button type="button" className="link" onClick={onResetFilters}>
+                Reset the filters
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -395,13 +417,12 @@ export function DataOperations({
       <div className="micro-sheet-head">
         <div>
           <h2 id="data-operations-title" className="dataops-title">
-            <span>Point and range data operations</span>
-            <span className="micro-ext-badge">Leaderboard extension</span>
+            Point and range data operations
           </h2>
           <p className="micro-op-desc">
-            SQL reads and updates measured outside the eight branch operations.
-            Single-client runs report per-call latency and storage overhead;
-            concurrent runs report per-call latency and throughput (ops/s).
+            With one client, bars show {statistic} latency per call. With
+            multiple clients, bars show successful calls per second of elapsed
+            time. The tables show per-call latency for both.
           </p>
           {shared ? (
             <p className="micro-source">

@@ -69,8 +69,15 @@ function Shell() {
             <PageHead view={view} />
           </div>
           <Toolbar view={view} />
-          {view === 'leaderboard' &&
-            (state.suite === 'macro' ? <MacrobenchView /> : <MicrobenchView />)}
+          {view === 'leaderboard' && (
+            <div className="suite-stage">
+              {state.suite === 'macro' ? (
+                <MacrobenchView />
+              ) : (
+                <MicrobenchView />
+              )}
+            </div>
+          )}
           {view === 'ranking' && <WorkflowRanking />}
           {view === 'workflows' && <WorkflowExplorer />}
           {view === 'methodology' && <MethodologyView />}

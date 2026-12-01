@@ -149,7 +149,7 @@ export function WorkflowRanking() {
                 <th scope="col" className="sys">
                   System
                 </th>
-                <th scope="col">Seconds</th>
+                <th scope="col">Elapsed (s)</th>
                 <th scope="col" className="sys">
                   Wall-clock elapsed time
                 </th>

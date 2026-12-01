@@ -3,7 +3,11 @@ import { appReducer, initialState } from '../../app/state';
 import type { Bootstrap } from '../../data/types';
 import { defaultHost, hostKey, hostsFor } from '../../domain/host';
 import { KNOWN_WORKFLOW_KEYS } from '../../domain/workflows';
-import { comparisonLabel, macroSelection } from './selection';
+import {
+  comparisonLabel,
+  macroSelection,
+  otherModeComparison,
+} from './selection';
 import type { Attempt, MacroRecord, VerbRecord } from './types';
 
 const attempt: Attempt = {
@@ -256,24 +260,58 @@ describe('the comparison shown on load', () => {
     ).toEqual(['Dolt', 'IK-DB', 'IK-DB-test']);
   });
 
-  it('labels each comparison by phase, workload, mode, systems and last run', () => {
+  it('labels each comparison by workload and mode without CI phase prefixes, adding systems and date only when peers collide', () => {
     const selection = shown(
       bootstrapOf([
         ...legacy,
         currentAlpha('NewDB', '2026-12-01T10:00:00+00:00'),
       ]),
     );
-    expect(selection.comparisons.map(comparisonLabel)).toEqual([
-      'Alpha · Quick (mini) · Simulation enabled · NewDB · 2026-12-01',
-      'Quick (mini) · Simulation enabled · Dolt, IK-DB, IK-DB-test · 2026-11-15',
-      'Quick (mini) · Simulation enabled · Dolt · 2026-11-10',
-      'Quick (mini) · Simulation enabled · IK-DB · 2026-11-05',
+    expect(
+      selection.comparisons.map((group) =>
+        comparisonLabel(group, selection.comparisons),
+      ),
+    ).toEqual([
+      'Reduced workload · Simulation enabled · NewDB · 2026-12-01',
+      'Reduced workload · Simulation enabled · Dolt, IK-DB, IK-DB-test · 2026-11-15',
+      'Reduced workload · Simulation enabled · Dolt · 2026-11-10',
+      'Reduced workload · Simulation enabled · IK-DB · 2026-11-05',
     ]);
     const many = ['E', 'D', 'C', 'B', 'A'].map((name, day) =>
       currentAlpha(name, `2026-12-0${day + 1}T10:00:00+00:00`),
     );
-    expect(comparisonLabel(shown(bootstrapOf(many)).comparisons[0]!)).toBe(
-      'Alpha · Quick (mini) · Simulation enabled · A, B and 3 more · 2026-12-05',
+    const singleGroup = shown(bootstrapOf(many)).comparisons;
+    expect(comparisonLabel(singleGroup[0]!, singleGroup)).toBe(
+      'Reduced workload · Simulation enabled',
+    );
+    const collidingGroups = shown(
+      bootstrapOf([...many, legacy[0]!]),
+    ).comparisons;
+    expect(comparisonLabel(collidingGroups[0]!, collidingGroups)).toBe(
+      'Reduced workload · Simulation enabled · A, B and 3 more · 2026-12-05',
     );
   });
+});
+
+it('switches modes only for matching host and workload settings, even when database sets differ', () => {
+  const modern = (
+    system: string,
+    group: string,
+    native_only: boolean,
+    effective: object,
+  ) =>
+    campaign(system, group, '2026-11-15', {
+      phase: 'prod',
+      native_only,
+      attempts: { rl_env: { ...attempt, effective: { workload: effective } } },
+    });
+  const sim = modern('A', 'sim', false, { tasks: 4, steps: 8 });
+  const matched = modern('B', 'native', true, { steps: 8, tasks: 4 });
+  const different = modern('C', 'other', true, { tasks: 3, steps: 8 });
+  expect(
+    otherModeComparison(shown(bootstrapOf([sim, different, matched]))),
+  ).toBe('native:economic_single_vm:true');
+  expect(
+    otherModeComparison(shown(bootstrapOf([sim, different]))),
+  ).toBeUndefined();
 });

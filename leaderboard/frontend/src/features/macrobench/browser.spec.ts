@@ -130,7 +130,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   await expect(panel.locator('.facts')).toContainText(
     'Wall-clock elapsed, partial',
   );
-  await expect(panel.locator('.facts')).toContainText('73.5 s');
+  await expect(panel.locator('.facts')).toContainText('73.50 s');
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
@@ -139,7 +139,7 @@ test('partial attempt evidence stays unranked and closing restores the source ce
   const result = panel.locator('.compact-result');
   await expect(result).toContainText('Not ranked');
   await expect(result).toContainText('Deadline reached');
-  await expect(result).toContainText('Partial elapsed 73.5s, not a full run');
+  await expect(result).toContainText('Partial elapsed 73.50s, not a full run');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(cell).toBeFocused();
@@ -304,7 +304,7 @@ test('the workflows page uses the detailed branch shape and scenario procedure',
   );
   await expect(
     stage.getByRole('heading', {
-      name: 'Full driver settings (W = 1, intensity = 1)',
+      name: 'Standard driver settings (W = 1, branch and data intensities = 1)',
     }),
   ).toBeVisible();
   await expect(stage.locator('.driver-settings')).toContainText(
@@ -356,7 +356,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
   await expect(table.locator('#matrix-search')).toHaveCount(1);
   await expect(table.locator('#matrix-filter-toggle')).toHaveCount(1);
   await expect(table.locator('.table-caption')).toHaveText(
-    'Wall-clock elapsed time in seconds. One run per system and scenario, from the latest matching campaign by default. Only correct (✓) runs receive a time.',
+    'Wall-clock time in seconds, excluding setup. Only correct runs receive a rank.',
   );
   const bounds = async () => {
     const [head, pair, tbl] = await Promise.all([
@@ -604,7 +604,7 @@ test('phone ranking shows elapsed seconds and recorded evidence', async ({
   await expect(page.locator('#host-note')).toHaveClass(/sr-only/);
   const row = page.locator('.rank-t tbody tr').first(),
     seconds = row.locator('td.num').first();
-  await expect(seconds).toHaveText('38.4');
+  await expect(seconds).toHaveText('38.40');
   const box = (await seconds.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   await expect(page.locator('#ranking-view .ops-t')).toHaveCount(0);
@@ -740,7 +740,7 @@ test('new upstream workflows keep their names and have no invented diagrams', as
   await expect(panel.locator('figure.diagram')).toHaveCount(0);
   await expect(panel.locator('.ops-line')).toHaveCount(0);
   await expect(
-    panel.getByRole('button', { name: 'End-to-end performance' }),
+    panel.getByRole('button', { name: 'Scenario ranking' }),
   ).toBeVisible();
 });
 
@@ -801,7 +801,7 @@ test('search narrows the timetable, its evidence, the rank chart, the ranking vi
   await rows.locator('button.cell').first().click();
   await expect(page.locator('.ev-drawer .stepper .pos')).toHaveText('1 of 1');
   await page.keyboard.press('Escape');
-  await panel.getByRole('button', { name: 'End-to-end performance' }).click();
+  await panel.getByRole('button', { name: 'Scenario ranking' }).click();
   await expect(page).toHaveURL(/#ranking\?(.+&)?q=machine-only-marker/);
   const ranked = page.locator('#ranking-view .rank-t tbody tr');
   await expect(ranked).toHaveCount(1);
@@ -892,7 +892,7 @@ test('the ranking view draws zero-based bars, keeps unranked systems apart and k
   await expect(page.locator('#macro-table tbody tr')).toHaveCount(7);
   await page
     .locator('.pair')
-    .getByRole('button', { name: 'End-to-end performance' })
+    .getByRole('button', { name: 'Scenario ranking' })
     .click();
   await expect(page).toHaveURL(/#ranking\?workflow=ops_agent&systems=/);
   await expect(page.locator('#leaderboard-title')).toHaveText(
@@ -954,7 +954,7 @@ test('moving between the board and the ranking view focuses the page heading', a
   const heading = page.locator('#leaderboard-title');
   await page
     .locator('.pair')
-    .getByRole('button', { name: 'End-to-end performance' })
+    .getByRole('button', { name: 'Scenario ranking' })
     .click();
   await expect(page.locator('#ranking-view')).toBeVisible();
   await expect(heading).toHaveText('Agentic RL environment');
@@ -1170,13 +1170,11 @@ test('work-counter-flagged S5 attempt still ranks by scenario correctness while 
     };
   });
   await page.goto('/#agent-workflows');
-  await expect(page.locator('#macro-meta')).toContainText(
-    'Quick (mini) workload',
-  );
+  await expect(page.locator('#macro-meta')).toContainText('Reduced workload');
   const s5Cell = page
     .locator('#macro-table button.cell[id$="-ops_agent"]')
     .first();
-  await expect(s5Cell).toHaveText('42.5');
+  await expect(s5Cell).toHaveText('42.50');
   await expect(s5Cell.locator('..')).toHaveClass(/\bh[1-5]\b/);
   await s5Cell.click();
   const panel = page.locator('.ev-drawer');
@@ -1196,13 +1194,15 @@ test('work-counter-flagged S5 attempt still ranks by scenario correctness while 
 
   await page.locator('#nav-workflows').click();
   await page.locator('#workflow-ops_agent').click();
-  await expect(page.locator('#workflow-results')).toContainText('Quick (mini)');
+  await expect(page.locator('#workflow-results')).toContainText(
+    'Reduced workload',
+  );
   await expect(page.locator('#workflow-results')).toContainText(
     'W = 1, incidents = 1, investigation_branches = 4',
   );
 });
 
-test('a newly published system is shown on load and the Runs selector reaches the earlier comparison', async ({
+test('a newly published system is shown on load and the Comparison selector reaches the earlier comparison without CI phase prefixes', async ({
   page,
 }) => {
   await useFixture(page, (fixture) => {
@@ -1229,9 +1229,15 @@ test('a newly published system is shown on load and the Runs selector reaches th
   const rows = page.locator('#macro-table tbody tr');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('NewDB');
-  const runs = page.getByRole('combobox', { name: 'Runs', exact: true });
-  await expect(runs).toContainText('Alpha · ');
+  const runs = page.getByRole('combobox', { name: 'Comparison', exact: true });
+  await expect(runs).not.toContainText('Alpha');
+  await expect(runs).not.toContainText('Prod');
   await expect(runs).toContainText('NewDB');
+  await expect(
+    page
+      .locator('.execution-mode')
+      .getByRole('button', { name: 'About execution modes' }),
+  ).toBeVisible();
   expect(
     (await new AxeBuilder({ page }).include('#macro-view').analyze())
       .violations,
@@ -1341,4 +1347,104 @@ test('different versions of the same system appear as separate rows with distinc
   await expect(rows).toHaveCount(2);
   await expect(page.locator('#macro-table tbody')).toContainText('v1.5.0');
   await expect(page.locator('#macro-table tbody')).not.toContainText('v1.4.0');
+});
+
+test('execution mode switches the comparison, ranks and saved link together', async ({
+  page,
+}) => {
+  await useFixture(page, (fixture) => {
+    const sim = fixture.macroCampaigns[0]!;
+    return {
+      ...fixture,
+      macroCampaigns: [
+        sim,
+        {
+          ...sim,
+          native_only: true,
+          campaign_id: 'native-run',
+          attempts: {
+            ...sim.attempts,
+            rl_env: {
+              ...sim.attempts.rl_env!,
+              outcome: { status: 'verified', completion_sec: 19, reasons: [] },
+              evidence: { ...sim.attempts.rl_env!.evidence, elapsed_sec: 19 },
+            },
+          },
+        },
+      ],
+    };
+  });
+  await page.goto('/#agent-workflows');
+  const modes = page.getByRole('group', {
+    name: 'Execution mode',
+    exact: true,
+  });
+  const native = modes.getByRole('button', {
+    name: 'Native only',
+    exact: true,
+  });
+  const simulation = modes.getByRole('button', {
+    name: 'Simulation enabled',
+    exact: true,
+  });
+  await expect(simulation).toHaveAttribute('aria-pressed', 'true');
+  await native.focus();
+  await page.keyboard.press('Space');
+  await expect(native).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/comparison=.*true/);
+  await expect(page.locator('#cell-native-run-rl_env')).toHaveText(
+    /^19(?:\.00)?$/,
+  );
+  await page.reload();
+  await expect(native).toHaveAttribute('aria-pressed', 'true');
+  await simulation.click();
+  await expect(page.locator('#cell-native-run-rl_env')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/comparison=/);
+});
+
+test('a single recorded mode stays visible without offering an unmeasured comparison', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const modes = page.getByRole('group', {
+    name: 'Execution mode',
+    exact: true,
+  });
+  await expect(
+    modes.getByRole('button', { name: 'Simulation enabled' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    modes.getByRole('button', { name: 'Native only (not run)' }),
+  ).toBeDisabled();
+});
+
+test('switches between modes of the same archive without switching to verified campaigns', async ({
+  page,
+}) => {
+  const sim = macroArchiveFixture.find((row) => row.scenario === 'rl_env')!;
+  await useFixture(page, (fixture) => ({
+    ...fixture,
+    macroArchive: [
+      sim,
+      {
+        ...sim,
+        system: 'Native archive system',
+        evidence: { ...sim.evidence, native_only: true },
+      },
+    ],
+  }));
+  await page.goto('/#agent-workflows');
+  const modes = page.getByRole('group', {
+    name: 'Execution mode',
+    exact: true,
+  });
+  await modes.getByRole('button', { name: 'Native only', exact: true }).click();
+  await expect(page).toHaveURL(/source=macro_20261110%2Fnative/);
+  await expect(page.locator('#macro-table tbody')).toContainText(
+    'Native archive system',
+  );
+  await page.reload();
+  await expect(
+    modes.getByRole('button', { name: 'Native only', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
 });
