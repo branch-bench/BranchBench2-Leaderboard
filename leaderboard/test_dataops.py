@@ -293,11 +293,12 @@ class Contract(Board):
     def test_the_newest_record_of_a_configuration_is_built_and_invalid_files_are_excluded(self):
         self.write_dataops(record())
         self.write_dataops(record(run_id="bb_00000002", started="2026-11-28T09:00:00+00:00", date="2026-11-28"), day="20261128")
+        self.write_dataops(record(run_id="bb_00000005", version="2.5.0", started="2026-11-28T10:00:00+00:00", date="2026-11-28"), day="20261128")
         self.write_dataops(record(run_id="bb_00000003", machine="other-box"))
         self.write_dataops(record(run_id="bb_00000004", exit_code=1))
         entries, excluded = dataops.build_dataops(self.board)
-        self.assertEqual(sorted((entry["machine"], entry["run_id"]) for entry in entries),
-                         [("box", "bb_00000002"), ("other-box", "bb_00000003")])
+        self.assertEqual(sorted((entry["machine"], entry["version"], entry["run_id"]) for entry in entries),
+                         [("box", "2.4.2", "bb_00000002"), ("box", "2.5.0", "bb_00000005"), ("other-box", "2.4.2", "bb_00000003")])
         self.assertEqual([entry["source"] for entry in excluded], ["dolt_mysql/dataops/20261127/bb_00000004.json"])
         self.assertIn("child process did not exit cleanly", excluded[0]["reason"])
 

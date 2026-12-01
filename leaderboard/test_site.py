@@ -540,6 +540,17 @@ class Manifest(Board):
         entries, excluded = verbs.build_verbs(self.board, sources={"dolt/verbs/20260930/bb_0123abcd.json"})
         self.assertEqual(([entry["source"] for entry in entries], excluded), (["dolt/verbs/20260930/bb_0123abcd.json"], []))
 
+    def test_build_verbs_keeps_distinct_engine_versions_in_separate_slots(self):
+        self.write(self.payload(version="1.4.0", date="2026-09-30", run_id="bb_0123abcd"), day_dir="20260930")
+        self.write(self.payload(version="1.5.0", date="2026-10-01", run_id="bb_11111111"), day_dir="20261001")
+        self.write(self.payload(version="1.5.0", date="2026-10-02", run_id="bb_22222222"), day_dir="20261002")
+        entries, excluded = verbs.build_verbs(self.board)
+        self.assertEqual(excluded, [])
+        self.assertEqual(
+            [(entry["version"], entry["run_id"]) for entry in entries],
+            [("1.4.0", "bb_0123abcd"), ("1.5.0", "bb_22222222")],
+        )
+
     def test_macro_rejects_development_campaigns(self):
         mini = self.write_campaign(dict(CAMPAIGN))
         self.publish({"verbs": [], "macro": [mini]})

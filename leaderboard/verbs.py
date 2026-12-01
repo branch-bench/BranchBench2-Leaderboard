@@ -761,6 +761,7 @@ def verbs_candidates(board: Path = BOARD, sources: set[str] | None = None,
         data = json.loads(path.read_text())
         slot = (
             data["system"],
+            data["version"],
             int(data["scale"]),
             data["machine"],
             str(data.get("execution_profile") or "local_single_host"),

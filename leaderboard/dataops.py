@@ -552,7 +552,7 @@ def build_dataops(board: Path = BOARD, sources: set[str] | None = None) -> tuple
             excluded.append({"system": path.parts[-4], "source": rel, "reason": "; ".join(problems)})
             continue
         data = json.loads(path.read_text())
-        slot = (data["system"], data["machine"], data["execution_profile"], json.dumps(data["environment"], sort_keys=True),
+        slot = (data["system"], data["version"], data["machine"], data["execution_profile"], json.dumps(data["environment"], sort_keys=True),
                 json.dumps(data["workload"], sort_keys=True))
         if slot not in newest or data["started"] >= newest[slot][0]:
             newest[slot] = (data["started"], rel, path.parts[-4], data)
