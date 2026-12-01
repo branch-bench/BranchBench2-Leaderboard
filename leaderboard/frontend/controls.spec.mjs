@@ -53,6 +53,7 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await expect(macro).toBeFocused();
     await expect(macro).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#macro-table tbody tr')).toHaveCount(8);
+    await expect(page).toHaveURL(/#agent-workflows$/);
 
     // Focus opens the host menu on the selected option, and each arrow moves the highlight.
     const host = page.getByRole('combobox', {name: 'Host CPU configuration', exact: true});
@@ -65,6 +66,7 @@ test('keyboard switches suites and workflows, and Escape keeps the host selectio
     await expect(host).toHaveAttribute('aria-expanded', 'false');
     await expect(host).toContainText('8 logical CPUs');
     await page.reload();
+    await expect(macro).toHaveAttribute('aria-selected', 'true');
     await host.focus();
     await host.press('ArrowDown');
     await host.press('Enter');

@@ -59,16 +59,17 @@ export function AppProvider({
     writeRequested.current = true;
     apply(action);
   }, []);
-  // URL writes follow committed state, never a render or reducer evaluation.
-  useEffect(() => {
+  // Write the committed selection before paint. A hash-only render must not
+  // consume the next selection's pending URL update.
+  useLayoutEffect(() => {
     if (!writeRequested.current) return;
     writeRequested.current = false;
-    const next = routeHash(state, bootstrap, hash);
+    const next = routeHash(state, bootstrap, location.hash);
     if (next !== location.hash) {
       history.replaceState(null, '', next);
       setHash(next);
     }
-  }, [state, bootstrap, hash]);
+  }, [state, bootstrap]);
   useEffect(() => {
     const changed = () => {
       const next = location.hash;
