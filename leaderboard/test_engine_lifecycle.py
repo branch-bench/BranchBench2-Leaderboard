@@ -1,5 +1,6 @@
-"""Servers started through the engine's lifecycle module (server blocks or scripts),
-with a fallback to scripts for an engine pinned before that module existed."""
+"""Servers started through the engine's lifecycle module (the container a system's
+server block names; scripts too on engines that still had them), with a fallback
+to scripts for an engine pinned before that module existed."""
 
 import subprocess
 import tempfile
@@ -84,6 +85,17 @@ class DataMount(unittest.TestCase):
             env = {"NEWDB_DATA_DIR": "/elsewhere"}
             aws_worker.configure_data_mount(folder, env)
             self.assertEqual(env["NEWDB_DATA_DIR"], "/elsewhere")      # an explicit setting wins
+
+    def test_a_server_block_that_names_no_variable_is_left_to_the_connector(self):
+        """A newer engine mounts the connector's data directory and has no data.env."""
+        catalog = {"newdb": {**SELF_HOSTED, "server": {"image": "x:1", "data": {"path": "/data"}}},
+                   "nodata": {**SELF_HOSTED, "server": {"image": "x:1"}}}
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(aws_worker, "system_catalog", return_value=catalog):
+            env = {}
+            aws_worker.configure_data_mount(folder, env)
+            self.assertEqual(env["DOLT_DATA_DIR"], str(Path(folder).resolve() / "doltgres" / "databases"))
+            self.assertFalse(any("NEWDB" in key for key in env))
 
 
 if __name__ == "__main__":

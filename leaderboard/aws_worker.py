@@ -170,12 +170,13 @@ def configure_data_mount(data_mount: str, env: dict[str, str] | None = None) -> 
         "PGSQL_DATA_DIR": str(mount / "pg_file_copy" / "data"),
         "CHRONOS_DATA_DIR": str(mount / "pg_chronos" / "data"),
     }
-    # A system whose server is a container (a server block in system.json) names the
-    # variable its adapter reads the data directory from; it gets one on the mount too.
+    # An engine whose server blocks name the variable the adapter reads the data
+    # directory from ("data.env") gets a directory on the mount for it too. A newer
+    # engine takes the directory from the connector's scope and names no variable.
     for name, meta in system_catalog().items():
-        data = (meta.get("server") or {}).get("data")
-        if data and data["env"] not in defaults:
-            defaults[data["env"]] = str(mount / name / "data")
+        variable = ((meta.get("server") or {}).get("data") or {}).get("env")
+        if variable and variable not in defaults:
+            defaults[variable] = str(mount / name / "data")
     for key, val in defaults.items():
         if not target_env.get(key):
             target_env[key] = val
