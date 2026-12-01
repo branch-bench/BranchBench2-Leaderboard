@@ -587,12 +587,17 @@ class Records(unittest.TestCase):
         (self.board / name).write_text(text)
 
     def test_only_record_names_of_the_system_are_accepted(self) -> None:
-        names = [f"dolt/macro/{DAY}/bb_0a1b2c3d.json", f"dolt/macro/{DAY}/campaign_0a1b2c3d.json", f"dolt/verbs/{DAY}/bb_0a1b2c3d.json"]
+        names = [
+            f"dolt/dataops/{DAY}/bb_0a1b2c3d.json",
+            f"dolt/macro/{DAY}/bb_0a1b2c3d.json",
+            f"dolt/macro/{DAY}/campaign_0a1b2c3d.json",
+            f"dolt/verbs/{DAY}/bb_0a1b2c3d.json",
+        ]
         for name in names:
             self.write(name)
         self.write(f"dolt/macro/{DAY}/bb_0a1b2c3d.json.tmp", "partial")
         self.assertEqual(submit.record_names(self.board, "dolt"), names)
-        for wrong in (f"seekdb/verbs/{DAY}/bb_0a1b2c3d.json", f"dolt/verbs/{DAY}/worker.json", f"dolt/dataops/{DAY}/bb_0a1b2c3d.json"):
+        for wrong in (f"seekdb/verbs/{DAY}/bb_0a1b2c3d.json", f"dolt/verbs/{DAY}/worker.json", f"dolt/other/{DAY}/bb_0a1b2c3d.json"):
             with self.subTest(wrong):
                 self.write(wrong)
                 with self.assertRaisesRegex(submit.SubmitError, "not records of dolt"):
@@ -646,7 +651,7 @@ class Command(unittest.TestCase):
                 self.assertEqual(plan["aws"], {"account_id": "920736616554", "daplab_project": "db-forking",
                                                "owner": "ik2619", "ssh_cidr": CIDR})
                 bucket = "s3://db-forking-ik2619-branchbench-results-920736616554-us-east-1"
-                self.assertEqual(plan["records"], f"{bucket}/runs/manual/<batch>/<system>/<system>/{{macro,verbs}}/<YYYYMMDD>/<record>.json")
+                self.assertEqual(plan["records"], f"{bucket}/runs/manual/<batch>/<system>/<system>/{{macro,verbs,dataops}}/<YYYYMMDD>/<record>.json")
                 self.assertEqual(plan["marker"], f"{bucket}/completed/manual/<batch>/<system>.json")
                 self.assertEqual([worker["system"] for worker in plan["workers"]],
                                  ["chronos", "dolt", "dolt_mysql", "file_copy", "matrixone", "seekdb"])

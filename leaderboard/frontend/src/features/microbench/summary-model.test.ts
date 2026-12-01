@@ -89,11 +89,10 @@ describe('branch creation vs. point reads', () => {
     });
   });
 
-  it('never substitutes another phase, engine, version, hardware, machine, or deployment', () => {
+  it('never substitutes another phase, version, hardware, machine, or deployment', () => {
     const read = query('B', 1);
     for (const different of [
       { phase: 'prod' as const },
-      { engine_commit: '3'.repeat(40) },
       { version: '2.0' },
       { environment: { ...read.environment, cpus: 2 } },
       { machine: 'other-machine' },
@@ -109,6 +108,12 @@ describe('branch creation vs. point reads', () => {
           .every((row) => row.speed === null),
       ).toBe(true);
     }
+    const [acrossRevisions] = summaryGroups(
+      [branch('A', 1), branch('B', 2)],
+      [query('A', 1), { ...read, engine_commit: '3'.repeat(40) }],
+    );
+    expect(acrossRevisions.matchedSystems).toBe(2);
+    expect(acrossRevisions.rows[1].speed).toEqual({ branch: 0.5, query: 1 });
   });
 
   it('separates branch modes and both sampling protocols, including the read dataset', () => {

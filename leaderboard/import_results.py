@@ -60,7 +60,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Protocol
 
-from leaderboard import build_macro, site, verbs as verbs_lane
+from leaderboard import build_macro, dataops as dataops_lane, site, verbs as verbs_lane
 from leaderboard.connector import system_catalog
 from leaderboard.validate_macro import HEX, RUN_PHASES
 
@@ -75,7 +75,7 @@ MARKER_KEY_RE = re.compile(
     rf"/(?P<system>{SYSTEM_KEY})\.json"
 )
 FILE_RE = re.compile(
-    rf"(?P<system>{SYSTEM_KEY})/(?:macro/\d{{8}}/(?:campaign|bb)_[0-9a-f]{{8}}|verbs/\d{{8}}/bb_[0-9a-f]{{8}})\.json"
+    rf"(?P<system>{SYSTEM_KEY})/(?:macro/\d{{8}}/(?:campaign|bb)_[0-9a-f]{{8}}|(?:verbs|dataops)/\d{{8}}/bb_[0-9a-f]{{8}})\.json"
 )
 MARKER_FIELDS = ("phase", "system", "meta", "engine_sha", "files")
 INDEXES = ("data.js", "macro-data.js")
@@ -215,6 +215,8 @@ class Built:
     macro_excluded: list[dict]
     verbs: list[dict]
     verbs_excluded: list[dict]
+    dataops: list[dict]
+    dataops_excluded: list[dict]
     evidence: dict[str, Path]  # each record path the indexes link to, and its local file
 
 
@@ -261,7 +263,7 @@ def check_marker(marker: MarkerId, body: object) -> Marker:
     for name in files:
         match = FILE_RE.fullmatch(name)
         if not match or match["system"] != marker.system:
-            raise MarkerRejected(f"{name!r} is not a macro or verbs record path of {marker.system}")
+            raise MarkerRejected(f"{name!r} is not a macro, verbs or dataops record path of {marker.system}")
     return Marker(marker, body["phase"], meta, body["engine_sha"], tuple(files))
 
 
@@ -361,7 +363,7 @@ def marker_problems(marker: Marker, row: dict) -> list[str]:
 
 def build(state: State) -> Built:
     """Build the page rows from every fetched run in the state directory."""
-    fetched, macro_excluded, verbs_excluded = [], [], []
+    fetched, macro_excluded, verbs_excluded, dataops_excluded = [], [], [], []
     for marker, receipt in receipts(state):
         if receipt["status"] != "fetched":
             macro_excluded.append({"system": marker.system, "source": marker.key,
@@ -374,7 +376,7 @@ def build(state: State) -> Built:
     # The installed engine only seeds the roster. Records are validated against their marker's metadata.
     systems: dict[str, dict] = dict(system_catalog(runnable=True))
     owners: dict[str, Path] = {}
-    campaigns, candidates = [], []
+    campaigns, candidates, dataops_rows = [], [], []
 
     def accepted(marker: Marker, board: Path, row: dict, paths: list[str], excluded: list[dict]) -> bool:
         problems = marker_problems(marker, row)
@@ -401,10 +403,14 @@ def build(state: State) -> Built:
         found, excluded = verbs_lane.verbs_candidates(board, systems=catalog)
         verbs_excluded += excluded
         candidates += [item for item in found if accepted(marker, board, item[2], [item[2]["source"]], verbs_excluded)]
+        found_dataops, excluded = dataops_lane.dataops_candidates(board, systems=catalog)
+        dataops_excluded += excluded
+        dataops_rows += [item for item in found_dataops if accepted(marker, board, item[2], [item[2]["source"]], dataops_excluded)]
     build_macro.label_groups(campaigns)
     campaigns.sort(key=lambda campaign: campaign["source"])
     campaigns.sort(key=lambda campaign: campaign["started"], reverse=True)
     entries = verbs_lane.newest_per_slot(candidates)
+    dataops_entries = dataops_lane.newest_per_slot(dataops_rows)
     by_source = lambda item: (item.get("source") or "", item["reason"])
     return Built(
         systems=dict(sorted(systems.items())),
@@ -412,7 +418,9 @@ def build(state: State) -> Built:
         macro_excluded=sorted(macro_excluded, key=by_source),
         verbs=entries,
         verbs_excluded=sorted(verbs_excluded, key=by_source),
-        evidence={path: owners[path] for path in sorted(site.raw_files(campaigns, [], SITE_PHASE, entries))},
+        dataops=dataops_entries,
+        dataops_excluded=sorted(dataops_excluded, key=by_source),
+        evidence={path: owners[path] for path in sorted(site.raw_files(campaigns, [], SITE_PHASE, entries, [], dataops_entries))},
     )
 
 
@@ -456,6 +464,8 @@ def linked_records(live: dict[str, bytes | None]) -> set[str]:
         constants = index_constants(content.decode())
         for record in constants.get("verbs", []):
             paths.add(record["source"])
+        for record in constants.get("dataOps", []):
+            paths.add(record["source"])
         for campaign in constants.get("macroCampaigns", []):
             paths.add(campaign["source"])
             paths |= {attempt["source"] for attempt in campaign["attempts"].values() if attempt.get("source")}
@@ -474,7 +484,8 @@ def run(bucket: Bucket, state: State, live: str, out: Path, *, republish: bool =
     built = build(state)
     out.mkdir(parents=True, exist_ok=True)
     site.write_indexes(out, phase=SITE_PHASE, systems=built.systems, verbs=built.verbs, verbs_excluded=built.verbs_excluded,
-                       campaigns=built.campaigns, macro_excluded=built.macro_excluded)
+                       campaigns=built.campaigns, macro_excluded=built.macro_excluded,
+                       dataops=built.dataops, dataops_excluded=built.dataops_excluded)
     published = {name: read_live(live, name) for name in INDEXES}
     try:
         linked = linked_records(published)

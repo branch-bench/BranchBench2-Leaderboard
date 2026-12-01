@@ -179,12 +179,7 @@ export function summaryGroups(
 ) {
   const runs: Run[] = [...verbs, ...dataOps];
   const batches = groups(runs, (record) =>
-    JSON.stringify([
-      hostKey(record),
-      record.machine,
-      record.phase,
-      record.engine_commit,
-    ]),
+    JSON.stringify([hostKey(record), record.machine, record.phase]),
   );
   const comparisons = batches.flatMap(([batch, records]) => {
     const branch = protocols<VerbRecord>(

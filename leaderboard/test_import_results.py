@@ -17,7 +17,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from leaderboard import build_macro, import_results, verbs
+from leaderboard import build_macro, dataops, import_results, verbs
 from leaderboard.connector import system_catalog, system_identity
 from leaderboard.import_results import MANUAL, DirectoryBucket, ImportFailed, MarkerId, S3Bucket, State
 from leaderboard.test_macro import CAMPAIGN, attempt_payload, campaign_record
@@ -103,9 +103,42 @@ def smoke_verbs(meta: dict, run_id: str, **changes) -> dict:
                           expected_points=[point.id for point in points], stats=stats, **changes)
 
 
+def hashless_dataops(meta: dict, run_id: str, *, started: str = "2026-12-01T12:30:00+00:00",
+                     phase: str = "prod", engine: str = ENGINE_A, **changes) -> dict:
+    """One digest-free dataops record as BranchBench2's measure.py writes it."""
+    operations, clients = list(dataops.OPERATIONS), [1, 8]
+    points = [
+        dataops.summarize_point(
+            op, c, 2, 100,
+            [dataops.Call(True, 0.002 + i * 0.0001, 1.0 + i * 0.002, 1.0 + (i + 1) * 0.002, 4096, 4096) for i in range(2 * c)],
+            0.004 * c,
+            {"total_ops": 2 * c, "failed_ops": 0, "elapsed_time": 0.004 * c, "throughput": 500.0, "wall_time": 0.004 * c},
+            "database" if c == 1 else None,
+        )
+        for op in operations for c in clients
+    ]
+    return {
+        "suite": dataops.DATAOPS_SUITE, "phase": phase, "run_id": run_id, "system": meta["system"],
+        "machine": MACHINE, "date": started[:10], "started": started, "version": "1.0.0", "native_only": False,
+        "workload": {"dataset": dataops.DATASET, "table": dataops.TABLE, "operations": operations, "clients": clients,
+                     "range_size": 100, "calls_per_client": 2, "warmup_calls_per_client": 1},
+        "exit_code": 0, "timed_out": False,
+        "cleanup": {"status": "verified", "detail": "clean"}, "server": {"started_here": True, "stop": "stopped"},
+        "points": points,
+        "source": {"commit": engine, "dirty": False, "changed_during_run": False},
+        "engine": {"name": "db-fork", "version": "0.2.0", "url": "https://github.com/branch-bench/BranchBench2.git", "commit": engine},
+        "python": "3.13.14", "platform": "Linux 7.0.0 x86_64",
+        "environment": {"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30},
+        "execution_profile": "economic_single_vm",
+        **changes,
+    }
+
+
 def relative_name(system: str, record: dict) -> str:
     if record.get("suite") == verbs.VERBS_SUITE:
         return f"{system}/verbs/{record['date'].replace('-', '')}/{record['run_id']}.json"
+    if record.get("suite") == dataops.DATAOPS_SUITE:
+        return f"{system}/dataops/{record['date'].replace('-', '')}/{record['run_id']}.json"
     if record.get("record") == "campaign":
         return f"{system}/macro/{record['started'][:10].replace('-', '')}/campaign_{record['id']}.json"
     return f"{system}/macro/{record['date'].replace('-', '')}/{record['attempt_id']}.json"
@@ -590,6 +623,46 @@ class HashlessContract(unittest.TestCase):
         for name, changes in bad.items():
             with self.subTest(name):
                 self.assertTrue(verbs.validate_verbs(self.write({**record, **changes}), self.board, self.systems), name)
+
+    def test_dataops_records(self) -> None:
+        record = hashless_dataops(NEW_DB, "bb_0d0d0d0d")
+        self.assertEqual(dataops.validate_dataops(self.write(record), self.board, self.systems), [])
+        self.assertTrue(dataops.validate_dataops(self.write(record), self.board), "the installed engine does not know this system")
+        bad = {
+            "a producer outcome": {"outcome": {"status": "verified", "reasons": []}},
+            "an unknown phase": {"phase": "staging"},
+            "another producer commit": {"engine": {**record["engine"], "commit": ENGINE_B}},
+            "sources changed during the run": {"source": {**record["source"], "changed_during_run": True}},
+            "a child past its deadline": {"timed_out": True},
+        }
+        for name, changes in bad.items():
+            with self.subTest(name):
+                self.assertTrue(dataops.validate_dataops(self.write({**record, **changes}), self.board, self.systems), name)
+
+    def test_importer_publishes_cloud_dataops_with_evidence(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        store, live, out = root / "bucket", root / "site", root / "out"
+        store.mkdir()
+        live.mkdir()
+        record = hashless_dataops(NEW_DB, "bb_0e0e0e0e", phase="prod", engine=ENGINE_A)
+        rel = relative_name("newdb", record)
+        payload_path = store / "runs" / MANUAL / BATCH_A / "newdb" / rel
+        payload_path.parent.mkdir(parents=True, exist_ok=True)
+        payload_path.write_text(json.dumps(record))
+        marker_path = store / "completed" / MANUAL / BATCH_A / "newdb.json"
+        marker_path.parent.mkdir(parents=True, exist_ok=True)
+        marker_path.write_text(json.dumps({"phase": "prod", "system": "newdb", "meta": NEW_DB,
+                                           "engine_sha": ENGINE_A, "files": [rel]}))
+        outcome = import_results.run(DirectoryBucket(store), State(root / "state"), str(live), out)
+        self.assertTrue(outcome.changed)
+        self.assertEqual([row["source"] for row in outcome.built.dataops], [rel])
+        self.assertEqual(outcome.built.dataops[0]["phase"], "prod")
+        self.assertIn(rel, outcome.sent)
+        self.assertTrue((out / rel).is_file())
+        constants = import_results.index_constants((out / "data.js").read_text())
+        self.assertEqual([row["source"] for row in constants["dataOps"]], [rel])
+        self.assertIn(rel, import_results.linked_records({"data.js": (out / "data.js").read_bytes()}))
 
 
 class S3(unittest.TestCase):

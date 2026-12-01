@@ -127,6 +127,7 @@ class Phase:
     workload: tuple[str, ...]  # arguments of measure.py
 
 
+LANES = ("all", "micro", "macro", "dataops")
 PHASES = {
     "alpha": Phase("t3a.xlarge", 4, 64, 300, ("--phase", "alpha", "--lane", "micro", "--smoke")),
     "prod": Phase("c8i.4xlarge", 16, 500, 600, ("--phase", "prod", "--lane", "all")),
@@ -144,6 +145,11 @@ class Plan:
     identity: DaplabIdentity
     bucket: str
     ssh_cidr: str
+    workload: tuple[str, ...] = ()
+
+    @property
+    def effective_workload(self) -> tuple[str, ...]:
+        return self.workload or PHASES[self.phase].workload
 
     @property
     def machine(self) -> str:
@@ -240,14 +246,16 @@ def load_manifest(runs_dir: Path, batch_ref: str) -> dict[str, Any]:
 def plan_from_manifest(manifest: dict[str, Any]) -> Plan:
     ident = manifest["identity"]
     identity = DaplabIdentity(ident["project"], ident["owner"], ident["account_id"])
+    phase = manifest["phase"]
     return Plan(
-        phase=manifest["phase"],
+        phase=phase,
         engine_url=manifest["engine_url"],
         engine_sha=manifest["engine_sha"],
         systems=dict(manifest["systems"]),
         identity=identity,
         bucket=manifest["bucket"],
         ssh_cidr=manifest["ssh_cidr"],
+        workload=tuple(manifest.get("workload") or PHASES[phase].workload),
     )
 
 
@@ -278,7 +286,8 @@ def git(*args: str) -> str:
     return result.stdout
 
 
-def read_engine(url: str, phase: str, systems: list[str], scratch: Path) -> tuple[str, dict[str, dict]]:
+def read_engine(url: str, phase: str, systems: list[str], scratch: Path,
+                workload: tuple[str, ...] = ()) -> tuple[str, dict[str, dict]]:
     """The commit that `main` of the engine names now, and the system.json of each system there.
 
     `scratch` receives a bare repository with that one commit. Nothing is checked out,
@@ -290,9 +299,12 @@ def read_engine(url: str, phase: str, systems: list[str], scratch: Path) -> tupl
     repository = ["--git-dir", str(scratch)]
     git("init", "--quiet", "--bare", str(scratch))
     git(*repository, "fetch", "--quiet", "--depth", "1", url, sha)
-    flags = [argument for argument in PHASES[phase].workload if argument.startswith("--")]
+    effective = workload or PHASES[phase].workload
+    flags = [argument for argument in effective if argument.startswith("--")]
     measure = git(*repository, "show", f"{sha}:{MEASURE_SCRIPT}")
     missing = [flag for flag in flags if flag not in measure]
+    if "dataops" in effective and '"dataops"' not in measure:
+        missing.append("--lane dataops")
     if missing:
         raise SubmitError(f"{MEASURE_SCRIPT} at {sha[:12]} does not know {', '.join(missing)}; "
                           f"{phase} needs a commit on {ENGINE_REF} that does")
@@ -315,7 +327,7 @@ def stack_name(phase: str, batch: str, system: str) -> str:
 
 
 def measure_command(plan: Plan, system: str) -> list[str]:
-    return ["uv", "run", "--frozen", "python", MEASURE_SCRIPT, "--system", system, *PHASES[plan.phase].workload,
+    return ["uv", "run", "--frozen", "python", MEASURE_SCRIPT, "--system", system, *plan.effective_workload,
             "--output", BOARD, "--machine", plan.machine]
 
 
@@ -396,7 +408,7 @@ def probe_command(*, milestones: bool = False) -> str:
         f'count="$(find {BOARD} -type f -name "*.json" 2>/dev/null | wc -l | tr -d "[:space:]")"',
         'printf "EXIT=%s\\nALIVE=%s\\nFILES=%s\\n---LOG---\\n" "$exit_code" "$alive" "$count"',
         (f"if [ -f {REMOTE_LOG} ]; then "
-         f"grep -E '^=== \\[|^verbs bb_|^[a-z_]+: (attempt bb_|child )' {REMOTE_LOG} || test \"$?\" -eq 1; fi"
+         f"grep -E '^=== \\[|^(verbs|dataops) bb_|^[a-z_]+: (attempt bb_|child )' {REMOTE_LOG} || test \"$?\" -eq 1; fi"
          if milestones else f"if [ -f {REMOTE_LOG} ]; then tail -n 5 {REMOTE_LOG}; fi"),
     ])
 
@@ -415,7 +427,7 @@ def describe(plan: Plan, batch: str) -> dict:
         "deadline_min": {"measure": phase.deadline_min, "vm_shutdown": phase.deadline_min + SHUTDOWN_MARGIN_MIN},
         "aws": {"account_id": plan.identity.account_id, "daplab_project": plan.identity.project,
                 "owner": plan.identity.owner, "ssh_cidr": plan.ssh_cidr},
-        "records": f"s3://{plan.bucket}/runs/manual/{batch}/<system>/<system>/{{macro,verbs}}/<YYYYMMDD>/<record>.json",
+        "records": f"s3://{plan.bucket}/runs/manual/{batch}/<system>/<system>/{{macro,verbs,dataops}}/<YYYYMMDD>/<record>.json",
         "marker": f"s3://{plan.bucket}/completed/manual/{batch}/<system>.json",
         "workers": [{"system": system, "stack": stack_name(plan.phase, batch, system),
                      "measure": shlex.join(measure_command(plan, system))} for system in plan.systems],
@@ -547,7 +559,7 @@ def start(plan: Plan, aws: AwsCli, *, profile: str = DEFAULT_PROFILE, runs_dir: 
         "ssh_cidr": plan.ssh_cidr,
         "ami": ami,
         "started_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "workload": list(PHASES[plan.phase].workload),
+        "workload": list(plan.effective_workload),
         "systems": plan.systems,
         "workers": {
             system: {"stack": stack_name(plan.phase, batch, system), "instance_id": "", "public_ip": "",
@@ -730,7 +742,7 @@ def record_names(board: Path, system: str) -> list[str]:
     """The relative names of the pulled records, under the rule of the workflow: every
     JSON file is a record of this system, and at least one exists."""
     names = sorted(path.relative_to(board).as_posix() for path in board.rglob("*.json") if path.is_file())
-    record = re.compile(rf"{system}/(macro/\d{{8}}/(campaign|bb)|verbs/\d{{8}}/bb)_[0-9a-f]{{8}}\.json")
+    record = re.compile(rf"{system}/(macro/\d{{8}}/(campaign|bb)|(verbs|dataops)/\d{{8}}/bb)_[0-9a-f]{{8}}\.json")
     unexpected = [name for name in names if not record.fullmatch(name)]
     if unexpected:
         raise SubmitError(f"the worker holds JSON file(s) that are not records of {system}: {unexpected}")
@@ -1049,6 +1061,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_start = sub.add_parser("start", help="launch detached EC2 workers and save a batch manifest")
     p_start.add_argument("phase", choices=sorted(PHASES),
                          help="alpha: Microbench smoke run on t3a.xlarge. prod: the full run on c8i.4xlarge.")
+    p_start.add_argument("--lane", choices=LANES, default="",
+                         help="override the phase default lane (all, micro, macro, or dataops)")
     p_start.add_argument("--dry-run", action="store_true",
                          help="print the plan; call no AWS API, launch nothing and upload nothing")
     p_start.add_argument("--systems", type=system_keys, default=list(REFERENCE_SYSTEMS),
@@ -1085,8 +1099,10 @@ def make_plan(args: argparse.Namespace, engine_url: str, scratch: Path) -> Plan:
     ssh_cidr = aws_runner.detect_caller_cidr(args.ssh_cidr)
     if not ssh_cidr.endswith("/32"):
         raise SubmitError(f"--ssh-cidr must be one IPv4 address as /32, got {ssh_cidr}")
-    sha, meta = read_engine(engine_url, args.phase, args.systems, scratch / "engine.git")
-    return Plan(args.phase, engine_url, sha, meta, identity, bucket, ssh_cidr)
+    lane = getattr(args, "lane", "")
+    workload = ("--phase", args.phase, "--lane", lane) if lane else PHASES[args.phase].workload
+    sha, meta = read_engine(engine_url, args.phase, args.systems, scratch / "engine.git", workload)
+    return Plan(args.phase, engine_url, sha, meta, identity, bucket, ssh_cidr, workload)
 
 
 def main(argv: list[str] | None = None) -> int:

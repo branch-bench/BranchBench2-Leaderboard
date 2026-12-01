@@ -21,7 +21,7 @@ def workload(arguments: list[str]) -> tuple[str, int, int]:
     """Return the requested settings, number of measurement steps and number of index entries."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--phase", choices=submit.PHASES, required=True)
-    parser.add_argument("--lane", choices=("micro", "macro", "all"), required=True)
+    parser.add_argument("--lane", choices=("micro", "macro", "all", "dataops"), required=True)
     parser.add_argument("--scales")
     parser.add_argument("--verbs")
     parser.add_argument("--axes")
@@ -30,7 +30,8 @@ def workload(arguments: list[str]) -> tuple[str, int, int]:
     args = parser.parse_args(arguments)
     settings = []
     scales, modes = [], []
-    if args.lane != "macro":
+    dataops = 0
+    if args.lane in ("all", "micro"):
         candidates = tuple(map(int, args.scales.split(","))) if args.scales else (SCALES if args.phase == "prod" else (1,))
         verbs = args.verbs.split(",") if args.verbs else []
         axes = args.axes.split(",") if args.axes else (["scale"] if args.phase == "alpha" else [])
@@ -39,13 +40,16 @@ def workload(arguments: list[str]) -> tuple[str, int, int]:
         if args.smoke:
             label += " (reduced repetitions)"
         settings.append(" · ".join([label, *verbs, *axes]))
-    if args.lane != "micro":
+    if args.lane == "dataops" or (args.lane == "all" and not args.smoke):
+        dataops = 1
+        settings.append("Data operations")
+    if args.lane in ("all", "macro"):
         mode = args.macro_mode or ("both" if args.phase == "prod" else "simulation")
         modes = ["simulation", "native-only"] if mode == "both" else [mode]
         mode_labels = ["Simulation enabled" if m == "simulation" else "Native only" for m in modes]
         preset = "Standard workload" if args.phase == "prod" else "Reduced workload"
         settings.append(f"Macrobenchmark {preset}, {' + '.join(mode_labels)}")
-    return " / ".join(settings), len(scales) + len(modes) * len(SCENARIOS), len(scales) + len(modes)
+    return " / ".join(settings), len(scales) + dataops + len(modes) * len(SCENARIOS), len(scales) + dataops + len(modes)
 
 
 def log_progress(log: str) -> tuple[int, str]:
@@ -54,13 +58,15 @@ def log_progress(log: str) -> tuple[int, str]:
     for line in log.splitlines():
         if micro := re.match(r"^=== \[micro:(?:smoke:)?W=(\d+)\]", line):
             status = f"Running Micro W={micro[1]}"
+        elif re.match(r"^=== \[dataops\]", line):
+            status = "Running Data ops"
         elif macro := re.match(r"^=== \[macro:(?:mini|full):(simulation|native-only)\]", line):
             mode = macro[1]
             status = f"Starting Macro ({mode})"
         elif attempt := re.match(r"^(\w+): attempt bb_[0-9a-f]{8},", line):
             if attempt[1] in SCENARIOS:
                 status = f"Running {SCENARIOS[attempt[1]]} ({mode})"
-        elif line.startswith("verbs bb_") or line.partition(": child ")[0] in SCENARIOS:
+        elif line.startswith(("verbs bb_", "dataops bb_")) or line.partition(": child ")[0] in SCENARIOS:
             path = line.rpartition("; ")[2].removeprefix(f"{submit.BOARD}/")
             if import_results.FILE_RE.fullmatch(path) and Path(path).name.startswith("bb_"):
                 finished.add(path)
@@ -102,13 +108,17 @@ def worker_progress(worker: dict, scratch: Path, runs: Path, total: int) -> tupl
 
 def site_entries(live: str) -> tuple[set[str], set[str]]:
     shown, excluded = set(), set()
-    for name, rows, omissions in (("data.js", "verbs", "verbsExcluded"), ("macro-data.js", "macroCampaigns", "macroExcluded")):
+    for name, rows, omissions in (
+        ("data.js", "verbs", "verbsExcluded"),
+        ("data.js", "dataOps", "dataOpsExcluded"),
+        ("macro-data.js", "macroCampaigns", "macroExcluded"),
+    ):
         content = import_results.read_live(live, name)
         if content is None:
             raise ValueError(f"{name} is missing")
         index = import_results.index_constants(content.decode())
-        shown.update(row["source"] for row in index[rows])
-        excluded.update(row.get("source") for row in index[omissions] if row.get("source"))
+        shown.update(row["source"] for row in index.get(rows, []))
+        excluded.update(row.get("source") for row in index.get(omissions, []) if row.get("source"))
     return shown, excluded
 
 
@@ -123,7 +133,7 @@ def publication(receipt_path: Path, state: str, entries: tuple[set[str], set[str
     if entries is None:
         return "Could not verify"
     shown, excluded = entries
-    sources = {name for name in receipt["marker"]["files"] if "/verbs/" in name or "/campaign_" in name}
+    sources = {name for name in receipt["marker"]["files"] if "/verbs/" in name or "/dataops/" in name or "/campaign_" in name}
     # If two submissions conflict on the same path, the path alone is not proof of ownership.
     if sources & shown & excluded:
         return "Conflicting record"

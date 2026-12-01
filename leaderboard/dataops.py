@@ -47,10 +47,11 @@ from leaderboard.child import run_engine
 from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_catalog, system_dir
 from leaderboard.runtime import RunError, engine_provenance, scrub
 from leaderboard.validation import BOARD, MACHINE_RE, engine_problems, parse_day
-from leaderboard.validate_macro import ATTEMPT_RE, ENVIRONMENT, EXECUTION_PROFILES, HEX
+from leaderboard.validate_macro import ATTEMPT_RE, ENVIRONMENT, EXECUTION_PROFILES, HEX, RUN_PHASES
 
 DATAOPS_SUITE = "dataops-1"
 DATAOPS_RE = re.compile(r"[a-z0-9_]+/dataops/\d{8}/bb_[0-9a-f]{8}\.json")
+HASHLESS_SOURCE = ("commit", "dirty", "changed_during_run")
 DATAOPS_RUNS = runtime.RUNS / "dataops"
 ROOT = BOARD.parent
 # The lane's operations and the engine operation each one runs.
@@ -439,7 +440,20 @@ def run(system: str, machine: str, out: Path, *, operations: list[str] | None = 
     return 0 if outcome["status"] == "verified" and cleanup["status"] == "verified" and stop_status == "stopped" else 1
 
 
-def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
+def hashless(data: dict) -> bool:
+    """Whether this record came from the engine producer (carries phase, no outcome verdict)."""
+    return "phase" in data
+
+
+def _catalog(systems: dict[str, dict] | None) -> dict[str, dict]:
+    return system_catalog() if systems is None else systems
+
+
+def _system_meta(system_key: str, systems: dict[str, dict] | None) -> dict:
+    return load_system(system_key) if systems is None else systems[system_key]
+
+
+def validate_dataops(path: Path, board: Path = BOARD, systems: dict[str, dict] | None = None) -> list[str]:
     """Every schema, provenance, cleanup or consistency problem of one data-operation record."""
     if _through_symlink(path, board):
         return [f"{path}: reached through a symlink"]
@@ -451,7 +465,7 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
     if not DATAOPS_RE.fullmatch(rel.as_posix()):
         return [f"{rel.as_posix()}: path must be a regular file at <system>/dataops/<YYYYMMDD>/bb_<id>.json"]
     system_key, _, day, filename = rel.parts
-    if system_key not in system_catalog():
+    if system_key not in _catalog(systems):
         return [f"{rel.as_posix()}: unknown system {system_key!r}"]
     try:
         data = json.loads(path.read_text())
@@ -460,7 +474,7 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
     if not isinstance(data, dict):
         return [f"{rel.as_posix()}: top-level value must be a JSON object"]
     problems = []
-    meta = load_system(system_key)
+    meta = _system_meta(system_key, systems)
     if verbs._has_secret(data):
         problems.append("record contains unscrubbed secret material")
     if data.get("suite") != DATAOPS_SUITE:
@@ -488,8 +502,21 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
     if data.get("server") != {"started_here": True, "stop": "stopped"}:
         problems.append("server lifecycle must have started_here=True and stop='stopped'")
     source = data.get("source")
-    if (not isinstance(source, dict) or not isinstance(source.get("commit"), str) or not HEX[40].fullmatch(source["commit"])
-            or source.get("dirty") is not False or source.get("changed_during_run") is not False):
+    derived = hashless(data)
+    clean = (
+        isinstance(source, dict) and isinstance(source.get("commit"), str) and bool(HEX[40].fullmatch(source["commit"]))
+        and source.get("dirty") is False and source.get("changed_during_run") is False
+    )
+    if derived:
+        if data["phase"] not in RUN_PHASES:
+            problems.append(f"phase must be one of {RUN_PHASES}")
+        if "outcome" in data:
+            problems.append("a record with a phase carries no outcome")
+        if not clean or set(source) != set(HASHLESS_SOURCE):
+            problems.append("source must hold exactly a clean commit, dirty and changed_during_run")
+        elif isinstance(data.get("engine"), dict) and source["commit"] != data["engine"].get("commit"):
+            problems.append("source.commit differs from engine.commit; the engine repository is the producer")
+    elif not clean:
         problems.append("source provenance must be a clean commit that did not change during the run")
     problems += engine_problems(data.get("engine"))
     environment = data.get("environment")
@@ -514,7 +541,8 @@ def validate_dataops(path: Path, board: Path = BOARD) -> list[str]:
         if point.get("range_size") != wanted:
             check["reasons"].append(f"point {point.get('id')} range size differs from the workload")
     outcome = data.get("outcome")
-    if not isinstance(outcome, dict) or outcome.get("status") != "verified" or check["reasons"]:
+    declared = derived or (isinstance(outcome, dict) and outcome.get("status") == "verified")
+    if not declared or check["reasons"]:
         problems.append("; ".join(check["reasons"] or ["outcome is not verified"]))
     return problems
 
@@ -538,33 +566,56 @@ def _counts(value) -> bool:
             and len(set(value)) == len(value))
 
 
-def build_dataops(board: Path = BOARD, sources: set[str] | None = None) -> tuple[list[dict], list[dict]]:
-    """Validated data-operation records, the newest of each comparable configuration, and the excluded files."""
+def dataops_candidates(board: Path = BOARD, sources: set[str] | None = None,
+                       systems: dict[str, dict] | None = None) -> tuple[list[tuple[tuple, tuple, dict]], list[dict]]:
+    """Every valid data-operation record as (comparable slot, age order, page entry), and the excluded files."""
     board = board.resolve()
-    newest: dict[tuple, tuple[str, str, str, dict]] = {}
+    known = _catalog(systems)
+    found: list[tuple[tuple, tuple, dict]] = []
     excluded: list[dict] = []
     for path in sorted(board.glob("*/dataops/*/*.json")):
         rel = path.relative_to(board).as_posix()
         # A symlink is never read and never listed, so the site has no file to copy for it.
-        if path.parts[-4] not in system_catalog() or (sources is not None and rel not in sources) or _through_symlink(path, board):
+        if path.parts[-4] not in known or (sources is not None and rel not in sources) or _through_symlink(path, board):
             continue
-        if problems := validate_dataops(path, board):
+        if problems := validate_dataops(path, board, systems):
             excluded.append({"system": path.parts[-4], "source": rel, "reason": "; ".join(problems)})
             continue
         data = json.loads(path.read_text())
-        slot = (data["system"], data["version"], data["machine"], data["execution_profile"], json.dumps(data["environment"], sort_keys=True),
-                json.dumps(data["workload"], sort_keys=True))
-        if slot not in newest or data["started"] >= newest[slot][0]:
-            newest[slot] = (data["started"], rel, path.parts[-4], data)
-    entries = [{
-        "source": rel, "run_id": data["run_id"], "system": data["system"], "hosted": "no",
-        "tags": list(load_system(system_key).get("tags", [])),
-        "machine": data["machine"], "environment": data["environment"], "execution_profile": data["execution_profile"],
-        "commit": data["source"]["commit"], "engine_commit": data["engine"]["commit"], "python": data["python"],
-        "date": data["date"], "started": data["started"], "version": data["version"], "workload": data["workload"],
-        "points": data["points"],
-    } for _, rel, system_key, data in (newest[slot] for slot in sorted(newest))]
-    return entries, excluded
+        system_key = path.parts[-4]
+        meta = _system_meta(system_key, systems)
+        derived = hashless(data)
+        slot = (data["system"], data["version"], data["machine"], data["execution_profile"],
+                json.dumps(data["environment"], sort_keys=True), json.dumps(data["workload"], sort_keys=True),
+                str(data.get("phase") or ""))
+        sort_key = (data["started"], data["date"], rel)
+        found.append((slot, sort_key, {
+            "source": rel, "run_id": data["run_id"], "system": data["system"], "hosted": meta.get("hosted", "no"),
+            "tags": list(meta.get("tags", [])),
+            "machine": data["machine"], "environment": data["environment"], "execution_profile": data["execution_profile"],
+            "commit": data["source"]["commit"],
+            **({"phase": data["phase"]} if derived else {}),
+            "engine_commit": data["engine"]["commit"], "python": data["python"],
+            "date": data["date"], "started": data["started"], "version": data["version"], "workload": data["workload"],
+            "points": data["points"],
+        }))
+    return found, excluded
+
+
+def newest_per_slot(candidates: list[tuple[tuple, tuple, dict]]) -> list[dict]:
+    """The newest data-operation entry of each comparable slot, in slot order."""
+    newest: dict[tuple, tuple[tuple, dict]] = {}
+    for slot, sort_key, entry in candidates:
+        if slot not in newest or sort_key >= newest[slot][0]:
+            newest[slot] = (sort_key, entry)
+    return [newest[slot][1] for slot in sorted(newest)]
+
+
+def build_dataops(board: Path = BOARD, sources: set[str] | None = None,
+                  systems: dict[str, dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """Validated data-operation records, the newest of each comparable configuration, and the excluded files."""
+    candidates, excluded = dataops_candidates(board, sources, systems)
+    return newest_per_slot(candidates), excluded
 
 
 def main(argv: list[str] | None = None) -> int:
