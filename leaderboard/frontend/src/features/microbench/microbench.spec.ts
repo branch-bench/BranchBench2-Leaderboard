@@ -458,9 +458,9 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
     .click();
   await expect(page).toHaveURL(/op=data/);
 
-  await expect(view.locator('.micro-ext-badge')).toHaveText(
-    'Leaderboard extension',
-  );
+  await expect(
+    view.getByRole('heading', { name: 'Point and range data operations' }),
+  ).toBeVisible();
 
   const singleTable = view.getByRole('table', {
     name: /Single client/,
@@ -628,7 +628,7 @@ test('links inline Measurement rules to the methodology page', async ({
     /data operations|\bexec\b|delete:parallel|delete:live|\bcontrol\b|microbench\.verbs/i,
   );
   const extension = page.locator('#dataops-methodology');
-  await expect(extension).toContainText('An extension lane');
+  await expect(extension).not.toContainText(/extension lane/i);
   await expect(extension).toContainText(
     'Median (default) or mean latency of the successful timed calls from one client.',
   );

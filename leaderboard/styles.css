@@ -1762,7 +1762,6 @@ body[data-view="workflows"] #workflows > .section-head { display: none; }
 .reading .v .outcome-mark { font-size: var(--text-2xl); }
 
 /* 8-Operation Atlas Overview: spacious 1x8 mini strip + equal-height two-column Focus Stage + quiet radio condition cards. */
-.micro-ext-badge { display: inline-flex; align-items: center; padding: 1px var(--s-2); margin-right: var(--s-1); border: 1px solid var(--rule-2); border-radius: var(--r-control); background: var(--tint); color: var(--accent); font: 600 0.75rem/1.4 var(--font-ui); vertical-align: baseline; }
 .micro-atlas-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-6); margin-bottom: var(--s-4); }
 .micro-atlas-prompt { margin: 0; font-size: var(--text-s); color: var(--ink-2); }
 .micro-atlas-top .micro-fig-legend { padding-top: 0; }
