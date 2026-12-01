@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
+import { ExecutionModeControl } from '../../components/execution-mode';
 import { Modes } from '../../components/modes';
 import type { PublishedRecord } from '../../data/types';
 import { matchesFilters } from '../../domain/filter';
@@ -23,13 +24,7 @@ import {
 import { OperationSheet, OverviewSheet } from './sheets';
 import { STATISTICS, type Statistic } from './stats';
 import { branchSweeps } from './sweeps';
-import {
-  microTabs,
-  OperationTabBar,
-  SimulationCheckbox,
-  tabId,
-  type MicroTab,
-} from './tabs';
+import { microTabs, OperationTabBar, tabId, type MicroTab } from './tabs';
 
 export { MicroMethodology } from './methodology';
 
@@ -172,8 +167,8 @@ export function MicrobenchView() {
             />
           </div>
           {activeTab !== 'data' && (
-            <SimulationCheckbox
-              checked={simulation}
+            <ExecutionModeControl
+              simulation={simulation}
               onChange={(next) => {
                 clearHover();
                 dispatch({ type: 'microView', patch: { simulation: next } });

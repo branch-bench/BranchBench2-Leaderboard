@@ -1,34 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BoardControls } from '../../app/board-controls';
 import { useCellEvidence } from '../../app/cell-evidence';
 import { useApp } from '../../app/context';
 import { routeHash } from '../../app/routes';
+import { ExecutionModeControl } from '../../components/execution-mode';
 import { Icon } from '../../components/icon';
 import { Ramp } from '../../components/marks';
 import { Select } from '../../components/select';
 import { OutcomeChip } from '../../components/status';
 import { clearFilters, isFiltered } from '../../domain/filter';
-import {
-  branchModeLabel,
-  fixed,
-  plural,
-  presetLabel,
-} from '../../domain/format';
+import { fixed, plural, presetLabel } from '../../domain/format';
 import { matchesSearch } from '../../domain/search';
 import { ArchiveEvidencePanel } from './archive';
 import { archiveOptions, archiveRowId, archiveRows } from './archive-model';
-import {
-  sameModeCohortPair,
-  timetableSeconds,
-  timetableStatus,
-} from './domain';
+import { timetableSeconds, timetableStatus } from './domain';
 import { cellId, orderBy, statsFor } from './board';
 import { Figure5Chart } from './figure5';
 import { useCatalog, useMacroSelection } from './hooks';
 import { PairedPanel } from './panel';
 import { RankChart } from './rankchart';
 import { useResult } from './result';
-import { comparisonLabel } from './selection';
+import { comparisonLabel, otherModeComparison } from './selection';
 import { Timetable } from './timetable';
 import type { ArchiveRun, TimetableRow, WorkflowKey } from './types';
 
@@ -41,7 +33,7 @@ const NO_TIME = ['failed', 'unsupported', 'timed_out'] as const;
 /** The Macrobench leaderboard: the timetable with its paired panel, the key, and who leads where below. */
 export function MacrobenchView() {
   const { state } = useApp();
-  return <MacroBoard key={state.macro.archive} />;
+  return <MacroBoard key={state.macro.archive.split('/')[0]} />;
 }
 
 function MacroBoard() {
@@ -120,25 +112,22 @@ function MacroBoard() {
         ),
       ),
     ),
-    otherModeRecorded = preview
-      ? preview.nativeOnly !== null &&
-        archiveList.some(
-          (option) =>
-            option.archive === preview.archive &&
-            option.nativeOnly === !preview.nativeOnly,
-        )
-      : selection.selected.some((row) =>
-          selection.onHost.some((candidate) =>
-            sameModeCohortPair(candidate, row, keys),
-          ),
-        ),
-    unrecordedModeNote = preview
-      ? preview.nativeOnly !== null && !otherModeRecorded
-        ? `${branchModeLabel(!preview.nativeOnly)}: Not run`
-        : null
-      : selection.selected[0] && !otherModeRecorded
-        ? `${branchModeLabel(!group.nativeOnly)}: Not run`
-        : null,
+    nativeOnly = preview
+      ? preview.nativeOnly
+      : selection.selected[0]?.native_only,
+    otherArchive =
+      preview && nativeOnly != null
+        ? archiveList.find(
+            (option) =>
+              option.archive === preview.archive &&
+              option.nativeOnly === !nativeOnly,
+          )
+        : undefined,
+    showingArchive = Boolean(preview),
+    otherComparison = useMemo(
+      () => (showingArchive ? undefined : otherModeComparison(selection)),
+      [showingArchive, selection],
+    ),
     sample = tableStats[rank].fastest,
     slowest = tableStats[rank].timed.at(-1)?.time;
   const empty =
@@ -181,21 +170,12 @@ function MacroBoard() {
               {search.trim() ? `${matching.length} of ` : ''}
               {plural(records.length, 'system')}
               {search.trim() ? ' match the search' : ''}
-              {preview
-                ? ` · ${preview.mode}${unrecordedModeNote ? ` · ${unrecordedModeNote}` : ''}`
-                : filtered
-                  ? ' after filters'
-                  : ''}
-              .
+              {!preview && filtered ? ' after filters' : ''}.
             </span>{' '}
             {!preview && (
               <>
                 {selection.selected[0] && (
-                  <span>
-                    {presetLabel(selection.selected[0].preset)} workload ·{' '}
-                    {branchModeLabel(group.nativeOnly)}
-                    {unrecordedModeNote ? ` · ${unrecordedModeNote}` : ''}.{' '}
-                  </span>
+                  <span>{presetLabel(selection.selected[0].preset)}. </span>
                 )}
                 <span id="macro-updated">
                   {latest
@@ -210,25 +190,47 @@ function MacroBoard() {
           <div className="table-tools">
             <p className="table-caption">
               {preview
-                ? 'Recorded wall-clock elapsed time in seconds from one archived run per system and scenario. Only correct (✓) runs receive a time.'
-                : 'Wall-clock elapsed time in seconds. One run per system and scenario, from the latest matching campaign by default. Only correct (✓) runs receive a time.'}
+                ? 'Wall-clock time in seconds from one archived run per system and scenario.'
+                : 'Wall-clock time in seconds, excluding setup.'}{' '}
+              Only correct runs receive a rank.
             </p>
-            {!preview && selection.comparisons.length > 1 && (
-              <Select
-                id="macro-comparison"
-                className="host"
-                label="Runs"
-                options={selection.comparisons.map((comparison) => ({
-                  value: comparison.group,
-                  label: comparisonLabel(comparison),
-                }))}
-                value={selection.comparison}
-                onChange={(comparison) => {
+            {nativeOnly != null ? (
+              <ExecutionModeControl
+                simulation={!nativeOnly}
+                otherModeAvailable={Boolean(otherArchive || otherComparison)}
+                onChange={(simulation) => {
+                  if (simulation === !nativeOnly) return;
                   result.dismiss();
-                  dispatch({ type: 'comparison', comparison });
+                  archive.dismiss();
+                  if (otherArchive)
+                    dispatch({ type: 'archive', archive: otherArchive.value });
+                  if (otherComparison)
+                    dispatch({
+                      type: 'comparison',
+                      comparison: otherComparison,
+                    });
                 }}
               />
-            )}
+            ) : preview ? (
+              <span>Execution mode: Not recorded</span>
+            ) : null}
+            {!preview &&
+              selection.comparisons.length > (otherComparison ? 2 : 1) && (
+                <Select
+                  id="macro-comparison"
+                  className="host"
+                  label="Comparison"
+                  options={selection.comparisons.map((comparison) => ({
+                    value: comparison.group,
+                    label: comparisonLabel(comparison, selection.comparisons),
+                  }))}
+                  value={selection.comparison}
+                  onChange={(comparison) => {
+                    result.dismiss();
+                    dispatch({ type: 'comparison', comparison });
+                  }}
+                />
+              )}
             <BoardControls showFilters={!preview} />
           </div>
           {rows.length > 0 && (

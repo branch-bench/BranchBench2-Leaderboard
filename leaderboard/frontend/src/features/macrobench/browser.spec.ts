@@ -356,7 +356,7 @@ test('the workflow diagram leads the panel and the table controls stay with the 
   await expect(table.locator('#matrix-search')).toHaveCount(1);
   await expect(table.locator('#matrix-filter-toggle')).toHaveCount(1);
   await expect(table.locator('.table-caption')).toHaveText(
-    'Wall-clock elapsed time in seconds. One run per system and scenario, from the latest matching campaign by default. Only correct (✓) runs receive a time.',
+    'Wall-clock time in seconds, excluding setup. Only correct runs receive a rank.',
   );
   const bounds = async () => {
     const [head, pair, tbl] = await Promise.all([
@@ -1170,9 +1170,7 @@ test('work-counter-flagged S5 attempt still ranks by scenario correctness while 
     };
   });
   await page.goto('/#agent-workflows');
-  await expect(page.locator('#macro-meta')).toContainText(
-    'Quick (mini) workload',
-  );
+  await expect(page.locator('#macro-meta')).toContainText('Reduced workload');
   const s5Cell = page
     .locator('#macro-table button.cell[id$="-ops_agent"]')
     .first();
@@ -1196,7 +1194,9 @@ test('work-counter-flagged S5 attempt still ranks by scenario correctness while 
 
   await page.locator('#nav-workflows').click();
   await page.locator('#workflow-ops_agent').click();
-  await expect(page.locator('#workflow-results')).toContainText('Quick (mini)');
+  await expect(page.locator('#workflow-results')).toContainText(
+    'Reduced workload',
+  );
   await expect(page.locator('#workflow-results')).toContainText(
     'W = 1, incidents = 1, investigation_branches = 4',
   );
@@ -1229,8 +1229,8 @@ test('a newly published system is shown on load and the Runs selector reaches th
   const rows = page.locator('#macro-table tbody tr');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('NewDB');
-  const runs = page.getByRole('combobox', { name: 'Runs', exact: true });
-  await expect(runs).toContainText('Alpha · ');
+  const runs = page.getByRole('combobox', { name: 'Comparison', exact: true });
+  await expect(runs).not.toContainText('Alpha');
   await expect(runs).toContainText('NewDB');
   expect(
     (await new AxeBuilder({ page }).include('#macro-view').analyze())
@@ -1341,4 +1341,104 @@ test('different versions of the same system appear as separate rows with distinc
   await expect(rows).toHaveCount(2);
   await expect(page.locator('#macro-table tbody')).toContainText('v1.5.0');
   await expect(page.locator('#macro-table tbody')).not.toContainText('v1.4.0');
+});
+
+test('execution mode switches the comparison, ranks and saved link together', async ({
+  page,
+}) => {
+  await useFixture(page, (fixture) => {
+    const sim = fixture.macroCampaigns[0]!;
+    return {
+      ...fixture,
+      macroCampaigns: [
+        sim,
+        {
+          ...sim,
+          native_only: true,
+          campaign_id: 'native-run',
+          attempts: {
+            ...sim.attempts,
+            rl_env: {
+              ...sim.attempts.rl_env!,
+              outcome: { status: 'verified', completion_sec: 19, reasons: [] },
+              evidence: { ...sim.attempts.rl_env!.evidence, elapsed_sec: 19 },
+            },
+          },
+        },
+      ],
+    };
+  });
+  await page.goto('/#agent-workflows');
+  const modes = page.getByRole('group', {
+    name: 'Execution mode',
+    exact: true,
+  });
+  const native = modes.getByRole('button', {
+    name: 'Native only',
+    exact: true,
+  });
+  const simulation = modes.getByRole('button', {
+    name: 'Simulation enabled',
+    exact: true,
+  });
+  await expect(simulation).toHaveAttribute('aria-pressed', 'true');
+  await native.focus();
+  await page.keyboard.press('Space');
+  await expect(native).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/comparison=.*true/);
+  await expect(page.locator('#cell-native-run-rl_env')).toHaveText(
+    /^19(?:\.00)?$/,
+  );
+  await page.reload();
+  await expect(native).toHaveAttribute('aria-pressed', 'true');
+  await simulation.click();
+  await expect(page.locator('#cell-native-run-rl_env')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/comparison=/);
+});
+
+test('a single recorded mode stays visible without offering an unmeasured comparison', async ({
+  page,
+}) => {
+  await page.goto('/#agent-workflows');
+  const modes = page.getByRole('group', {
+    name: 'Execution mode',
+    exact: true,
+  });
+  await expect(
+    modes.getByRole('button', { name: 'Simulation enabled' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    modes.getByRole('button', { name: 'Native only (not run)' }),
+  ).toBeDisabled();
+});
+
+test('switches between modes of the same archive without switching to verified campaigns', async ({
+  page,
+}) => {
+  const sim = macroArchiveFixture.find((row) => row.scenario === 'rl_env')!;
+  await useFixture(page, (fixture) => ({
+    ...fixture,
+    macroArchive: [
+      sim,
+      {
+        ...sim,
+        system: 'Native archive system',
+        evidence: { ...sim.evidence, native_only: true },
+      },
+    ],
+  }));
+  await page.goto('/#agent-workflows');
+  const modes = page.getByRole('group', {
+    name: 'Execution mode',
+    exact: true,
+  });
+  await modes.getByRole('button', { name: 'Native only', exact: true }).click();
+  await expect(page).toHaveURL(/source=macro_20261110%2Fnative/);
+  await expect(page.locator('#macro-table tbody')).toContainText(
+    'Native archive system',
+  );
+  await page.reload();
+  await expect(
+    modes.getByRole('button', { name: 'Native only', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
 });

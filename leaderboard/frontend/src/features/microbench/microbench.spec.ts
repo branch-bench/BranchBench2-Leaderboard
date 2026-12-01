@@ -264,20 +264,36 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await expect(sidebar.locator('.ecdf')).toHaveCount(0);
 });
 
-test('toggles between Simulation and Native-only cohorts with checkbox tooltip and isolates protocols', async ({
+test('toggles between Simulation and Native only cohorts with balanced segmented control, tooltip, and protocol isolation', async ({
   page,
 }) => {
   await page.goto('/#microbench?op=branch&cond=live');
   const view = page.locator('#micro-view');
-  const simCheckbox = view.getByRole('checkbox', { name: 'Simulation' });
-  await expect(simCheckbox).toBeChecked();
+  const modeGroup = view.getByRole('group', { name: 'Execution mode' });
+  const simButton = modeGroup.getByRole('button', {
+    name: 'Simulation enabled',
+    exact: true,
+  });
+  const nativeButton = modeGroup.getByRole('button', {
+    name: 'Native only',
+    exact: true,
+  });
+  await expect(simButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(nativeButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(simButton.locator('svg.mode-icon')).toHaveCount(1);
+  const [simBox, nativeBox] = await Promise.all([
+    simButton.boundingBox(),
+    nativeButton.boundingBox(),
+  ]);
+  expect(Math.abs(simBox!.width - nativeBox!.width)).toBeLessThanOrEqual(2);
+  await expect(view.locator('.micro-mode-note')).toHaveCount(0);
 
-  // Hovering or activating the info button explains what simulation means.
-  await view.getByRole('button', { name: 'About simulation mode' }).focus();
+  // Hovering or activating the info button explains both execution modes.
+  await view.getByRole('button', { name: 'About execution modes' }).focus();
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
-  await expect(tip).toContainText('Simulation');
-  await expect(tip).toContainText('snapshots or clones');
+  await expect(tip).toContainText('Execution mode');
+  await expect(tip).toContainText('versioned data');
   await page.keyboard.press('Escape');
 
   const table = view.getByRole('table');
@@ -299,9 +315,10 @@ test('toggles between Simulation and Native-only cohorts with checkbox tooltip a
   await expect(liveRow.locator('td').nth(2)).not.toHaveClass(/\bh[1-5]\b/);
   await expect(liveRow.locator('td').nth(3)).not.toHaveClass(/\bh[1-5]\b/);
 
-  // Unchecking Simulation switches cleanly to Native-only runs and persists in URL hash.
-  await simCheckbox.uncheck();
+  // Selecting Native only switches cleanly to Native-only runs and persists in URL hash.
+  await nativeButton.click();
   await expect(page).toHaveURL(/mode=native/);
+  await expect(nativeButton).toHaveAttribute('aria-pressed', 'true');
   await expect(headers).toHaveCount(2);
   await expect(headers.nth(1)).toHaveAccessibleName(/Dolt v1.0, Native only/);
   const nativeCell = table.getByRole('button', {
@@ -315,7 +332,8 @@ test('toggles between Simulation and Native-only cohorts with checkbox tooltip a
 
   // Reloading preserves mode=native, op, and cond.
   await page.reload();
-  await expect(simCheckbox).not.toBeChecked();
+  await expect(nativeButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(simButton).toHaveAttribute('aria-pressed', 'false');
   await expect(headers.nth(1)).toHaveAccessibleName(/Dolt v1.0, Native only/);
 });
 
