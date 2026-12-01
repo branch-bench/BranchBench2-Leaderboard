@@ -81,11 +81,13 @@ def effective_config(base: Path, run_id: str) -> tuple[tp.MacroBenchConfig, dict
     """The engine's preset bound to this attempt, and the complete normalized workload
     it describes: the same config with the run id cleared. The deprecated backend and
     database_setup fields never reach the child or the identity, whose digest
-    identifies the workload across systems."""
+    identifies the workload across systems. An engine that no longer has the backend
+    field (the runner takes the system as an argument) has nothing to clear there."""
     cfg = tp.MacroBenchConfig()
     text_format.Parse(base.read_text(), cfg)
-    cfg.ClearField("backend")
-    cfg.ClearField("database_setup")
+    for deprecated in ("backend", "database_setup"):
+        if deprecated in cfg.DESCRIPTOR.fields_by_name:
+            cfg.ClearField(deprecated)
     cfg.run_id = run_id
     if not cfg.invariants.disabled:
         cfg.invariants.fail_fast = True

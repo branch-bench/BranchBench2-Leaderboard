@@ -668,7 +668,8 @@ class Runner(unittest.TestCase):
             legacy = Path(folder) / "legacy.textproto"
             legacy_config = tp.MacroBenchConfig()
             text_format.Parse(base.read_text(), legacy_config)
-            legacy_config.backend = tp.Backend.NEON
+            if "backend" in legacy_config.DESCRIPTOR.fields_by_name:    # engines before the field was removed
+                legacy_config.backend = tp.Backend.NEON
             legacy_config.database_setup.db_name = "x"
             legacy.write_text(text_format.MessageToString(legacy_config))
             cfg, legacy_identity = run_macro.effective_config(legacy, "bb_00000003")
