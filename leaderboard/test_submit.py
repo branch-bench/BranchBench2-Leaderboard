@@ -182,7 +182,15 @@ class DetachedWorkers:
             system = dest.parent.name
             if system in self.rsync_fail:
                 return Process(255)
+            included_lanes = {
+                token.removeprefix(f"--include=/{system}/").removesuffix("/***")
+                for token in command
+                if token.startswith(f"--include=/{system}/") and token.endswith("/***")
+            }
             for name, body in self.held.get(system, {}).items():
+                parts = Path(name).parts
+                if len(parts) >= 2 and parts[0] == system and parts[1] not in included_lanes:
+                    continue
                 (dest / name).parent.mkdir(parents=True, exist_ok=True)
                 (dest / name).write_text(body, encoding="utf-8")
             return Process(0)
@@ -603,6 +611,17 @@ class Records(unittest.TestCase):
                 with self.assertRaisesRegex(submit.SubmitError, "not records of dolt"):
                     submit.record_names(self.board, "dolt")
                 (self.board / wrong).unlink()
+        workers = DetachedWorkers({
+            "dolt": {f"dolt/dataops/{DAY}/bb_0a1b2c3d.json": json.dumps({"suite": "dataops-1"})},
+        })
+        pull_root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, pull_root)
+        scratch = pull_root / "dolt"
+        scratch.mkdir()
+        board_rc, log_rc = submit.pull_worker_artifacts(
+            "dolt", "192.0.2.10", pull_root / "k.pem", scratch, submit.Sessions(workers.spawn), failed=False)
+        self.assertEqual((board_rc, log_rc), (0, 0))
+        self.assertEqual(submit.record_names(scratch / "board", "dolt"), [f"dolt/dataops/{DAY}/bb_0a1b2c3d.json"])
 
     def test_no_record_and_a_broken_record_stop_the_publication(self) -> None:
         with self.assertRaisesRegex(submit.SubmitError, "holds no record"):

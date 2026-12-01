@@ -823,7 +823,8 @@ def pull_worker_artifacts(system: str, address: str, key: Path, scratch: Path,
     with (scratch / "collect.log").open("ab") as log:
         # Without -l and -D, rsync copies regular files only.
         board_rc = sessions.run(
-            ["rsync", "-rz", f"--include=/{system}/", f"--include=/{system}/macro/***", f"--include=/{system}/verbs/***",
+            ["rsync", "-rz", f"--include=/{system}/", f"--include=/{system}/macro/***",
+             f"--include=/{system}/verbs/***", f"--include=/{system}/dataops/***",
              "--exclude=*", "-e", f"ssh {shlex.join(options)}", f"{target}:{BOARD}/", f"{board}/"], log)
         # Keep logs strictly outside board/ so they never enter record_names() or S3.
         log_rc = sessions.run(["rsync", "-z", "-e", f"ssh {shlex.join(options)}",
