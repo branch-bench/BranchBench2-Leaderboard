@@ -395,12 +395,13 @@ export function DataOperations({
       <div className="micro-sheet-head">
         <div>
           <h2 id="data-operations-title" className="dataops-title">
-            Point and range data operations
+            <span>Point and range data operations</span>
+            <span className="micro-ext-badge">Leaderboard extension</span>
           </h2>
           <p className="micro-op-desc">
-            With one client, bars show {statistic} latency per call. With
-            multiple clients, bars show successful calls per second of elapsed
-            time. The tables show per-call latency for both.
+            SQL reads and updates measured outside the eight branch operations.
+            Single-client runs report per-call latency and storage overhead;
+            concurrent runs report per-call latency and throughput (ops/s).
           </p>
           {shared ? (
             <p className="micro-source">

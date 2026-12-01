@@ -25,7 +25,7 @@ export function MacroMethodology() {
               <dd>
                 Starts once the schema and seed data are in place. Stops when
                 the last scenario step has finished and any background traffic
-                has stopped. The ranked time excludes seed-data setup.
+                has stopped. Seed-data setup is neither timed nor reported.
               </dd>
             </div>
             <div>

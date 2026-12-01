@@ -136,6 +136,13 @@ export function MicroMethodology() {
           <h2>Point and range reads and updates</h2>
           <dl className="rule-list">
             <div>
+              <dt>Status</dt>
+              <dd>
+                An extension lane measuring point and range SQL operations
+                outside the eight branch operations.
+              </dd>
+            </div>
+            <div>
               <dt>Workload</dt>
               <dd>
                 Point read, range read, point update and range update on one

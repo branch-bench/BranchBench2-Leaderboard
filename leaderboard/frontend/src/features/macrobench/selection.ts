@@ -82,75 +82,16 @@ export function macroSelection(
   };
 }
 
-/** Match the recorded workload, not a system name or the order of comparisons in the menu. */
-function modeWorkload(row: MacroRecord): string {
-  const attempts = Object.fromEntries(
-    Object.entries(row.attempts).map(([scenario, attempt]) => [
-      scenario,
-      attempt.effective ?? attempt.config_sha256 ?? row.group,
-    ]),
-  );
-  // Older comparisons also identify a source revision, dependency lock and runtime.
-  const legacy = row.phase
-    ? null
-    : [
-        row.source_sha256 ?? row.commit,
-        row.lock_sha256,
-        row.engine_commit ?? row.engine?.commit,
-        row.python,
-        row.platform,
-      ];
-  return JSON.stringify(
-    [
-      row.phase,
-      row.preset,
-      row.machine,
-      row.execution_profile,
-      attempts,
-      legacy,
-    ],
-    (_key, value: unknown) =>
-      value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? Object.fromEntries(
-            Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
-          )
-        : value,
-  );
-}
-
-export function otherModeComparison(
-  selection: MacroSelection,
-): string | undefined {
-  const row = selection.selected[0];
-  if (!row) return undefined;
-  const workload = modeWorkload(row);
-  const peer = selection.onHost.find(
-    (other) =>
-      other.native_only !== row.native_only && modeWorkload(other) === workload,
-  );
-  return peer && macroComparisonKey(peer);
-}
-
-/**
- * What tells comparisons on one host apart without exposing CI phase tokens:
- * workload and mode first, adding participating systems and latest run date when peers share that title.
- */
-export function comparisonLabel(
-  group: MacroGroup,
-  peers: readonly MacroGroup[],
-): string {
+/** What tells two comparisons of one host apart: the run phase when recorded, the workload, the mode, who ran, and when. */
+export function comparisonLabel(group: MacroGroup): string {
   const first = group.rows[0];
   if (!first) return '';
-  const base = `${presetLabel(first.preset)} · ${branchModeLabel(first.native_only)}`;
-  const sameTitlePeers = peers.filter((peer) => {
-    const row = peer.rows[0];
-    return (
-      row !== undefined &&
-      row.preset === first.preset &&
-      Boolean(row.native_only) === Boolean(first.native_only)
-    );
-  });
-  if (sameTitlePeers.length <= 1) return base;
+  const phase =
+    first.phase === 'prod'
+      ? 'Prod · '
+      : first.phase === 'alpha'
+        ? 'Alpha · '
+        : '';
   const names = [
     ...new Set(group.rows.map((row) => systemLabel(row, group.rows))),
   ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -162,5 +103,5 @@ export function comparisonLabel(
     .map((row) => row.started.slice(0, 10))
     .sort()
     .at(-1);
-  return `${base} · ${systems} · ${latest}`;
+  return `${phase}${presetLabel(first.preset)} · ${branchModeLabel(first.native_only)} · ${systems} · ${latest}`;
 }

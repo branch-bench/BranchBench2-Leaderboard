@@ -27,11 +27,7 @@ export function fixed(value: number): string {
 export const seconds = (value: number | null) =>
   value === null ? 'Failed' : `${fixed(value)}s`;
 export const presetLabel = (preset: string) =>
-  preset === 'full'
-    ? 'Standard workload'
-    : preset === 'mini'
-      ? 'Reduced workload'
-      : preset;
+  preset === 'full' ? 'Full' : preset === 'mini' ? 'Quick (mini)' : preset;
 export const gib = (bytes: number | undefined) =>
   typeof bytes === 'number'
     ? `${Number((bytes / 2 ** 30).toFixed(1))} GiB`

@@ -1,5 +1,6 @@
 import { clsx } from 'clsx';
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
+import { useTip } from '../../components/tip';
 import { BRANCH_OPERATIONS, type BranchOperation } from './operations';
 
 /** A sheet of the Microbenchmark: the overview, one branch operation, or the data operations. */
@@ -26,6 +27,64 @@ export const microTabs = (hasDataOps: boolean): readonly TabItem[] => [
 ];
 
 export const tabId = (tab: MicroTab) => `micro-tab-${tab || 'overview'}`;
+
+const SIMULATION_HELP_TEXT =
+  'When checked, the benchmark adapter may implement missing or differing branch operations over the database’s own snapshots or clones without copying rows outside the database. Uncheck to view native-only runs.';
+
+export function SimulationCheckbox({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const id = useId();
+  const helpId = useId();
+  const tip = useTip();
+  const tipContent = () => (
+    <>
+      <b>Simulation</b>
+      {SIMULATION_HELP_TEXT}
+    </>
+  );
+  const hoverTarget = tip.target(tipContent);
+  return (
+    <div className="micro-sim-control">
+      <label className="micro-sim-label" htmlFor={id}>
+        <input
+          id={id}
+          type="checkbox"
+          className="micro-sim-check"
+          checked={checked}
+          aria-describedby={helpId}
+          onChange={(event) => {
+            tip.hide();
+            onChange(event.target.checked);
+          }}
+        />
+        <span>Simulation</span>
+      </label>
+      <button
+        type="button"
+        className="micro-info-btn"
+        aria-label="About simulation mode"
+        aria-describedby={helpId}
+        onPointerEnter={hoverTarget.onPointerEnter}
+        onPointerLeave={hoverTarget.onPointerLeave}
+        onFocus={hoverTarget.onFocus}
+        onBlur={hoverTarget.onBlur}
+        onClick={(event) => {
+          hoverTarget.onFocus({ currentTarget: event.currentTarget });
+        }}
+      >
+        <span aria-hidden="true">?</span>
+      </button>
+      <span id={helpId} className="sr-only">
+        {SIMULATION_HELP_TEXT}
+      </span>
+    </div>
+  );
+}
 
 /** The sheets as a tab list. Arrow keys, Home and End select a tab and move focus to it. */
 export function OperationTabBar({

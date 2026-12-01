@@ -264,36 +264,20 @@ test('shows operation sheet subtitle without repeating operation name in conditi
   await expect(sidebar.locator('.ecdf')).toHaveCount(0);
 });
 
-test('toggles between Simulation and Native only cohorts with balanced segmented control, tooltip, and protocol isolation', async ({
+test('toggles between Simulation and Native-only cohorts with checkbox tooltip and isolates protocols', async ({
   page,
 }) => {
   await page.goto('/#microbench?op=branch&cond=live');
   const view = page.locator('#micro-view');
-  const modeGroup = view.getByRole('group', { name: 'Execution mode' });
-  const simButton = modeGroup.getByRole('button', {
-    name: 'Simulation enabled',
-    exact: true,
-  });
-  const nativeButton = modeGroup.getByRole('button', {
-    name: 'Native only',
-    exact: true,
-  });
-  await expect(simButton).toHaveAttribute('aria-pressed', 'true');
-  await expect(nativeButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(simButton.locator('svg.mode-icon')).toHaveCount(1);
-  const [simBox, nativeBox] = await Promise.all([
-    simButton.boundingBox(),
-    nativeButton.boundingBox(),
-  ]);
-  expect(Math.abs(simBox!.width - nativeBox!.width)).toBeLessThanOrEqual(2);
-  await expect(view.locator('.micro-mode-note')).toHaveCount(0);
+  const simCheckbox = view.getByRole('checkbox', { name: 'Simulation' });
+  await expect(simCheckbox).toBeChecked();
 
-  // Hovering or activating the info button explains both execution modes.
-  await view.getByRole('button', { name: 'About execution modes' }).focus();
+  // Hovering or activating the info button explains what simulation means.
+  await view.getByRole('button', { name: 'About simulation mode' }).focus();
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
-  await expect(tip).toContainText('Execution mode');
-  await expect(tip).toContainText('versioned data');
+  await expect(tip).toContainText('Simulation');
+  await expect(tip).toContainText('snapshots or clones');
   await page.keyboard.press('Escape');
 
   const table = view.getByRole('table');
@@ -315,10 +299,9 @@ test('toggles between Simulation and Native only cohorts with balanced segmented
   await expect(liveRow.locator('td').nth(2)).not.toHaveClass(/\bh[1-5]\b/);
   await expect(liveRow.locator('td').nth(3)).not.toHaveClass(/\bh[1-5]\b/);
 
-  // Selecting Native only switches cleanly to Native-only runs and persists in URL hash.
-  await nativeButton.click();
+  // Unchecking Simulation switches cleanly to Native-only runs and persists in URL hash.
+  await simCheckbox.uncheck();
   await expect(page).toHaveURL(/mode=native/);
-  await expect(nativeButton).toHaveAttribute('aria-pressed', 'true');
   await expect(headers).toHaveCount(2);
   await expect(headers.nth(1)).toHaveAccessibleName(/Dolt v1.0, Native only/);
   const nativeCell = table.getByRole('button', {
@@ -332,8 +315,7 @@ test('toggles between Simulation and Native only cohorts with balanced segmented
 
   // Reloading preserves mode=native, op, and cond.
   await page.reload();
-  await expect(nativeButton).toHaveAttribute('aria-pressed', 'true');
-  await expect(simButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(simCheckbox).not.toBeChecked();
   await expect(headers.nth(1)).toHaveAccessibleName(/Dolt v1.0, Native only/);
 });
 
@@ -458,9 +440,9 @@ test('shows Data ops in its own tab with a distribution from 101 raw samples onl
     .click();
   await expect(page).toHaveURL(/op=data/);
 
-  await expect(
-    view.getByRole('heading', { name: 'Point and range data operations' }),
-  ).toBeVisible();
+  await expect(view.locator('.micro-ext-badge')).toHaveText(
+    'Leaderboard extension',
+  );
 
   const singleTable = view.getByRole('table', {
     name: /Single client/,
@@ -628,7 +610,7 @@ test('links inline Measurement rules to the methodology page', async ({
     /data operations|\bexec\b|delete:parallel|delete:live|\bcontrol\b|microbench\.verbs/i,
   );
   const extension = page.locator('#dataops-methodology');
-  await expect(extension).not.toContainText(/extension lane/i);
+  await expect(extension).toContainText('An extension lane');
   await expect(extension).toContainText(
     'Median (default) or mean latency of the successful timed calls from one client.',
   );
