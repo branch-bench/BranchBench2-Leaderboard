@@ -292,7 +292,9 @@ class Contract(Board):
 
     def test_the_newest_record_of_a_configuration_is_built_and_invalid_files_are_excluded(self):
         self.write_dataops(record())
-        self.write_dataops(record(run_id="bb_00000002", started="2026-11-28T09:00:00+00:00", date="2026-11-28"), day="20261128")
+        self.write_dataops(record(run_id="bb_00000002", started="2026-11-28T09:00:00+00:00", date="2026-11-28",
+                                  environment={"cpu": "Test CPU", "cpus": 8, "memory_bytes": 16 * 2**30 + 12288}),
+                           day="20261128")
         self.write_dataops(record(run_id="bb_00000005", version="2.5.0", started="2026-11-28T10:00:00+00:00", date="2026-11-28"), day="20261128")
         self.write_dataops(record(run_id="bb_00000003", machine="other-box"))
         self.write_dataops(record(run_id="bb_00000004", exit_code=1))

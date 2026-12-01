@@ -43,6 +43,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from leaderboard import run_macro, runtime, verbs
+from leaderboard.build_macro import host_identity
 from leaderboard.child import run_engine
 from leaderboard.connector import child_environment, connector_names, load_connector, load_system, system_catalog, system_dir
 from leaderboard.runtime import RunError, engine_provenance, scrub
@@ -586,7 +587,7 @@ def dataops_candidates(board: Path = BOARD, sources: set[str] | None = None,
         meta = _system_meta(system_key, systems)
         derived = hashless(data)
         slot = (data["system"], data["version"], data["machine"], data["execution_profile"],
-                json.dumps(data["environment"], sort_keys=True), json.dumps(data["workload"], sort_keys=True),
+                json.dumps(host_identity(data["environment"]), sort_keys=True), json.dumps(data["workload"], sort_keys=True),
                 str(data.get("phase") or ""))
         sort_key = (data["started"], data["date"], rel)
         found.append((slot, sort_key, {
