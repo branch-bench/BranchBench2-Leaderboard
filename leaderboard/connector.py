@@ -38,11 +38,24 @@ def child_environment(meta: dict, server: Connector, **extra: str) -> dict[str, 
 
 
 def system_catalog(*, runnable: bool = False) -> dict[str, dict]:
+    """Every published system, or with ``runnable`` the ones this application can
+    benchmark: an engine connector, and for a self-hosted system a server the
+    engine can start (a server block in system.json, or lifecycle scripts)."""
     catalog = engine_system_catalog()
     if not runnable:
         return catalog
     connectors = set(engine_connector_names())
-    return {name: meta for name, meta in catalog.items() if name in connectors}
+    return {name: meta for name, meta in catalog.items()
+            if name in connectors and (meta["hosted"] == "yes" or has_managed_server(name, meta))}
+
+
+def has_managed_server(name: str, meta: dict) -> bool:
+    """Whether the engine can start this self-hosted system's server unattended."""
+    try:
+        from dblib.systems import lifecycle_kind
+    except ImportError:   # an engine that required lifecycle scripts of every self-hosted system
+        return all((system_dir(name) / step).is_file() for step in ("start", "check", "stop"))
+    return lifecycle_kind(name, meta) is not None
 
 
 def connector_names() -> list[str]:

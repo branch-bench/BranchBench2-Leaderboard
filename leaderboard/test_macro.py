@@ -642,7 +642,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(a["config"]["preset"], "mini")
         self.assertEqual(a["config"]["effective"]["workload"]["rl_env"]["tasks"], 2, "the complete normalized workload is stored")
         self.assertNotIn("run_id", a["config"]["effective"])
-        self.assertEqual(a["engine"]["name"], "db-fork")
+        self.assertEqual(a["engine"]["name"], runtime.engine_distribution().metadata["Name"])
         self.assertEqual(self.child_envs[0]["PYTHON"], sys.executable)
         self.assertNotIn("DBFORK_NATIVE_ONLY", self.child_envs[0])
         record = self.record()
@@ -668,7 +668,8 @@ class Runner(unittest.TestCase):
             legacy = Path(folder) / "legacy.textproto"
             legacy_config = tp.MacroBenchConfig()
             text_format.Parse(base.read_text(), legacy_config)
-            legacy_config.backend = tp.Backend.NEON
+            if "backend" in legacy_config.DESCRIPTOR.fields_by_name:    # engines before the field was removed
+                legacy_config.backend = tp.Backend.NEON
             legacy_config.database_setup.db_name = "x"
             legacy.write_text(text_format.MessageToString(legacy_config))
             cfg, legacy_identity = run_macro.effective_config(legacy, "bb_00000003")

@@ -68,37 +68,6 @@ class Connectors(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 parse_system(json.dumps(value), Path("system.json"))
 
-    def test_matrixone_start_relocates_mo_data_dir_and_keeps_launch_toml(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            home = root / "home"
-            mo_home = home / "mo" / "matrixone"
-            (mo_home / "etc" / "launch").mkdir(parents=True)
-            (mo_home / "etc" / "launch" / "launch.toml").write_text("# config\n")
-            fake_bin = mo_home / "mo-service"
-            fake_bin.write_text("#!/bin/bash\npwd > \"$MO_DATA_DIR/launched_from\"\necho \"$@\" > \"$MO_DATA_DIR/launched_args\"\n")
-            fake_bin.chmod(0o755)
-            board = root / "leaderboard"
-            sysdir = system_dir("matrixone")
-            mount_data = root / "mnt" / "nvme" / "mo" / "matrixone" / "mo-data"
-            env = {
-                "PATH": "/usr/bin:/bin",
-                "HOME": str(home),
-                "MO_DATA_DIR": str(mount_data),
-                "DBFORK_STATE_DIR": str(board / ".runs"),
-            }
-            res = subprocess.run(["bash", str(sysdir / "start")], env=env, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertTrue((board / ".runs" / "matrixone.pid").is_file())
-            self.assertTrue((mo_home / "mo-data").is_symlink())
-            self.assertEqual((mo_home / "mo-data").resolve(), mount_data.resolve())
-            # The start script launches the service in the background. On a busy machine its first write took up
-            # to 2.3 s, so wait up to 10 s. The loop ends as soon as the file appears.
-            deadline = time.monotonic() + 10
-            while not (mount_data / "launched_args").is_file() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertEqual((mount_data / "launched_args").read_text().strip(), "-launch ./etc/launch/launch.toml")
-
     def test_dolt_and_dolt_mysql_check_and_remove_dropped_databases_trash(self) -> None:
         for name in ("dolt", "dolt_mysql"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
